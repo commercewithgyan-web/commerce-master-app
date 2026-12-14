@@ -8886,7 +8886,12 @@
           const enqId = document.getElementById('opsAdmitEnqId')?.value;
           const inq = appState.inquiries.find(i => i.enquiryId === enqId);
           if (!inq) { showToast('Inquiry record not found', 'amber'); return; }
-          const collectedAmt = Number(document.getElementById('opsAdmitCollectedAmt')?.value) || 1080;
+          const rawAdmitVal = document.getElementById('opsAdmitCollectedAmt')?.value;
+          const collectedAmt = (rawAdmitVal === '' || rawAdmitVal == null) ? NaN : Number(rawAdmitVal);
+          if (!Number.isFinite(collectedAmt) || collectedAmt < 0) {
+            showToast('Enter a valid non-negative collection amount (0 is allowed).', 'rose');
+            return;
+          }
 
           const ok = await window.cgConfirm({
             badge: '1-Tap Admission',
