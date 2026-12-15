@@ -476,6 +476,7 @@
   </style>
   <!-- Commerce Gyan bridge: Telegram SDK + hide both workspaces until the server says who this is -->
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="note_viewer.js"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
   <style>html.cg-lock #teacherWorkspace, html.cg-lock #teacherOpsWorkspace, html.cg-lock #studentWorkspace { display: none !important; }</style>
   <script>document.documentElement.classList.add('cg-lock');</script>
@@ -5591,6 +5592,43 @@
       }
     }
 
+    // CG_NOTES_VIEW_START
+    // Class notes open inside the app. A note with a reference is fetched from the server after its
+    // class and fee checks; only an older backend still sends a link.
+    function cgNoteFromRow(n) {
+      return {
+        date: String(n.Date || '').slice(0, 10), subject: n.Subject || '', topic: n.Topic || '', dppTitle: '',
+        goodnotesUrl: n.Class_Notes_URL || n.Goodnotes_PDF_URL || '',
+        noteRef: /^[0-9a-f]+$/i.test(n.Note_Ref || '') ? n.Note_Ref : ''
+      };
+    }
+    function cgNoteHasFile(r) { return !!(r && (r.noteRef || r.goodnotesUrl)); }
+    function cgNoteAction(r) {
+      const look = 'inline-flex items-center min-h-[44px] px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[14px] font-bold cursor-pointer';
+      if (r.noteRef) return `<button type="button" data-ref="${escHtml(r.noteRef)}" data-title="${escHtml(r.topic || 'Class note')}" onclick="cgOpenClassNote(this.dataset.ref, this.dataset.title)" class="${look}">📄 Open Class Note</button>`;
+      return `<a href="${escHtml(r.goodnotesUrl)}" target="_blank" rel="noopener" class="${look}">📄 Download Class Notes PDF ↗</a>`;
+    }
+    const cgNoteFiles = new Map(); // held in memory for this visit only
+    let cgNoteReader = null;
+    async function cgFetchNote(ref) {
+      if (cgNoteFiles.has(ref)) return cgNoteFiles.get(ref);
+      const f = await window.cgCallGas('getClassNoteFile', { noteRef: ref });
+      if (!f || !f.base64) throw new Error((f && f.error) || 'please try again');
+      const bytes = Uint8Array.from(atob(f.base64), c => c.charCodeAt(0));
+      const file = { name: f.name, type: f.mimeType, bytes, url: URL.createObjectURL(new Blob([bytes], { type: f.mimeType })) };
+      cgNoteFiles.set(ref, file);
+      return file;
+    }
+    window.cgOpenClassNote = function (ref, title) {
+      if (cgNoteReader && cgNoteReader.isOpen()) return;
+      const app = (window.Telegram && window.Telegram.WebApp) || {};
+      const swipes = on => { try { on ? app.enableVerticalSwipes() : app.disableVerticalSwipes(); } catch (e) { /* older client or a browser */ } };
+      swipes(false);
+      cgNoteReader = CGNoteViewer.open(document, { title, esc: escHtml, platform: app.platform, load: () => cgFetchNote(ref),
+        onClose: () => { cgNoteReader = null; swipes(true); } });
+    };
+    // CG_NOTES_VIEW_END
+
     // Load real Daily_Class_Notes for the student (backend forces the student's own class)
     function loadRealClassNotes() {
       if (!window.cgCallGas || appState._notesLoading) return;
@@ -5598,13 +5636,7 @@
       appState._notesLoading = true;
       window.cgCallGas('getDailyClassNotes', {}).then(res => {
         const list = (res && res.notes) || [];
-        appState.dailyClassNotes = list.map(n => ({
-          date: String(n.Date || '').slice(0, 10),
-          subject: n.Subject || '',
-          topic: n.Topic || '',
-          dppTitle: '',
-          goodnotesUrl: n.Class_Notes_URL || n.Goodnotes_PDF_URL || ''
-        })).filter(n => n.goodnotesUrl);
+        appState.dailyClassNotes = list.map(cgNoteFromRow).filter(cgNoteHasFile);
         appState._notesLoadedAt = Date.now();
         renderDailyClassNotes();
       }).catch(() => { /* keep existing list on failure */ })
@@ -5645,7 +5677,7 @@
           <p class="font-extrabold text-slate-900 dark:text-white text-xs">${escHtml(r.topic)}</p>
           <div class="flex flex-wrap gap-2 pt-1">
             ${r.dppTitle ? `<span class="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[14px] font-semibold">📝 ${escHtml(r.dppTitle)}</span>` : ''}
-            <a href="${escHtml(r.goodnotesUrl)}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[14px] font-bold">📄 Download Class Notes PDF ↗</a>
+            ${cgNoteAction(r)}
           </div>
         </div>
       `).join('') : `<p class="text-slate-500 p-3 text-center">No Daily Class Notes posted yet for ${escHtml(subj)}.</p>`;
@@ -10070,7 +10102,8 @@
             objective: t.objective || (lessonMatch && lessonMatch.objective) || '',
             importance: t.importance || (lessonMatch && lessonMatch.importance) || '',
             questionsTaught: t.questionsTaught || (lessonMatch && lessonMatch.questionsTaught) || '',
-            goodnotesUrl: (lessonMatch && lessonMatch.goodnotesUrl) || (appState.dailyClassNotes.find(n => n.subject === subj)?.goodnotesUrl) || ''
+            goodnotesUrl: (lessonMatch && lessonMatch.goodnotesUrl) || (appState.dailyClassNotes.find(n => n.subject === subj)?.goodnotesUrl) || '',
+            classNote: appState.dailyClassNotes.find(n => n.subject === subj)
           });
         });
 
@@ -10148,6 +10181,8 @@
                   }
                   if (st.goodnotesUrl) {
                     deliveryHtml += ` <a href="${escHtml(st.goodnotesUrl)}" target="_blank" rel="noopener" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[12px] font-bold">📄 PDF Notes ↗</a>`;
+                  } else if (st.classNote && st.classNote.noteRef) {
+                    deliveryHtml += ' ' + cgNoteAction(st.classNote);
                   }
 
                   const subs = Array.isArray(st.subtopics) && st.subtopics.length ? st.subtopics : [st.topic];
