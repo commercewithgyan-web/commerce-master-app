@@ -748,11 +748,19 @@ async function ask(action, payload, done) {
 }
 
 /* ---- shell ---- */
-function install(roleText) {
+/* shell (optional, OPS): {side: ids for the desktop sidebar, icons: {id: name}, under: {id: [groups it also stands for]}}.
+ * Without it the bottom bar and the sidebar are the same ROOT list, as in the approved design. */
+function install(roleText, shell) {
+  const wide = shell && matchMedia('(min-width:900px)'); /* the approved CSS swaps bottom bar and sidebar here */
+  const isRoot = () => (wide && wide.matches ? shell.side : ROOT).includes(current);
+  const buttons = (ids, under) => ids.map((id, i) => {
+    const on = SCREENS[id][0] === SCREENS[current][0] || (under[id] || []).includes(SCREENS[current][0]);
+    return `<button class="navbtn ${on ? 'active' : ''}" aria-current="${on ? 'page' : 'false'}" onclick="go('${id}')"><span class="navicon">${ico(shell ? shell.icons[id] : NAVICONS[i])}</span><span>${esc(SCREENS[id][0])}</span></button>`;
+  }).join('');
   nav = function () {
-    const n = ROOT.map((id, i) => `<button class="navbtn ${SCREENS[id][0] === SCREENS[current][0] ? 'active' : ''}" aria-current="${SCREENS[id][0] === SCREENS[current][0] ? 'page' : 'false'}" onclick="go('${id}')"><span class="navicon">${ico(NAVICONS[i])}</span><span>${esc(SCREENS[id][0])}</span></button>`).join('');
-    $('bottom').innerHTML = n; $('side').innerHTML = n;
+    $('bottom').innerHTML = buttons(ROOT, shell ? shell.under : {}); $('side').innerHTML = buttons(shell ? shell.side : ROOT, {});
   };
+  if (wide) wide.addEventListener('change', () => render(false));
   render = function (top = true) {
     renderCount++; nav();
     let content;
@@ -760,7 +768,7 @@ function install(roleText) {
     catch (e) { content = heading('This screen could not be drawn') + notice(e.message); }
     const status = sending ? '<div class="notice" role="status">Sending to the server…</div>'
       : flash ? `<div class="notice" role="status">${esc(flash)}</div>` : '';
-    $('content').innerHTML = (ROOT.includes(current) ? '' : '<button class="back" onclick="back()">‹ Back</button>') +
+    $('content').innerHTML = (isRoot() ? '' : '<button class="back" onclick="back()">‹ Back</button>') +
       status + content + '<div class="error" id="error" role="alert"></div>';
     if (top) $('content').scrollTop = 0;
     $('roletext').textContent = roleText();
@@ -779,7 +787,7 @@ function install(roleText) {
   const kept = CGNet.local.get('cg-staff-theme');
   if (['light', 'dark', 'system'].includes(kept)) setThemeWas(kept);
   /* CG-12/13/14/15: Telegram back button, theme and viewport; cache dropped on auth failure or long absence. */
-  const sync = CGNet.telegram({ isRoot: () => ROOT.includes(current), back: () => back(), retheme: () => { setThemeWas(theme); render(false); } });
+  const sync = CGNet.telegram({ isRoot, back: () => back(), retheme: () => { setThemeWas(theme); render(false); } });
   const drawn = render;
   render = function (top) { drawn(top); sync(); };
   CGNet.lifecycle({ clear: () => cache.clear(), redraw: () => render(false) });
@@ -934,11 +942,13 @@ window.cgCancel = i => {
 const propose = (payload, title) => write({ title, body: 'This is saved for review. No money, coin, access, timetable or record changes.',
   action: 'submitStaffRequest', payload, done: r => r.already ? 'The same proposal is already waiting for review.' : 'Saved for review. Nothing was posted.' });
 
+const isOpen = l => !CLOSED.includes(str(l.Conversion_Status));
+const isDue = (l, today) => str(l.Follow_Up_Date) && dayIST(l.Follow_Up_Date) <= today;
+
 /* ============ Admissions ============ */
 views.O01 = () => withData(heading('Admissions', 'Inquiry → demo → enrollment → activation'), [CRM], crm => {
   const all = leadsOf(crm), today = todayIST();
-  const due = l => str(l.Follow_Up_Date) && dayIST(l.Follow_Up_Date) <= today;
-  const open = l => !CLOSED.includes(str(l.Conversion_Status));
+  const due = l => isDue(l, today), open = isOpen;
   const F = { All: () => true, New: l => l.Conversion_Status === 'NEW', 'Follow-up': l => open(l) && due(l), Demo: l => /^DEMO_/.test(l.Conversion_Status),
     Ready: l => l.Conversion_Status === 'ADMISSION_CONFIRMED', Admitted: l => l.Conversion_Status === 'ADMITTED',
     Lost: l => ['LOST', 'NOT_INTERESTED'].includes(l.Conversion_Status), Future: l => ['FUTURE_SESSION', 'POSTPONED'].includes(l.Conversion_Status) };
@@ -2027,10 +2037,62 @@ window.cgRefund = () => {
     payload: Object.assign({ requestId: once('rf', x) }, x), done: r => `Refund ${r.refundId} recorded. Outstanding now ${money(r.outstandingINR)}.` });
 };
 
+/* ============ Dashboard and More (approved 16 Dec 2026). Reads only. ============ */
+Object.assign(SCREENS, {
+  O52: ['Dashboard', 'Dashboard', 'Today at a glance', 'getCrmData; getFeeStatement; getFeeOpsDashboard; listReconCases; getSupportQueue; listStaffRequests', 'MASTER_ERP'],
+  O53: ['More', 'More', 'Support and system settings', 'none', 'none']
+});
+const forbidden = e => e.err && e.err.kind === 'FORBIDDEN';
+/* One row per independent read: a slow or refused read never blanks its neighbours. */
+function attention(icon, title, want, say, action) {
+  const e = CG.load(want[0], want[1]);
+  if (forbidden(e)) return '';
+  return row(icon, title, e.error ? 'Could not load. ' + e.error : 'value' in e ? say(e.value) : 'Loading from the server…', action);
+}
+window.cgDue = () => { ui.leadFilter = 'Follow-up'; ui.find = ''; go('O01'); };
+views.O52 = () => {
+  const crm = load(CRM[0], CRM[1]);
+  /* A role that cannot read the dashboard gets the landing page it had before. */
+  if (forbidden(crm)) setTimeout(() => { if (current === 'O52') go('O01'); });
+  /* The other reads start after the first one has answered, so the first figures are not slowed. */
+  const first = 'value' in crm || !!crm.error;
+  const counts = withData('', [CRM], c => {
+    const students = (c.students || []).filter(s => /^(active)?$/i.test(str(s.Status))).length;
+    return stat('Active students', students) + stat('Open inquiries', leadsOf(c).filter(isOpen).length);
+  });
+  let chain = '';
+  const fee = first ? load('getFeeStatement', {}) : null;
+  const settled = !fee ? '' : forbidden(fee) ? '' : withData('', [['getFeeStatement', {}]], all => {
+    const t = all.totals || {};
+    chain = chainNote(all.ledgerChain) + heldNote(all);
+    return stat('Settled (all students)', money(t.settledAllINR != null ? t.settledAllINR : t.settledINR));
+  });
+  const quick = sec('Quick actions') + card(actions(goBtn('+ New inquiry', 'O02', 'primary'), goBtn('Batches', 'O09'), goBtn('Receipts and ledger', 'O12')));
+  const due = attention('clock', 'Follow-ups due', CRM, c => {
+    const today = todayIST();
+    return String(leadsOf(c).filter(l => isOpen(l) && isDue(l, today)).length);
+  }, 'cgDue()');
+  const later = !first ? '' :
+    attention('wallet', 'Fee mismatches and pending updates', DASH, d => `Mismatches: ${(d.discrepancies || []).length} · Pending sheet updates: ${(d.syncQueue || []).length} · Duplicate references: ${(d.duplicateReferences || []).length}`, "openPage('O50')") +
+    attention('file', 'Reconciliation cases', ['listReconCases', {}], r => `${(r.cases || []).filter(x => str(x.Status) === 'OPEN').length} open`, "openPage('O42')") +
+    attention('alert', 'Support issues', ['getSupportQueue', {}], s => `${(s.issues || []).filter(x => str(x.status) !== 'RESOLVED').length} open`, "openPage('O20')") +
+    attention('users', 'Requests waiting for review', REQUESTS(''), r => `${(r.requests || []).filter(x => x.status === 'PendingReview').length} pending`, "openPage('O21')");
+  return heading('Dashboard', niceDate(todayIST())) + `<div class="summary">${grid(counts, settled)}</div>` + chain +
+    `<div class="deskgrid"><div style="min-width:0">${quick}</div><div style="min-width:0">${sec('Needs attention') +
+      card(due + later + row('chat', 'Telegram activation', 'Claim codes', "openPage('O08')"), 'flush')}</div></div>`;
+};
+views.O53 = () => heading('More', 'Support and system settings') + list(row('chat', 'Support', 'Issues, corrections and review requests', "openPage('O20')"),
+  row('settings', 'System settings', 'Owner and admin configuration', "openPage('O23')"));
+/* Phone bar: five items, Support and System Settings inside More. Desktop sidebar lists them directly. */
+ROOT.splice(0, ROOT.length, 'O52', 'O01', 'O11', 'O15', 'O53');
+const SHELL = { side: ['O52', 'O01', 'O11', 'O15', 'O20', 'O23'], under: { O53: ['Support', 'System Settings'] },
+  icons: { O52: 'home', O01: 'users', O11: 'wallet', O15: 'calendar', O20: 'chat', O23: 'settings', O53: 'more' } };
+
 CGNet.allowDesktop();
 if (!CGNet.proof() && CGNet.cfg.url) desktopSignIn();
 else {
-  CG.install(() => CGNet.desktop() ? 'Owner / Admin workspace · desktop' : 'Owner / Admin workspace');
+  CG.install(() => CGNet.desktop() ? 'Owner / Admin workspace · desktop' : 'Owner / Admin workspace', SHELL);
+  current = 'O52';
   render();
 }
 })();
