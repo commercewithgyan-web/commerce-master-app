@@ -944,7 +944,7 @@ views.O01 = () => withData(heading('Admissions', 'Inquiry → demo → enrollmen
     Lost: l => ['LOST', 'NOT_INTERESTED'].includes(l.Conversion_Status), Future: l => ['FUTURE_SESSION', 'POSTPONED'].includes(l.Conversion_Status) };
   const chosen = F[ui.leadFilter] ? ui.leadFilter : 'All';
   const items = ui.leads = all.filter(F[chosen]);
-  const chip = l => pill(str(l.Conversion_Status), F.Ready(l) || F.Admitted(l) ? 'good' : '');
+  const chip = l => pill(str(l.Conversion_Status) || 'No stage', F.Ready(l) || F.Admitted(l) ? 'good' : '');
   return `<div class="summary">${grid(stat('Open inquiries', all.filter(open).length), stat('Ready', all.filter(F.Ready).length), stat('Admitted', all.filter(F.Admitted).length))}</div>` +
     cols(sec('Inquiry pipeline') + `<div class="toolbar"><input aria-label="Search inquiries" placeholder="Search name, class or inquiry ID" value="${esc(ui.find)}" oninput="cgFind(this.value)">${goBtn('+ New inquiry', 'O02', 'primary')}</div>` +
     filters(Object.keys(F), chosen, 'cgLeadFilter') +
@@ -1880,7 +1880,7 @@ views.O11 = () => withData(heading('Finance', 'Server ledger totals'), [['getFee
     chainNote(s.ledgerChain) + heldNote(s) + grid(stat('Billed', s.billing.known ? money(s.billing.billedINR) : 'Unknown', s.billing.source), stat('Settled', money(s.settledINR)), stat('Outstanding', money(s.outstandingINR)), stat('Advance', money(s.advanceINR))) +
     table(['Date', 'Type', 'Amount'], (led.ledger || []).map(e => [dayIST(e.Date || e.Timestamp), e.Integrity ? `${words(e.Type)} · ${words(e.Integrity)}` : words(e.Type), money(e.Amount_Rs)]))) : '';
   return chainNote(all.ledgerChain || d.ledgerChain) + heldNote(all) +
-    grid(stat('Billed', money(t.billedINR), t.billingUnknown ? `${t.billingUnknown} without known billing` : ''), stat('Settled', money(t.settledINR)), stat('Outstanding', money(t.outstandingINR))) +
+    grid(stat('Billed (billing-known students only)', money(t.billedINR), t.billingUnknown ? `${t.billingUnknown} without known billing` : ''), stat('Settled (all students)', money(t.settledAllINR != null ? t.settledAllINR : t.settledINR)), stat('Outstanding (billing-known students only)', money(t.outstandingINR))) +
     card(`<p class="sub">Owner switches</p>` + [flagPill('Record payment', f.opsRecording), flagPill('Reversal', f.reversal), flagPill('Refund', f.refund), flagPill('Telegram receipt', f.receiptTelegram)].join(' ') +
       kv('Duplicate cash rule', f.cashDuplicatePolicy || 'CONFIRM') + kv('Not approved (refused by the server)', (d.unapprovedTypes || []).map(words).join(', '))) +
     ((d.syncQueue || []).length || (d.discrepancies || []).length || (d.duplicateReferences || []).length
