@@ -1120,7 +1120,7 @@ window.cgAdmit = () => {
   send({ title: 'Commit this admission?', body: `Creates one student, enrollment, invoice and receipt on the server. Amount received: ${money(paid)}.`, action: 'convertToAdmission', payload,
     refused: b => { if (b.data && b.data.operationId) { ui.resume[lead] = b.data.operationId; } return false; },
     done: r => { delete ui.adm[lead]; delete ui.resume[lead]; ui.roll = r.studentId ? r.rollNo : ''; ui.code = r.claimCode ? { roll: r.rollNo, code: r.claimCode, expires: r.claimCodeExpiry } : null;
-      return `${r.alreadyAdmitted ? 'Already admitted' : 'Admitted'}: ${r.rollNo} · due ${money(r.balanceDueINR)}.` + (r.claimCode ? ` Claim code ${r.claimCode} (until ${r.claimCodeExpiry}).` : r.claimReissueRequired ? ' Issue a new claim code in Telegram activation.' : ''); } });
+      return `${r.alreadyAdmitted ? 'Already admitted' : 'Admitted'}: ${r.rollNo} · due ${money(r.balanceDueINR)}.` + (r.claimCode ? ` Claim code ${r.claimCode} (until ${r.claimCodeExpiry}).` : r.claimReissueRequired ? ' Issue a new claim code in Telegram activation.' : '') + (r.classplusTaskPending ? ' Classplus task not saved: add it in Classplus tasks.' : ''); } });
 };
 
 views.O08 = () => onStudent('Telegram activation', 'A code is not an activated account', [r => ['getClaimStatus', { rollNo: r }]], (s, crm, c) =>
@@ -1350,13 +1350,25 @@ views.O17 = () => withData(heading('Curriculum review', 'Academic approval pendi
     actions(goBtn('Open curriculum records', 'O38', 'primary'), gated('Apply migration (gated)'));
 });
 const RES_TYPES = ['PDF', 'Video', 'Google Drive', 'Classplus', 'Unlisted YouTube', 'Link'];
-let resources = [];
-views.O18 = () => withData(heading('Resource catalogue', 'Draft, then publish'), [['getResourceCatalogue', { classLevel: q('resClass', '12') }]], c => {
+let resources = [], teaching = [];
+const TEACH_MODES = [['OFFLINE', 'Offline class'], ['ANDROID_APP', 'Android app'], ['YOUTUBE', 'YouTube']];
+const modeName = m => (TEACH_MODES.find(x => x[0] === m) || [m, m])[1];
+views.O18 = () => withData(heading('Resource catalogue', 'Draft, then publish'), [['getResourceCatalogue', { classLevel: q('resClass', '12'), includeDrafts: true }], ['getTeachingModes', { classLevel: q('resClass', '12') }]], (c, t) => {
+  teaching = t.items || [];
   resources = c.plannerResources || [];
   return pick('resClass', 'Class', ['11', '12'], '12', 'render(false)') + `<div class="deskgrid"><div>${resources.length ? resources.map((r, i) => card(kv(r.resourceId, r.state || 'Published') + `<p class="sub">${esc([r.subject, r.topic, r.resourceType].filter(Boolean).join(' · '))}</p>` +
-    link(r.url, 'Open resource') + (r.state === 'DRAFT' ? actions(btn('Publish resource', `cgPublish(${i})`, 'secondary')) : ''))).join('') : empty('No resources for this class.')}</div><div>` +
-    card(input('resTopic', 'Canonical topic ID or topic') + input('resSubject', 'Subject') + pick('resType', 'Resource type', RES_TYPES) + input('resUrl', 'https link (file, not a Drive folder)', 'url') + actions(btn('Register draft', 'cgResource()'))) + '</div></div>';
+    link(r.url, 'Open resource') + (r.state === 'DRAFT' ? actions(btn('Publish resource', `cgPublish(${i})`, 'secondary')) :
+      input('resNew_' + i, 'Unavailable? New https link, or leave blank to remove', 'url') + actions(btn('Replace or remove', `cgReplaceResource(${i})`, 'secondary'))))).join('') : empty('No resources for this class.')}</div><div>` +
+    card(input('resTopic', 'Canonical topic ID or topic') + input('resSubject', 'Subject') + pick('resType', 'Resource type', RES_TYPES) + input('resUrl', 'https link (file, not a Drive folder)', 'url') + actions(btn('Register draft', 'cgResource()'))) + '</div></div>' +
+    sec('Teaching mode') + note('A proposal comes from published Classplus or YouTube resources. Nothing is set until you approve it, and an approved mode is reused.') +
+    teaching.map((x, i) => card(kv([x.subject, x.topic].filter(Boolean).join(' · '), x.mode ? modeName(x.mode) : 'Proposed: ' + modeName(x.proposed)) +
+      (x.mode ? '' : actions(btn('Approve mode', `cgTeachingMode(${i})`, 'secondary'))))).join('') +
+    form(input('tmTopic', 'Canonical topic ID') + choose('tmMode', 'Mode', TEACH_MODES) + actions(btn('Approve for topic', 'cgTeachingModeSet()', 'secondary')));
 });
+const approveMode = (topicId, mode) => write({ title: 'Approve this teaching mode?', body: `${topicId}: ${modeName(mode)}. Later sessions of this topic show it.`,
+  action: 'approveTeachingMode', payload: { topicId, mode }, done: () => 'Teaching mode approved.' });
+window.cgTeachingMode = i => { const x = teaching[i]; if (x) approveMode(x.topicId, x.proposed); };
+window.cgTeachingModeSet = () => need([['tmTopic', 'Topic'], ['tmMode', 'A mode']]) && approveMode(val('tmTopic'), val('tmMode'));
 window.cgResource = () => {
   if (!need([['resTopic', 'Topic'], ['resSubject', 'Subject'], ['resUrl', 'Link']])) return;
   if (!/^https:\/\/\S+$/i.test(val('resUrl'))) return refuse('The link must start with https://');
@@ -1365,10 +1377,18 @@ window.cgResource = () => {
     done: r => r.already ? `Already registered as ${r.resourceId} (${r.state}).` : `Draft ${r.resourceId} saved.` });
 };
 window.cgPublish = i => { const r = resources[i]; if (r) write({ title: 'Publish this resource?', body: `${r.resourceId} becomes visible to students in its class. File access rules still apply.`, action: 'publishPlannerResource', payload: { resourceId: r.resourceId }, done: () => 'Published.' }); };
+window.cgReplaceResource = i => {
+  const r = resources[i], url = val('resNew_' + i);
+  if (!r) return;
+  if (url && !/^https:\/\/\S+$/i.test(url)) return refuse('The link must start with https://');
+  write({ title: url ? 'Replace this resource?' : 'Remove this resource?', body: url ? `Students get the new link in place of ${r.resourceId}.` : `${r.resourceId} is hidden from students. No replacement.`,
+    action: 'replacePlannerResource', payload: { resourceId: r.resourceId, url }, done: () => url ? 'Replaced.' : 'Removed.' });
+};
 let tasks = [];
 views.O19 = () => withData(heading('Classplus tasks', 'Manual work, confirmed with evidence. No provider connection.'), [['listManualTasks', {}], CRM], (t, crm) => {
   tasks = t.tasks || [];
-  return (tasks.length ? tasks.map((x, i) => card(kv(`${x.title} · ${x.rollNo}`, x.status) + (x.status === 'Pending' ? input('evidence_' + i, 'Evidence of completion') + actions(btn('Confirm manual task', `cgTaskDone(${i})`)) : kv('Evidence', x.evidence || '—')))).join('') : empty('No manual tasks.')) +
+  return (tasks.length ? tasks.map((x, i) => card(kv(x.rollNo ? `${x.title} · ${x.rollNo}` : x.title, x.status) + (x.status === 'Pending' ? input('evidence_' + i, 'Evidence of completion') + actions(btn('Confirm manual task', `cgTaskDone(${i})`)) : kv('Evidence', x.evidence || '—')))).join('') : empty('No manual tasks.')) +
+    sec('This month') + note('One task for each batch with active students. Change access in Classplus, then confirm it here.') + actions(btn('Add monthly batch tasks', 'cgTaskMonth()', 'secondary')) +
     sec('Add a task') + form(choose('taskRoll', 'Student', (crm.students || []).map(s => [str(s.Roll_No), studentTitle(s)])) + input('taskTitle', 'Task') + actions(btn('Add task', 'cgTaskAdd()', 'secondary')));
 });
 window.cgTaskDone = i => {
@@ -1376,6 +1396,7 @@ window.cgTaskDone = i => {
   if (!x || !need([['evidence_' + i, 'Evidence']])) return;
   write({ title: 'Confirm this manual task?', body: 'Confirm only work you completed in the external service.', action: 'confirmManualTask', payload: { taskId: x.id, evidence: val('evidence_' + i) }, done: () => 'Task confirmed.' });
 };
+window.cgTaskMonth = () => write({ title: 'Add this month\'s batch tasks?', body: 'Nothing changes in Classplus. Batches that already have this month\'s task are skipped.', action: 'createBatchAccessTasks', payload: {}, done: r => r.created ? `${r.created} task(s) added for ${r.month}.` : `No new task for ${r.month}.` });
 window.cgTaskAdd = () => need([['taskRoll', 'A student'], ['taskTitle', 'A task']]) && write({ title: 'Add this manual task?', body: val('taskTitle'), action: 'createManualTask', payload: { rollNo: val('taskRoll'), title: val('taskTitle') }, done: r => r.already ? 'This task is already open.' : 'Task added.' });
 
 /* ---- curriculum records (embedded review data, unapproved) ---- */
@@ -1877,7 +1898,9 @@ Object.assign(SCREENS, {
   O48: [FIN, 'Fee receipt', 'Built by the server from the ledger, by receipt number', 'generatePrintableFeeReceipt; sendFeeReceiptTelegram', 'MASTER_ERP: Fee_Ledger'],
   O49: [FIN, 'Fee collection report', 'Money in and out by day and mode', 'getFeeCollectionReport', 'MASTER_ERP: Fee_Ledger'],
   O50: [FIN, 'Fee recovery and discrepancies', 'Pending sheet updates, mismatches and duplicate references', 'getFeeOpsDashboard; retryFeeSync', 'MASTER_ERP: Fee_Sync_Queue'],
-  O51: [FIN, 'Reverse or refund a receipt', 'A linked entry. The original receipt is never changed.', 'reverseFeePayment; recordFeeRefund', 'MASTER_ERP: Fee_Ledger']
+  O51: [FIN, 'Reverse or refund a receipt', 'A linked entry. The original receipt is never changed.', 'reverseFeePayment; recordFeeRefund', 'MASTER_ERP: Fee_Ledger'],
+  O54: [FIN, 'Add charge or concession', 'One ledger entry with the teacher\'s authorization reference', 'recordFeeConcession', 'MASTER_ERP: Fee_Ledger'],
+  O55: [FIN, 'Record a payment promise', 'Holds late fees until the promised date', 'logPromise', 'MASTER_ERP: PROMISE_LOG']
 });
 const DASH = ['getFeeOpsDashboard', {}];
 const flagPill = (label, on) => pill(label + (on ? ': on' : ': off'), on ? 'ok' : 'warn');
@@ -1891,12 +1914,14 @@ views.O11 = () => withData(heading('Finance', 'Server ledger totals'), [['getFee
     table(['Date', 'Type', 'Amount'], (led.ledger || []).map(e => [dayIST(e.Date || e.Timestamp), e.Integrity ? `${words(e.Type)} · ${words(e.Integrity)}` : words(e.Type), money(e.Amount_Rs)]))) : '';
   return chainNote(all.ledgerChain || d.ledgerChain) + heldNote(all) +
     grid(stat('Billed (billing-known students only)', money(t.billedINR), t.billingUnknown ? `${t.billingUnknown} without known billing` : ''), stat('Settled (all students)', money(t.settledAllINR != null ? t.settledAllINR : t.settledINR)), stat('Outstanding (billing-known students only)', money(t.outstandingINR))) +
-    card(`<p class="sub">Owner switches</p>` + [flagPill('Record payment', f.opsRecording), flagPill('Reversal', f.reversal), flagPill('Refund', f.refund), flagPill('Telegram receipt', f.receiptTelegram)].join(' ') +
+    card(`<p class="sub">Owner switches</p>` + [flagPill('Record payment', f.opsRecording), flagPill('Reversal', f.reversal), flagPill('Refund', f.refund), flagPill('Telegram receipt', f.receiptTelegram), flagPill('Charges and concessions', (d.concessions || {}).enabled)].join(' ') +
       kv('Duplicate cash rule', f.cashDuplicatePolicy || 'CONFIRM') + kv('Not approved (refused by the server)', (d.unapprovedTypes || []).map(words).join(', '))) +
     ((d.syncQueue || []).length || (d.discrepancies || []).length || (d.duplicateReferences || []).length
       ? notice(`${(d.syncQueue || []).length} pending sheet updates · ${(d.discrepancies || []).length} mismatches · ${(d.duplicateReferences || []).length} duplicate references. Open recovery.`) : note('No pending sheet updates, mismatches or duplicate references.')) +
     chosen + cols(sec('Ledger and receipts') + list(row('wallet', 'Record fee payment', f.opsRecording ? 'Ledger entry with receipt' : 'Off (owner switch)', "openPage('O47')"),
       row('file', 'Fee receipt', 'Preview, print, resend', "openPage('O48')"),
+      row('wallet', 'Add charge or concession', (d.concessions || {}).enabled ? 'Registration, material, discount, late fee' : 'Off (owner switch)', "openPage('O54')"),
+      row('calendar', 'Record a payment promise', 'Holds late fees until the date', "openPage('O55')"),
       row('file', 'Receipts and allocations', 'Read only', "openPage('O12')"),
       row('calendar', 'Fee collection report', 'By day and mode', "openPage('O49')")), sec('Corrections and exceptions') + list(
       row('settings', 'Fee recovery and discrepancies', 'Retry pending updates', "openPage('O50')"),
@@ -2035,6 +2060,48 @@ window.cgRefund = () => {
   const x = { receiptId: val('rfId').toUpperCase(), amountINR: amount, refundMode: val('rfMode'), evidenceRef: val('rfEvidence'), reason: val('rfReason') };
   write({ title: 'Record this refund?', body: `${money(amount)} paid back against ${x.receiptId} by ${x.refundMode}. Record it only after the money has actually been paid back.`, action: 'recordFeeRefund',
     payload: Object.assign({ requestId: once('rf', x) }, x), done: r => `Refund ${r.refundId} recorded. Outstanding now ${money(r.outstandingINR)}.` });
+};
+
+/* ---- optional charges and concessions (DEC-01D). The server decides which categories are on. ---- */
+const CATEGORY = { REGISTRATION_CHARGE: 'Registration charge', MATERIAL_CHARGE: 'Material charge', SCHOLARSHIP: 'Scholarship', DISCOUNT: 'Discount', WAIVER: 'Waiver', LATE_FEE: 'Late fee' };
+views.O54 = () => withData('', [DASH], d => {
+  const c = d.concessions || {}, on = c.categories || [];
+  if (!c.enabled) return heading('Add charge or concession', 'Off') + gateNote('FEE_CONCESSIONS_ENABLED', 'Adding charges and concessions') + actions(gated('Add (off)'));
+  if (!on.length) return heading('Add charge or concession', 'No category is on') + notice('The owner has not switched on any category (script property FEE_CONCESSION_CATEGORIES). Nothing can be recorded here.');
+  return onFee('Add charge or concession', 'One ledger entry. Admin only.', [statement], s =>
+    chainNote(s.ledgerChain) + heldNote(s) + card(kv('Settled', money(s.settledINR)) + kv('Outstanding', money(s.outstandingINR))) +
+    form(choose('ccCategory', 'Type', on.map(k => [k, CATEGORY[k] || words(k)]), '', 'render(false)') +
+      input('ccAmount', 'Amount (₹)', 'number', 'min="0.01" step="0.01" inputmode="decimal"') +
+      (q('ccCategory') === 'LATE_FEE' ? input('ccCycle', 'Month the late fee is for (YYYY-MM)') : '') +
+      text('ccReason', 'Reason (at least 10 characters)') + input('ccApproval', 'Authorization reference') +
+      input('ccObligation', 'Obligation ID (only if the student has more than one)') + actions(btn('Review and add', 'cgCharge()'))) +
+    note('No rate is filled in for you. A registration or material charge can be added once per obligation.'));
+});
+window.cgCharge = () => {
+  if (!need([['ccCategory', 'A type'], ['ccApproval', 'The authorization reference']])) return;
+  const category = val('ccCategory'), amount = rupees('ccAmount'), cycle = val('ccCycle'), obligation = val('ccObligation');
+  if (!(amount > 0)) return refuse('Enter the amount, in rupees with at most 2 decimals.');
+  if (val('ccReason').length < 10) return refuse('Give a reason of at least 10 characters.');
+  if (category === 'LATE_FEE' && !/^\d{4}-(0[1-9]|1[0-2])$/.test(cycle)) return refuse('Enter the month as YYYY-MM.');
+  const x = Object.assign({ rollNo: ui.feeRoll, category, amountINR: amount, reason: val('ccReason'), approvalRef: val('ccApproval') },
+    category === 'LATE_FEE' ? { cycle } : {}, obligation ? { obligationId: obligation } : {});
+  write({ title: 'Add this entry?', body: `${x.rollNo} · ${CATEGORY[category] || category} · ${money(amount)}. It cannot be edited later.`, action: 'recordFeeConcession',
+    payload: Object.assign({ requestId: once('cc', x) }, x),
+    done: r => `${r.replayed ? 'Already recorded' : 'Recorded'}: ${r.entryId} · ${money(r.amountINR)}. Outstanding now ${money(r.outstandingINR)}.` });
+};
+
+/* ---- payment promise (DEC-01J) ---- */
+views.O55 = () => onFee('Record a payment promise', 'Holds late fees until the promised date', [statement], s =>
+  heldNote(s) + card(kv('Outstanding', money(s.outstandingINR))) +
+  form(input('ppDate', 'Payment promised by', 'date') + text('ppNote', 'Note (optional)') + actions(btn('Review and save', 'cgPromise()'))) +
+  note('No money is recorded. After the date passes the hold ends by itself.'));
+window.cgPromise = () => {
+  if (!need([['ppDate', 'The promised date']])) return;
+  const date = val('ppDate'), notes = val('ppNote');
+  if (date < todayIST()) return refuse('The promised date must be today or later.');
+  write({ title: 'Save this payment promise?', body: `${ui.feeRoll} promises to pay by ${date}. Late fees are held until then.`, action: 'logPromise',
+    payload: Object.assign({ promiseType: 'PAYMENT_PROMISE', rollNo: ui.feeRoll, promiseDueDate: date }, notes ? { notes } : {}),
+    done: r => `Promise saved: ${r.promiseId}.` });
 };
 
 /* ============ Dashboard and More (approved 16 Dec 2026). Reads only. ============ */

@@ -736,8 +736,8 @@ const protoPages = Object.assign({}, pages);
 
 /* Reads that write nothing. getDailyQuestion is not here: it issues questions to the student. */
 const SAFE_READS = ['getStudentMiniAppBootstrap', 'getNotices', 'getStudentFeeLedger', 'getStudentRecoveryStatus', 'getMyFeeStatement',
-  'getReferralStatus', 'getResourceCatalogue', 'getClassNoteFile', 'getMissedClasses', 'getSyllabusTree', 'getCapabilities', 'getMyAttendance', 'getMyAssessments',
-  'getMyAttempts', 'getMySupportTickets', 'getMyTimetable', 'getMyDppArchive', 'getMyRank', 'getMyRevision', 'getProgress', 'getHomeDashboard', 'getMyDoubts', 'getMyPrivacy', 'getNotebook'];
+  'getReferralStatus', 'getResourceCatalogue', 'getClassNoteFile', 'getClassRecordingLink', 'getMissedClasses', 'getSyllabusTree', 'getCapabilities', 'getMyAttendance', 'getMyAssessments',
+  'getMyAttempts', 'getMySupportTickets', 'getMyTimetable', 'getMyDppArchive', 'getMyRank', 'getMyRevision', 'getProgress', 'getHomeDashboard', 'getMyDoubts', 'getMyPrivacy', 'getNotebook', 'getExamReadiness', 'getMyWorkPlan', 'getMasteryTrend'];
 
 /* Network, timeouts, resend rules and typed, display-safe errors live in net.js (shared). */
 const call = CGNet.create(a => SAFE_READS.includes(a));
@@ -854,7 +854,7 @@ function branch(depth, kind, key, next, icon) {
 
 const catalogue = r => [
   ...(r.classNotes || []).map(n => ({ head: n.Subject, sub: [String(n.Date || '').slice(0, 10), n.Topic], kind: 'Class notes', url: n.Class_Notes_URL, ref: n.Note_Ref })),
-  ...(r.plannerResources || []).map(p => ({ head: p.topic, sub: [p.subject, p.resourceType], kind: p.resourceType, url: p.url }))
+  ...(r.plannerResources || []).map(p => ({ head: p.topic, sub: [p.subject, p.resourceType].concat(p.updated ? ['Updated link'] : []), kind: p.resourceType, url: p.url }))
 ];
 const RESOURCES = ['resources', 'getResourceCatalogue'];
 
@@ -1225,12 +1225,24 @@ const wired = {
         sec('Missed classes') +
         (m.length ? m.map((x, i) => card(`<h2>${txt(x.subject)}</h2><p class="sub">${when(x.date)} · ${txt(x.topic)} · ${x.status === 'L' ? 'Leave' : 'Absent'}</p>` +
           chip(x.watched ? 'Recording marked watched' : x.recordingAvailable ? 'Recording available' : 'No recording yet', x.watched ? 'good' : 'warn') +
-          (x.recordingAvailable && !x.watched ? buttons(btn('Mark recording watched', `cgWatched(${i})`)) : ''))).join('')
+          (x.recordingAvailable ? buttons(btn('Watch recording', `cgRecording(${i})`) + (x.watched ? '' : btn('Mark recording watched', `cgWatched(${i})`, 'secondary'))) : ''))).join('')
           : none('No missed classes', 'No absence is waiting for recovery.')) +
         sec('Recovery status') + (v.length ? v.map((x, i) => card(`<h2>${txt(x.subtopicKey)}</h2>${kv('Status', txt(x.status))}${kv('Next retest', when(x.nextRetestDue))}` +
           buttons(btn('View recovery detail', `openPage('recoveryDetail','${i}')`, 'secondary')))).join('')
-          : none('No recovery items', 'Nothing is open.'));
+          : none('No recovery items', 'Nothing is open.')) +
+        buttons(btn('Plan my study time', "openPage('workPlan','30')", 'secondary'));
     }),
+  workPlan: () => {
+    const minutes = /^\d+$/.test(arg) ? Number(arg) : 30;
+    return withData(title('STUDY PLAN', 'What fits your time', 'Your deadlines do not change'), [['workPlan' + minutes, 'getMyWorkPlan', { minutes }]], r => {
+      const names = { RETEST_DUE: 'Retest due', REVISION: 'Revision question', RECOVERY: 'Recovery topic' };
+      return buttons([15, 30, 60, 90].map(m => btn(m + ' min', `openPage('workPlan','${m}')`, m === minutes ? 'primary' : 'secondary')).join('')) +
+        ((r.items || []).length ? card(r.items.map((x, i) => kv(`${i + 1}. ${names[x.kind] || txt(x.kind)}`, txt(x.title))).join('')) +
+          note(`About ${r.plannedMinutes} of ${r.minutes} minutes.` + (r.later ? ` ${r.later} more item(s) wait for another sitting.` : ''))
+          : none('Nothing fits', r.later ? 'Choose more time.' : 'No revision or recovery work is pending.')) +
+        note('This is an estimate. ' + (r.basis && r.basis.measured ? 'Question time is taken from your own answers.' : 'A standard time per question is used until you have more answers.'));
+    });
+  },
   recoveryDetail: () => withData('', [['recovery', 'getStudentRecoveryStatus']], rec => {
     const x = /^\d+$/.test(arg) && Array.isArray(rec) && rec[Number(arg)];
     if (!x) return missing();
@@ -1287,7 +1299,7 @@ const read = (name, action) => [name, action];
 const ATT = read('attendance', 'getMyAttendance'), EXAMS = read('exams', 'getMyAssessments'), PROG = read('progress', 'getProgress'),
   TIMES = read('timetable', 'getMyTimetable'), ARCHIVE = read('archive', 'getMyDppArchive'), TICKETS = read('tickets', 'getMySupportTickets'),
   FEES = read('fees', 'getStudentFeeLedger'), RECOVERY = read('recovery', 'getStudentRecoveryStatus'),
-  STATEMENT = read('statement', 'getMyFeeStatement');
+  STATEMENT = read('statement', 'getMyFeeStatement'), READY = read('readiness', 'getExamReadiness');
 const screen = (head, wants, draw) => () => withData(head, wants, draw);
 const one = (kind, head, want, pick, draw, gone = missing) => () => withData('', [want], r => { const x = pick(r); return x ? draw(x, r) : gone(); });
 const cap = v => { v = String(v || ''); return v ? v[0].toUpperCase() + v.slice(1) : ''; };
@@ -1362,12 +1374,13 @@ Object.assign(wired, {
     ? list(...p.chapters.map((c, i) => nav('folder', txt(c.chapterName), `${txt(c.subject)} · ${accuracy(c)}`, 'masteryChapter', i))) : none('Insufficient data', 'No chapter evidence is recorded.')),
   masteryChapter: one('CHAPTER PROGRESS', 'Chapter', PROG, p => at(p.chapters), c => title('CHAPTER PROGRESS', txt(c.chapterName), txt(c.subject)) +
     card(kv('Evidence', accuracy(c)) + kv('Questions attempted', txt(c.attempted)) + kv('Answered correctly', txt(c.correct)))),
-  readiness: screen(title('EXAM READINESS', 'What needs attention', 'Evidence only · no forecast of board marks'), [PROG, ATT, EXAMS, RECOVERY], (p, a, e, v) => {
-    const t = (e.records || [])[0];
-    return card(kv('Independent practice', p.insufficientData ? 'Insufficient data' : `${txt(p.overallAccuracy)}% of ${txt(p.totalAttempted)}`) +
-      kv('Attendance records', a.total ? `${txt(a.counts.present)} present of ${txt(a.total)}` : 'Insufficient data') + kv('Latest formal test', t ? `${score(t)} · ${txt(t.subject)}` : 'Not recorded') +
-      kv('Recovery items', String((Array.isArray(v) ? v : []).length))) + buttons(btn('Open revision', "openPage('revision')"));
-  }),
+  readiness: screen(title('EXAM READINESS', 'What needs attention', 'Evidence only · no forecast of board marks'), [READY], r => ((r.subjects || []).length
+    ? r.subjects.map(x => { const d = (v, f) => v.status === 'OK' ? f(v) : 'Insufficient data';
+      return sec(txt(x.subject)) + card(kv('Syllabus taught', d(x.syllabus, v => `${txt(v.taught)} of ${txt(v.total)} topics`)) +
+        kv('Practice', d(x.practice, v => `${txt(v.accuracyPct)}% of ${txt(v.sample)}`)) + kv('Numerical & written', d(x.written, v => `${txt(v.correct)} of ${txt(v.sample)} correct`)) +
+        kv('Retention after a week', d(x.retention, v => `${txt(v.kept)} of ${txt(v.sample)} kept`)) + kv('Typical answer time', d(x.timing, v => `${txt(v.medianSeconds)} sec`)) +
+        kv('Latest formal test', d(x.tests, v => `${txt(v.latestPct)}%`))); }).join('')
+    : none('Insufficient data', 'No syllabus, practice or test evidence is recorded yet.')) + buttons(btn('Open revision', "openPage('revision')"))),
   attendance: screen(title('ATTENDANCE', 'Class attendance', 'Subject is not recorded with attendance'), [ATT], a => {
     const rows = (a.records || []).map((x, i) => [x, i]).filter(([x]) => attFilter === 'All' || cap(x.status) === attFilter);
     return `<div class="grid2">${stat('Present', txt(a.counts.present), 'All records')}${stat('Absent', txt(a.counts.absent), 'All records')}</div>` + filters(['All', 'Present', 'Absent', 'Late', 'Excused'], attFilter, 'cgAttendanceFilter') +
@@ -1652,6 +1665,17 @@ window.cgClaim = async () => {
 };
 
 let marking = false;
+/* Opening a recording is not watching it (Q03): the watched mark stays a separate action. */
+window.cgRecording = async i => {
+  const x = ((cache.get('missed') || {}).value || [])[i];
+  if (!x) return;
+  try {
+    const r = await call('getClassRecordingLink', { date: x.date, subject: x.subject });
+    if (!r.found || !/^https:\/\//i.test(r.youtubeUrl)) return notify(r.message || 'The recording is not available.');
+    const t = (window.Telegram || {}).WebApp;
+    t && t.initData && t.openLink ? t.openLink(r.youtubeUrl) : window.open(r.youtubeUrl, '_blank', 'noopener');
+  } catch (e) { notify('Could not open: ' + e.message); }
+};
 window.cgWatched = async i => {
   const x = ((cache.get('missed') || {}).value || [])[i];
   if (!x || marking) return;

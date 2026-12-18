@@ -564,11 +564,19 @@ async function ask(action, payload, done) {
 }
 
 /* ---- shell ---- */
-function install(roleText) {
+/* shell (optional, OPS): {side: ids for the desktop sidebar, icons: {id: name}, under: {id: [groups it also stands for]}}.
+ * Without it the bottom bar and the sidebar are the same ROOT list, as in the approved design. */
+function install(roleText, shell) {
+  const wide = shell && matchMedia('(min-width:900px)'); /* the approved CSS swaps bottom bar and sidebar here */
+  const isRoot = () => (wide && wide.matches ? shell.side : ROOT).includes(current);
+  const buttons = (ids, under) => ids.map((id, i) => {
+    const on = SCREENS[id][0] === SCREENS[current][0] || (under[id] || []).includes(SCREENS[current][0]);
+    return `<button class="navbtn ${on ? 'active' : ''}" aria-current="${on ? 'page' : 'false'}" onclick="go('${id}')"><span class="navicon">${ico(shell ? shell.icons[id] : NAVICONS[i])}</span><span>${esc(SCREENS[id][0])}</span></button>`;
+  }).join('');
   nav = function () {
-    const n = ROOT.map((id, i) => `<button class="navbtn ${SCREENS[id][0] === SCREENS[current][0] ? 'active' : ''}" aria-current="${SCREENS[id][0] === SCREENS[current][0] ? 'page' : 'false'}" onclick="go('${id}')"><span class="navicon">${ico(NAVICONS[i])}</span><span>${esc(SCREENS[id][0])}</span></button>`).join('');
-    $('bottom').innerHTML = n; $('side').innerHTML = n;
+    $('bottom').innerHTML = buttons(ROOT, shell ? shell.under : {}); $('side').innerHTML = buttons(shell ? shell.side : ROOT, {});
   };
+  if (wide) wide.addEventListener('change', () => render(false));
   render = function (top = true) {
     renderCount++; nav();
     let content;
@@ -576,7 +584,7 @@ function install(roleText) {
     catch (e) { content = heading('This screen could not be drawn') + notice(e.message); }
     const status = sending ? '<div class="notice" role="status">Sending to the server…</div>'
       : flash ? `<div class="notice" role="status">${esc(flash)}</div>` : '';
-    $('content').innerHTML = (ROOT.includes(current) ? '' : '<button class="back" onclick="back()">‹ Back</button>') +
+    $('content').innerHTML = (isRoot() ? '' : '<button class="back" onclick="back()">‹ Back</button>') +
       status + content + '<div class="error" id="error" role="alert"></div>';
     if (top) $('content').scrollTop = 0;
     $('roletext').textContent = roleText();
@@ -595,7 +603,7 @@ function install(roleText) {
   const kept = CGNet.local.get('cg-staff-theme');
   if (['light', 'dark', 'system'].includes(kept)) setThemeWas(kept);
   /* CG-12/13/14/15: Telegram back button, theme and viewport; cache dropped on auth failure or long absence. */
-  const sync = CGNet.telegram({ isRoot: () => ROOT.includes(current), back: () => back(), retheme: () => { setThemeWas(theme); render(false); } });
+  const sync = CGNet.telegram({ isRoot, back: () => back(), retheme: () => { setThemeWas(theme); render(false); } });
   const drawn = render;
   render = function (top) { drawn(top); sync(); };
   CGNet.lifecycle({ clear: () => cache.clear(), redraw: () => render(false) });
@@ -690,6 +698,7 @@ views.T01 = () => {
 };
 
 /* ---- Class session ---- */
+const TEACH_AS = { OFFLINE: 'Offline class', ANDROID_APP: 'Android app', YOUTUBE: 'YouTube' };
 views.T02 = () => inClass(heading('Class session', sess.cls ? label() : 'One live class per class and subject'),
   [tree(), ['getNextTopicForClass', { class: sess.cls, subject: sess.subject }], TABLE], (live, r, syl, next, tt) => {
     const mine = sessionsFor(live).find(s => classOf(s.class) === sess.cls && s.subject === sess.subject);
@@ -711,6 +720,7 @@ views.T02 = () => inClass(heading('Class session', sess.cls ? label() : 'One liv
     const slot = (tt.timetable || []).find(t => String(t.Day).toLowerCase() === weekday.toLowerCase() && classOf(t.Class) === sess.cls && t.Subject === sess.subject);
     const marked = todaysMarks(r), pupils = sess.batch ? activeOf(r) : [];
     return card((slot ? kv('Scheduled', slot.Time_Slot) : '') + kv('Status', 'Not started') + kv('Batch', sess.batch || 'Not chosen') +
+      (next && TEACH_AS[next.teachingMode] ? kv('Teach as', TEACH_AS[next.teachingMode]) : '') +
       (pupils.length ? kv('Attendance', pupils.every(p => marked[String(p.Roll_No)]) ? 'Confirmed' : 'Not confirmed') : '')) +
       (others ? notice('Also live now: ' + others) : '') +
       (pairs.length ? card(pick('topic', 'Topic to teach', pairs, pairs.some(p => p[0] === nextId) ? nextId : pairs[0][0])) + actions(btn('Start class', 'cgStart()'))
@@ -854,8 +864,8 @@ window.cgRecording = () => {
 };
 
 views.T08 = () => inClass(heading('Daily practice review', sess.cls ? label() : 'Question-level QA'),
-  [['listQuestionReviews', { classLevel: sess.cls }]],
-  (live, r, reviews) => {
+  [['listQuestionReviews', { classLevel: sess.cls }], ['getClassWeaknessMap', { classLevel: sess.cls }]],
+  (live, r, reviews, wk) => {
     const pv = ui.preview;
     const body = !pv ? '' : card(kv('Questions', String(pv.ids.length)) + (pv.subject ? kv('Subject', pv.subject) : '') + (pv.message ? `<p class="sub">${esc(pv.message)}</p>` : '')) +
       (pv.ids.length ? card(pv.ids.map((id, i) => {
@@ -871,8 +881,25 @@ views.T08 = () => inClass(heading('Daily practice review', sess.cls ? label() : 
       note('This is the set students of the chosen class are given now. It can change later today: after a topic change, or when the server draws it again.') + body +
       sec('Saved reviews') + (mine.length ? card(mine.map(v => kv(`${v.packageDate} · ${v.subject}`, `${(v.questionIds || []).length} questions · ${v.reviewedAt}`)).join(''))
         : blank('No saved reviews', 'Reviews you record are kept here.')) +
-      note('Recording a review does not approve or send anything. There is no automatic approval.');
+      note('Recording a review does not approve or send anything. There is no automatic approval.') +
+      sec('Where the class is weak') + ((wk && wk.subtopics || []).length
+        ? card(wk.subtopics.slice(0, 8).map(w => kv(`${w.topic}${w.subtopic ? ' · ' + w.subtopic : ''}`, `${w.wrongPct}% wrong · ${w.studentsWrong} of ${w.students} students${w.lowSample ? ' · few answers so far' : ''}`)).join(''))
+        : blank('No answers yet', 'The weak-topic list appears once students answer practice questions.')) +
+      note('First attempts only, using corrected answer keys. A topic with few answers is marked, not hidden.') +
+      sec('Correct a question') + card(input('fixQid', 'Question ID') +
+        pick('fixType', 'Correction', [['KEY_CHANGE', 'Change the answer key'], ['GRACE', 'Give everyone the mark'], ['CANCEL', 'Cancel the question']]) +
+        choose('fixAnswer', 'New answer (key change only)', ['A', 'B', 'C', 'D']) + text('fixReason', 'Reason')) +
+      actions(btn('Correct question', 'cgCorrect()')) +
+      note('Past answers are re-marked and the old result is kept in history. Coins already given are not changed.');
   });
+window.cgCorrect = () => {
+  const qid = val('fixQid'), correction = val('fixType'), newAnswer = correction === 'KEY_CHANGE' ? val('fixAnswer') : '', reason = val('fixReason');
+  if (!qid) return err('Enter the question ID.');
+  if (correction === 'KEY_CHANGE' && !newAnswer) return err('Choose the new answer.');
+  if (!reason) return err('Write the reason.');
+  write({ title: 'Correct question', body: `${qid}: ${correction === 'KEY_CHANGE' ? 'new answer ' + newAnswer : correction.toLowerCase()}. Past answers are re-marked.`,
+    action: 'correctQuestion', payload: { qid, correction, newAnswer, reason }, done: () => 'Correction saved.' });
+};
 window.cgPreview = () => {
   const cls = sess.cls;
   ask('publishDppQuiz', { dryRun: true, classLevel: cls }, res => {
@@ -1004,8 +1031,79 @@ views.T14 = () => {
         kv('Batch', s.Batch_ID || '—') + kv('Status', s.Status || '—') + kv('Attendance in recent records', att.length ? `${here} of ${att.length}` : 'No recent records') +
         kv('Mastery', 'Not computed') + kv('Parent contact', parent || 'Not recorded')) +
       list(row('check', 'Recovery intervention', 'Missed classes and tasks', "openPage('T12')"), row('book', 'Academic doubts', 'Teacher queue', "openPage('T11')")) +
-      note('Teacher does not modify finance, enrollment or role policies.');
+      revisionControls(roll) + midSessionBacklog() + answerFlags(roll) + monthlyReport(roll) + note('Teacher does not modify finance, enrollment or role policies.');
   });
+};
+/* Topics taught before a mid-session admission become recovery tasks (Q04). The server checks paid access. */
+function midSessionBacklog() {
+  return sec('Joined mid-session') + card(input('backStart', 'Session start date', 'date') + input('backSubjects', 'Paid subjects, separated by commas', 'text') +
+    input('backJoined', 'Admission date (only if no enrollment record)', 'date') + actions(btn('Make backlog plan', 'cgMakeBacklog()', 'secondary')));
+}
+window.cgMakeBacklog = () => {
+  const rollNo = q('studentRoll', sess.student), sessionStartDate = val('backStart'), admissionDate = val('backJoined');
+  const subjects = val('backSubjects').split(',').map(v => v.trim()).filter(Boolean);
+  if (!sessionStartDate || !subjects.length) return err('Give the session start date and the paid subjects.');
+  write({ title: 'Make backlog plan', body: `${rollNo}: recovery tasks for ${subjects.join(', ')} topics taught before admission.`, action: 'generateMidSessionDiagnosticBacklog', keep: true,
+    payload: { rollNo, sessionStartDate, subjects, admissionDate },
+    done: r => `${r.created} task(s) added, ${r.skipped} already issued or without a topic. Joined ${r.admissionDate}.` + (r.unconfirmedSessions ? ` ${r.unconfirmedSessions} class(es) have no recorded outcome.` : '') });
+};
+/* Teacher controls over one student's spaced revision (DEC-04J). */
+function revisionControls(roll) {
+  const items = draft['revision_' + roll];
+  return sec('Revision') + card(actions(btn('Show revision', 'cgShowRevision()', 'secondary')) +
+    (items === undefined ? '' : !items.length ? note('No revision questions for this student.') :
+      items.map(x => kv(`${x.qid} · ${x.status} · ${x.nextReview}`, x.topic || x.question)).join('') +
+      pick('revQid', 'Question', items.map(x => [x.qid, x.qid]), q('revQid', items[0].qid)) +
+      pick('revControl', 'Change', [['DUE_NOW', 'Due now'], ['LATER', 'Put off 7 days'], ['PAUSE', 'Pause']], q('revControl', 'DUE_NOW')) +
+      input('revReason', 'Reason', 'text') + actions(btn('Change revision', 'cgSetRevision()'))));
+}
+const loadRevision = rollNo => ask('getStudentRevision', { rollNo }, res => { draft['revision_' + rollNo] = res.items || []; });
+window.cgShowRevision = () => loadRevision(q('studentRoll', sess.student));
+window.cgSetRevision = () => {
+  const rollNo = q('studentRoll', sess.student), qid = val('revQid'), control = val('revControl'), reason = val('revReason');
+  if (!qid || !reason) return err('Choose a question and give the reason.');
+  write({ title: 'Change revision', body: `${qid} for ${rollNo}: ${control}.`, action: 'setStudentRevision', keep: true,
+    payload: { rollNo, qid, control, reason }, done: () => { delete draft['revision_' + rollNo]; return 'Revision changed.'; } });
+};
+/* Answer patterns for the teacher to look at (DEC-04N). Nothing happens until the teacher records a result. */
+function answerFlags(roll) {
+  const flags = draft['flags_' + roll], open = (flags || []).filter(f => !f.verdict);
+  return sec('Answer check') + card(actions(btn('Check answers', 'cgShowFlags()', 'secondary')) +
+    (flags === undefined ? '' : !flags.length ? note('No unusual pattern found.') :
+      flags.map(f => kv(f.date, f.verdict ? f.verdict.replace(/_/g, ' ').toLowerCase() : `${f.quickCorrect} very quick correct answers`)).join('') +
+      (!open.length ? '' : pick('flagDate', 'Day', open.map(f => [f.date, f.date]), q('flagDate', open[0].date)) +
+        pick('flagVerdict', 'Result', [['NOT_A_CONCERN', 'Not a concern'], ['CONFIRMED', 'Confirmed: remove these results']], q('flagVerdict', 'NOT_A_CONCERN')) +
+        input('flagReason', 'Reason', 'text') + actions(btn('Save result', 'cgReviewFlag()'))))) +
+    note('A flag is not proof. These answers were given without supervision. Coins are not changed.');
+}
+window.cgShowFlags = () => { const rollNo = q('studentRoll', sess.student); ask('getAnswerFlags', { rollNo }, res => { draft['flags_' + rollNo] = res.flags || []; }); };
+window.cgReviewFlag = () => {
+  const rollNo = q('studentRoll', sess.student), date = val('flagDate'), verdict = val('flagVerdict'), reason = val('flagReason');
+  if (!date || !reason) return err('Choose the day and give the reason.');
+  write({ title: 'Save result', body: `${rollNo}, ${date}: ${verdict === 'CONFIRMED' ? 'remove the very quick correct answers from results' : 'not a concern'}.`,
+    action: 'reviewAnswerFlag', keep: true, payload: { rollNo, date, verdict, reason },
+    done: () => { delete draft['flags_' + rollNo]; return 'Result saved.'; } });
+};
+/* The box is named after the student and month, so one student's draft can never be approved for another. */
+function monthlyReport(roll) {
+  const month = q('reportMonth', todayIST().slice(0, 7)), id = 'report_' + roll + '_' + month;
+  return sec('Monthly report') + card(input('reportMonth', 'Month', 'month', 'onchange="render(false)"', month) +
+    actions(btn('Make draft', 'cgDraftReport()', 'secondary')) +
+    (draft[id] === undefined ? '' : text(id, 'Report text (edit before approving)') + actions(btn('Approve report', 'cgApproveReport()')))) +
+    note('Approving only saves the report. Nothing is sent to the parent.');
+}
+const reportTarget = () => ({ rollNo: q('studentRoll', sess.student), month: val('reportMonth') });
+window.cgDraftReport = () => {
+  const t = reportTarget();
+  if (!t.month) return err('Choose the month.');
+  ask('draftMonthlyReport', t, res => { draft['report_' + t.rollNo + '_' + t.month] = res.text; });
+};
+window.cgApproveReport = () => {
+  const t = reportTarget(), body = val('report_' + t.rollNo + '_' + t.month);
+  if (!body) return err('Make a draft and check the text first.');
+  if (body.length > 4000) return err('A report is limited to 4000 characters.');
+  write({ title: 'Approve report', body: `Save the ${t.month} report for ${t.rollNo}. Nothing is sent.`, action: 'approveMonthlyReport', keep: true,
+    payload: { rollNo: t.rollNo, month: t.month, text: body }, done: () => 'Report approved and saved. Nothing was sent.' });
 };
 window.cgPickStudent = v => { sess.student = v; render(false); };
 
