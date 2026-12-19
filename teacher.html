@@ -825,8 +825,34 @@ views.T06 = () => inClass(heading('Class notes', sess.cls ? label() : ''),
         (d.published ? '' : actions(btn('Publish to students', `cgPublish(${i})`, 'secondary')))).join('')) : '') +
       sec('Published resources') + (ui.published.length
         ? card(ui.published.map(x => `<div class="kv"><span>${esc(x.topic)} · ${esc(x.resourceType)}</span><b>${link(x.url, 'Open')}</b></div>`).join(''))
-        : blank('Nothing published yet', 'Published resources for this class appear here.'));
+        : blank('Nothing published yet', 'Published resources for this class appear here.')) +
+      conceptControls();
   });
+/* Q03: a short check per resource. A draft is hidden from students until it is activated. */
+function conceptControls() {
+  const res = ui.published.filter(x => x.resourceId), id = q('ccResource', res[0] && res[0].resourceId), list = draft['concept_' + id];
+  return sec('Concept check') + (!res.length ? blank('No resource yet', 'Publish a resource first, then add its check.') :
+    card(pick('ccResource', 'Resource', res.map(x => [x.resourceId, `${x.topic} · ${x.resourceType}`]), id, 'cgShowConcept()') +
+      actions(btn('Show questions', 'cgShowConcept()', 'secondary')) +
+      (list === undefined ? '' : !list.length ? note('No questions yet for this resource.') :
+        list.map((c, i) => kv(`${c.status} · answer ${c.correct}`, c.question) + (c.status === 'ACTIVE' ? '' : actions(btn('Activate', `cgActivateConcept(${i})`, 'secondary')))).join(''))) +
+    card(input('ccQuestion', 'Question') + ['A', 'B', 'C', 'D'].map(k => input('ccOpt' + k, 'Option ' + k)).join('') +
+      pick('ccCorrect', 'Correct option', ['A', 'B', 'C', 'D'], q('ccCorrect', 'A')) + actions(btn('Save as draft', 'cgSaveConcept()'))) +
+    note('Students see the question only after you activate it. They never see the correct option. The pass mark is 60%, awaiting owner approval.'));
+}
+window.cgShowConcept = () => { const resourceId = val('ccResource') || q('ccResource', ''); if (resourceId) ask('getConceptChecks', { resourceId }, r => { draft['concept_' + resourceId] = r.checks || []; }); };
+window.cgSaveConcept = () => {
+  const resourceId = val('ccResource'), question = val('ccQuestion'), options = ['A', 'B', 'C', 'D'].map(k => val('ccOpt' + k)), correct = val('ccCorrect');
+  if (!resourceId || !question || options.some(o => !o)) return err('Choose the resource and fill the question and all four options.');
+  write({ title: 'Save concept check', body: 'Saved as a draft. Students cannot see a draft.', action: 'saveConceptCheck', keep: true,
+    payload: { resourceId, question, options, correct }, done: () => { delete draft['concept_' + resourceId]; ['ccQuestion', 'ccOptA', 'ccOptB', 'ccOptC', 'ccOptD'].forEach(k => delete draft[k]); return 'Draft saved. Show the questions to activate it.'; } });
+};
+window.cgActivateConcept = i => {
+  const resourceId = val('ccResource'), c = (draft['concept_' + resourceId] || [])[i];
+  if (!c) return;
+  write({ title: 'Activate concept check', body: 'Students of this class will see this question.', action: 'activateConceptCheck', keep: true,
+    payload: { checkId: c.checkId }, done: () => { delete draft['concept_' + resourceId]; return 'Question activated.'; } });
+};
 window.cgNotes = () => {
   const topic = val('noteTitle'), url = val('noteUrl');
   if (!topic) return err('Enter the topic taught.');

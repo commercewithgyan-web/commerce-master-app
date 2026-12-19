@@ -737,7 +737,7 @@ const protoPages = Object.assign({}, pages);
 /* Reads that write nothing. getDailyQuestion is not here: it issues questions to the student. */
 const SAFE_READS = ['getStudentMiniAppBootstrap', 'getNotices', 'getStudentFeeLedger', 'getStudentRecoveryStatus', 'getMyFeeStatement',
   'getReferralStatus', 'getResourceCatalogue', 'getClassNoteFile', 'getClassRecordingLink', 'getMissedClasses', 'getSyllabusTree', 'getCapabilities', 'getMyAttendance', 'getMyAssessments',
-  'getMyAttempts', 'getMySupportTickets', 'getMyTimetable', 'getMyDppArchive', 'getMyRank', 'getMyRevision', 'getProgress', 'getHomeDashboard', 'getMyDoubts', 'getMyPrivacy', 'getNotebook', 'getExamReadiness', 'getMyWorkPlan', 'getMasteryTrend'];
+  'getMyAttempts', 'getMySupportTickets', 'getMyTimetable', 'getMyDppArchive', 'getMyRank', 'getMyRevision', 'getProgress', 'getHomeDashboard', 'getMyDoubts', 'getMyPrivacy', 'getNotebook', 'getExamReadiness', 'getMyWorkPlan', 'getMasteryTrend', 'getMyConceptCheck'];
 
 /* Network, timeouts, resend rules and typed, display-safe errors live in net.js (shared). */
 const call = CGNet.create(a => SAFE_READS.includes(a));
@@ -853,8 +853,8 @@ function branch(depth, kind, key, next, icon) {
 }
 
 const catalogue = r => [
-  ...(r.classNotes || []).map(n => ({ head: n.Subject, sub: [String(n.Date || '').slice(0, 10), n.Topic], kind: 'Class notes', url: n.Class_Notes_URL, ref: n.Note_Ref })),
-  ...(r.plannerResources || []).map(p => ({ head: p.topic, sub: [p.subject, p.resourceType].concat(p.updated ? ['Updated link'] : []), kind: p.resourceType, url: p.url }))
+  ...(r.classNotes || []).map(n => ({ head: n.Subject, sub: [String(n.Date || '').slice(0, 10), n.Topic], kind: 'Class notes', url: n.Class_Notes_URL, ref: n.Note_Ref, id: n.Note_Ref })),
+  ...(r.plannerResources || []).map(p => ({ head: p.topic, sub: [p.subject, p.resourceType].concat(p.updated ? ['Updated link'] : []), kind: p.resourceType, url: p.url, id: p.resourceId }))
 ];
 const RESOURCES = ['resources', 'getResourceCatalogue'];
 
@@ -1268,6 +1268,7 @@ const wired = {
     if (!x) return missing();
     return title('RESOURCE', txt(x.head), x.sub.map(v => txt(v)).join(' · ')) +
       card(kv('Type', txt(x.kind)) + (x.ref ? noteView() : `<p>${link(x.url, 'Open resource')}</p>`)) +
+      (x.id ? buttons(btn('Check your understanding', `openPage('conceptCheck','${Number(arg)}')`, 'secondary')) : '') +
       buttons(btn('Report a problem', "openPage('newTicket')", 'secondary'));
   }),
   access: () => asStudent(title('ENTITLEMENTS', 'Your access', 'As reported by the server'), s =>
@@ -1643,6 +1644,46 @@ window.cgSend = async () => {
   ticket.sending = false; render(false);
 };
 
+/* Q03: opening a resource is not learning. A short check written by the teacher is the evidence; the server scores it. */
+const check = { id: '', picks: {}, sending: false, error: '', result: null };
+const CHECK_WORDS = { NOT_ATTEMPTED: 'Not attempted', NOT_PASSED: 'Not passed yet', PASSED: 'Passed' };
+const checkTarget = () => { const r = (cache.get('resources') || {}).value, x = r && /^\d+$/.test(arg) && catalogue(r)[Number(arg)]; return x && x.id ? x : null; };
+window.cgCheckPick = (id, k) => { if (check.sending) return; check.picks[id] = k; render(false); };
+window.cgCheckReset = () => { Object.assign(check, { picks: {}, error: '', result: null }); cache.delete('concept|' + check.id); render(false); };
+window.cgCheckSubmit = async () => {
+  const x = checkTarget(); if (!x || check.sending) return;
+  const got = (cache.get('concept|' + x.id) || {}).value;
+  if (!got || Object.keys(check.picks).length < (got.questions || []).length) return notify('Answer every question first.');
+  Object.assign(check, { sending: true, error: '' }); render(false);
+  try {
+    const r = await call('submitConceptCheck', { resourceId: x.id, answers: check.picks });
+    if (typeof r.score !== 'number') throw new Error('No result came back.');
+    check.result = r; cache.delete('concept|' + x.id);
+  } catch (e) { check.error = CGNet.asError(e).message; }
+  check.sending = false; render(false);
+};
+Object.assign(wired, {
+  conceptCheck: () => {
+    const x = checkTarget();
+    if (!x) return missing();
+    if (check.id !== x.id) Object.assign(check, { id: x.id, picks: {}, error: '', result: null, sending: false });
+    const head = title('CHECK YOUR UNDERSTANDING', txt(x.head), 'Opening a resource is not the same as learning it');
+    if (check.result) {
+      const r = check.result;
+      return head + card(`<h2>${r.passed ? 'Passed' : 'Not passed yet'}</h2>` + kv('Score', `${txt(r.score)} of ${txt(r.total)}`) +
+        `<p class="sub" role="status">${r.passed ? 'Saved by the server.' : 'Revise the resource and try again. Answers are not shown.'}</p>`) +
+        buttons(btn('Try again', 'cgCheckReset()', 'secondary'), btn('Back to resource', 'back()'));
+    }
+    return withData(head, [['concept|' + x.id, 'getMyConceptCheck', { resourceId: x.id }]], c => !(c.questions || []).length
+      ? none('No check for this resource yet', 'Your teacher has not added questions. This resource is not marked as learned.')
+      : card(kv('Your result so far', CHECK_WORDS[c.status] || '—')) +
+        c.questions.map((q, i) => card(`<h2>${i + 1}. ${txt(q.question)}</h2><div style="margin-top:14px">${['A', 'B', 'C', 'D'].map(k =>
+          `<button class="option ${check.picks[q.checkId] === k ? 'selected' : ''}" aria-pressed="${check.picks[q.checkId] === k}" ${check.sending ? 'disabled' : ''} onclick="cgCheckPick('${esc(q.checkId)}','${k}')"><span class="chip">${k}</span>${txt(q.options[k])}</button>`).join('')}</div>`)).join('') +
+        (check.error ? `<p class="note" role="alert">Not confirmed: ${esc(check.error)} Your answers are kept on this screen.</p>` : '') +
+        buttons(btn(check.sending ? 'Submitting…' : 'Submit answers', 'cgCheckSubmit()', 'primary', check.sending)));
+  }
+});
+
 /* The code is held only while typing; it is never cached or shown after the server accepts it. */
 const claim = { draft: '', sending: false, error: '', roll: '' };
 window.cgClaimDraft = v => { claim.draft = v; };
@@ -1704,7 +1745,7 @@ scenario = 'active'; net = 'online';
 tickets.length = 0;
 window.cgConnected = { wired: Object.keys(wired), localOnly: LOCAL_ONLY, routes: Object.keys(pages), unwrap };
 const banner = document.querySelector('.preview');
-if (banner) banner.remove();
+if (banner) banner.textContent = cfg.label || 'Staging build • not production';
 /* CG-12/13/14/15: Telegram back button, theme and viewport; cache dropped on auth failure or long absence. */
 const syncTelegram = CGNet.telegram({ isRoot: () => !reader && !stack.length && page === tab, back: () => reader ? reader.close() : back(), retheme: () => { applyTheme(); render(false); } });
 const drawn = render;

@@ -1215,7 +1215,21 @@ window.cgTrial = () => need([['trialLead', 'An inquiry'], ['trialReason', 'A rea
 views.O12 = () => onFee('Receipt and allocations', 'Read only', [statement], s =>
   chainNote(s.ledgerChain) + heldNote(s) + card(kv('Settled', money(s.settledINR)) + kv('Outstanding', money(s.outstandingINR)) + kv('Unapplied advance', money(s.advanceINR))) +
   sec('Receipt history') + table(['Receipt', 'Date', 'Amount', 'Mode', 'Invoice', 'Source'], (s.receipts || []).map(r => [r.receiptId, r.date, money(r.amountINR), r.mode, r.invoiceId, r.source])) +
-  sec('Invoices') + table(['Invoice', 'Month', 'Due', 'Amount', 'Paid', 'Status'], (s.invoices || []).map(r => [r.invoiceNo, r.month, r.dueDate, money(r.amountINR), money(r.paidINR), r.status])));
+  sec('Invoices') + table(['Invoice', 'Month', 'Due', 'Amount', 'Paid', 'Status'], (s.invoices || []).map(r => [r.invoiceNo, r.month, r.dueDate, money(r.amountINR), money(r.paidINR), r.status])) +
+  sec('Installment plan') + planCard());
+/* Read-only: parts come from the owner-approved fees.installments policy. With none approved the server says so and nothing is shown or billed. */
+const planCard = () => {
+  const p = ui.plan;
+  const rows = p && p.parts ? table(['Part', 'Due', 'Amount', 'Paid', 'Outstanding', 'Status'], p.parts.map(x => [x.no, x.dueDate, money(x.amountPaise / 100), money(x.paidPaise / 100), money(x.outstandingPaise / 100), x.status])) +
+    note('Dates and status only. No late fee is added here. Policy version ' + esc(p.policy.versionId) + '.') : '';
+  return form(input('planId', 'Plan id (from the approved policy)', 'text', '', ui.planId || '') + input('planStart', 'Plan start date', 'date', '', ui.planStart || todayIST()) + actions(btn('Show plan', 'cgPlan()', 'secondary'))) +
+    (p && p.policySet === false ? note('No installment policy is approved yet, so no plan can be shown. The owner approves the policy first.') : rows);
+};
+window.cgPlan = () => {
+  if (!need([['planId', 'A plan id'], ['planStart', 'A start date']])) return;
+  ui.planId = val('planId'); ui.planStart = val('planStart'); ui.plan = null;
+  ask('getFeeInstallmentPlan', { rollNo: ui.feeRoll, planId: ui.planId, startDate: ui.planStart }, r => { ui.plan = r && (r.parts || r.policySet === false) ? r : null; if (!ui.plan) err('No plan came back.'); });
+};
 
 const CORRECTIONS = { 'Refund money': 'a cash receipt', 'Reverse money allocation': 'a cash receipt', 'Reverse coin allocation': 'a coin entry', 'Apply advance as credit': 'an advance',
   'Refund unused advance': 'an advance', 'Reverse waiver': 'a waiver', 'New tuition waiver': 'a due' };
@@ -1853,7 +1867,7 @@ function desktopSignIn() {
       <button id="dskGo" type="submit" style="${box};border:0;background:#2f6fed;color:#fff">Sign in</button></form>
     <p id="dskMsg" role="alert" style="min-height:1.5em"></p>
     <p style="opacity:.75;font-size:14px">Students and teachers: open the app from Telegram on your phone.</p>
-    </main>`;
+    <small style="opacity:.6">STAGING · synthetic test data only</small></main>`;
   document.body.style.background = document.body.style.background || '#0b1220';
   const msg = t => { document.getElementById('dskMsg').textContent = t; };
   document.getElementById('dskForm').onsubmit = async ev => {
@@ -1922,6 +1936,7 @@ views.O11 = () => withData(heading('Finance', 'Server ledger totals'), [['getFee
       row('file', 'Fee receipt', 'Preview, print, resend', "openPage('O48')"),
       row('wallet', 'Add charge or concession', (d.concessions || {}).enabled ? 'Registration, material, discount, late fee' : 'Off (owner switch)', "openPage('O54')"),
       row('calendar', 'Record a payment promise', 'Holds late fees until the date', "openPage('O55')"),
+      row('calendar', 'Grace overrides', 'A dated Grace for one student', "openPage('O56')"),
       row('file', 'Receipts and allocations', 'Read only', "openPage('O12')"),
       row('calendar', 'Fee collection report', 'By day and mode', "openPage('O49')")), sec('Corrections and exceptions') + list(
       row('settings', 'Fee recovery and discrepancies', 'Retry pending updates', "openPage('O50')"),
@@ -1994,7 +2009,7 @@ views.O48 = () => withData(heading('Fee receipt', 'Built by the server from the 
       kv('Status', r.receipt.status) + kv('Balance after this receipt', money(r.receipt.balanceAtReceiptINR)) + kv('Outstanding today', money(r.receipt.currentOutstandingINR)) +
       kv('Seal', String(r.sha256Seal || '').slice(0, 16) + '…')) +
       `<div class="card"><iframe id="rcFrame" title="Receipt preview" sandbox="allow-modals allow-same-origin" style="width:100%;height:70vh;border:0;background:#fff" srcdoc="${esc(r.html)}"></iframe></div>` +
-      actions(btn('Print', 'cgReceiptPrint()', 'secondary'), f.receiptTelegram ? btn('Send to student on Telegram', 'cgReceiptSend()') : gated('Send on Telegram (off)')) +
+      actions(btn('Print', 'cgReceiptPrint()', 'secondary'), btn('Download PDF', 'cgReceiptPdf()', 'secondary'), f.receiptTelegram ? btn('Send to student on Telegram', 'cgReceiptSend()') : gated('Send on Telegram (off)')) +
       note('Printing or sending again never records a payment.') : empty('Enter a receipt number. Recent receipts are on each student\'s statement.'));
 });
 window.cgReceipt = () => {
@@ -2003,6 +2018,11 @@ window.cgReceipt = () => {
   ui.receiptId = id; ui.receipt = null;
   ask('generatePrintableFeeReceipt', { receiptId: id }, r => { ui.receipt = r && r.receipt ? r : null; if (!ui.receipt) err('No receipt came back.'); });
 };
+window.cgReceiptPdf = () => ui.receipt && ask('generateFeeReceiptPdf', { receiptId: ui.receipt.receipt.receiptId }, r => {
+  if (!r || !r.pdfBase64) return err('No PDF came back.');
+  const bytes = Uint8Array.from(atob(r.pdfBase64), c => c.charCodeAt(0)), a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })); a.download = r.fileName; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+});
 window.cgReceiptPrint = () => { const fr = document.getElementById('rcFrame'); try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) { err('Printing is not available here.'); } };
 window.cgReceiptSend = () => ui.receipt && write({ title: 'Send this receipt on Telegram?', body: `${ui.receipt.receipt.receiptId} to the student's linked Telegram. No payment is created.`,
   action: 'sendFeeReceiptTelegram', payload: { receiptId: ui.receipt.receipt.receiptId }, keep: true, done: () => 'Receipt sent.' });
@@ -2102,6 +2122,48 @@ window.cgPromise = () => {
   write({ title: 'Save this payment promise?', body: `${ui.feeRoll} promises to pay by ${date}. Late fees are held until then.`, action: 'logPromise',
     payload: Object.assign({ promiseType: 'PAYMENT_PROMISE', rollNo: ui.feeRoll, promiseDueDate: date }, notes ? { notes } : {}),
     done: r => `Promise saved: ${r.promiseId}.` });
+};
+
+/* ============ Grace overrides (MR-21, owner reopened 19 Dec 2026) ============
+ * A short, dated Grace for one student. Every date and the 7-day limit are the server's: this screen only
+ * asks, shows what the server lists, and ends one. It never changes a fee, a ledger entry or a message. */
+Object.assign(SCREENS, {
+  O56: [FIN, 'Grace overrides', 'A dated Grace for one student. It ends by itself.', 'listGraceOverrides; grantGraceOverride; revokeGraceOverride', 'MASTER_ERP: Grace_Overrides']
+});
+ui.graceRows = [];
+const graceLabel = { ACTIVE: 'Live', EXPIRED: 'Expired', REVOKED: 'Ended', INVALID: 'Unreadable (treated as none)', SUPERSEDED: 'Superseded' };
+views.O56 = () => withData(heading('Grace overrides', 'A dated Grace for one student. It ends by itself.'), [['listGraceOverrides', {}]], r => {
+  const all = r.overrides || [], today = r.today || todayIST(), newest = {};
+  all.forEach(o => { newest[o.rollNo] = o.overrideId; });
+  const shown = all.map(o => Object.assign({}, o, { shownState: newest[o.rollNo] === o.overrideId ? o.state : 'SUPERSEDED' })).reverse();
+  ui.graceRows = shown;
+  const legacy = r.legacyGraceWithoutExpiry || [];
+  return grid(stat('Live now', shown.filter(o => o.shownState === 'ACTIVE').length), stat('Students on old Grace, no expiry', legacy.length, 'Reviewed here, not changed')) +
+    sec('Give Grace') + form(input('grRoll', 'Roll number', 'text', 'autocapitalize="characters"') +
+      input('grExpires', 'Grace lasts until (the last day)', 'date', `min="${today}"`) +
+      text('grReason', 'Reason (at least 10 characters)') + actions(btn('Review and give Grace', 'cgGraceGrant()'))) +
+    note('The server refuses a past date, a date beyond its limit, or a roll number that is not an active student. After the last day the student is paused again. Nothing else ends it unless you end it here.') +
+    sec('Overrides') + (shown.length ? list(...shown.slice(0, 200).map((o, i) => row('calendar', `${str(o.rollNo)} · until ${str(o.expires) || 'unknown'}`,
+      `${graceLabel[o.shownState] || o.shownState} · ${str(o.reason)}`, o.shownState === 'ACTIVE' ? `cgGraceEnd(${i})` : ''))) +
+      (shown.some(o => o.shownState === 'ACTIVE') ? note('Open a Live row to end it now.') : '') : empty('No overrides yet.')) +
+    sec('Old Grace with no expiry') + (legacy.length
+      ? card(`<p class="sub">${esc(legacy.join(', '))}</p>`) + note('These students are marked Grace in the register with no dated override, so they keep access. Whether to stop that is the owner\'s switch, not this screen.')
+      : empty('None.'));
+});
+window.cgGraceGrant = () => {
+  if (!need([['grRoll', 'A roll number'], ['grExpires', 'The last day of Grace']])) return;
+  const rollNo = val('grRoll').toUpperCase(), expires = val('grExpires'), reason = val('grReason');
+  if (expires < todayIST()) return refuse('The last day cannot be in the past.');
+  if (val('grReason').length < 10) return refuse('Give a reason of at least 10 characters.');
+  write({ title: 'Give this student Grace?', body: `${rollNo} keeps access until ${expires}. After that day the student is paused again. This is recorded with your name.`,
+    action: 'grantGraceOverride', payload: { rollNo, expires, reason }, keep: true,
+    done: r => { draft = {}; return `Grace given to ${r.rollNo} until ${r.expires} (${r.overrideId}).`; } });
+};
+window.cgGraceEnd = i => {
+  const o = ui.graceRows[i];
+  if (!o || o.shownState !== 'ACTIVE') return;
+  write({ title: 'End this Grace now?', body: `${o.rollNo} loses Grace today instead of ${o.expires}. This is recorded with your name.`,
+    action: 'revokeGraceOverride', payload: { overrideId: o.overrideId }, done: () => `Grace ended for ${o.rollNo}.` });
 };
 
 /* ============ Dashboard and More (approved 16 Dec 2026). Reads only. ============ */
