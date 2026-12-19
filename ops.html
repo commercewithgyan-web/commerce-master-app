@@ -630,6 +630,129 @@ return { skeleton, used, stale, needsRedraw, TTL_MS, CGError, classify, create, 
  * heading is suppressed; buttons and inputs keep their :focus-visible ring. */
 (function () { try { const s = document.createElement('style'); s.textContent = 'h1[tabindex="-1"]:focus{outline:none}'; document.head.appendChild(s); } catch (e) {} })();
 </script><script>
+/* CG ERP MR-16 / MR-33 / MR-36 (owner approved 19 Dec 2026): preferences, onboarding tips and accommodations
+ * inside the existing V4 screens. Shared by the Student, Teacher and OPS builds.
+ * It adds no layout: the settings controls and tips reuse the page's own filters, note and card components.
+ * Everything shown comes from the server; if a read fails the page is drawn exactly as the baseline draws it. */
+(() => {
+'use strict';
+const W = window;
+const MORE = ['getMyPreferences', 'getMyAccommodations'];
+const call = CGNet.create(a => MORE.includes(a));
+const S = { role: 'student', prefs: null, acc: null, tips: {}, shown: {}, error: '', rerender: () => {}, saving: false };
+
+/* V4 screen -> the server's existing tip name. Screens without a good match get no tip. */
+const TIP = {
+  student: { home: 'today', learn: 'padhai', progress: 'rank' },
+  teacher: { T03: 'attendance', T05: 'lessons', T11: 'doubts', T10: 'tests', T25: 'tests' },
+  admin: { O52: 'ops', O11: 'fees' }
+};
+const hintScreen = (role, screen) => (TIP[role] && TIP[role][screen]) || '';
+
+/* Same rule as the server's accommodatedSeconds_: round up, never below the normal time. */
+function accommodatedMinutes(base, pct) {
+  const b = Number(base);
+  if (!(b > 0)) return 0;
+  const p = Number(pct);
+  return p > 0 ? Math.max(b, Math.ceil(b * (100 + p) / 100)) : b;
+}
+
+function addStyle() {
+  const el = document.createElement('style');
+  el.textContent = 'html[data-cg-motion=reduced] *{animation:none!important;transition:none!important;scroll-behavior:auto!important}' +
+    'html[data-cg-text=large]:not([data-cg-student]) #content{zoom:1.12}' +
+    'html[data-cg-reader=on] #content{line-height:1.75;letter-spacing:.02em}html[data-cg-reader=on] #content p{max-width:68ch}';
+  document.head.appendChild(el);
+}
+
+function apply() {
+  const r = document.documentElement, p = S.prefs, a = S.acc;
+  if (!p) return;
+  const large = p.textSize === 'large' || !!(a && a.largeText);
+  r.dataset.cgText = large ? 'large' : 'normal';
+  r.dataset.cgMotion = p.reducedMotion ? 'reduced' : 'normal';
+  r.dataset.cgReader = a && a.readerLayout ? 'on' : 'off';
+  r.lang = p.language === 'hi' ? 'hi' : 'en';
+  if (S.role === 'student') {
+    r.dataset.cgStudent = '1';
+    r.style.setProperty('--scale', large ? '1.13' : '1');
+  }
+}
+
+async function load() {
+  try {
+    const got = await call('getMyPreferences', {});
+    if (got && got.prefs) S.prefs = got.prefs;
+  } catch (e) { return; }
+  if (S.role === 'student') {
+    try { const a = await call('getMyAccommodations', {}); if (a && a.ok) S.acc = a; } catch (e) { /* normal time and layout */ }
+  }
+  apply(); S.rerender();
+}
+
+/* A tip is asked for once per screen. It returns '' until the answer is in, then the tip while it is unseen. */
+function tip(screen) {
+  const name = hintScreen(S.role, screen);
+  if (!name || !S.prefs || !S.prefs.hintsEnabled) return '';
+  const key = S.role + '.' + name;
+  if (S.tips[key] === undefined) {
+    S.tips[key] = null;
+    call('getMyPreferences', { screen: name }).then(r => { S.tips[key] = r && r.hint ? r.hint : false; if (S.tips[key]) S.rerender(); }, () => { S.tips[key] = false; });
+    return '';
+  }
+  const h = S.tips[key];
+  if (!h) return '';
+  S.shown.id = h.id; S.shown.key = key;
+  return note(esc(h.text)) + btn('Got it', 'cgTipDismiss()');
+}
+W.cgTipDismiss = () => {
+  const key = S.shown.key, id = S.shown.id;
+  if (!key || !id) return;
+  S.tips[key] = false;
+  S.rerender();
+  call('markHintSeen', { hintId: id }).catch(() => {}); // a failed save only means the tip may show once more
+};
+
+function timeLine(baseMinutes) {
+  const b = Number(baseMinutes);
+  if (!(b > 0)) return '';
+  const pct = S.acc && S.acc.extraTimePercent > 0 ? S.acc.extraTimePercent : 0;
+  const m = accommodatedMinutes(b, pct);
+  return pct ? `Time allowed: ${m} minutes (includes ${pct}% extra time).` : `Time allowed: ${m} minutes.`;
+}
+
+async function save(change, back) {
+  if (S.saving) return;
+  S.saving = true; S.error = '';
+  try {
+    const r = await call('saveMyPreferences', change);
+    S.prefs = Object.assign({}, S.prefs || {}, r && r.prefs ? r.prefs : change);
+    apply();
+  } catch (e) { S.error = 'Not saved: ' + (e && e.message ? e.message : 'try again'); if (back) back(); }
+  S.saving = false; S.rerender();
+}
+W.cgPrefLanguage = v => save({ language: v === 'English' ? 'en' : 'hi' });
+W.cgPrefTextSize = v => save({ textSize: v === 'large' ? 'large' : 'normal' });
+W.cgPrefMotion = v => save({ reducedMotion: v === 'on' });
+W.cgPrefTips = v => save({ hintsEnabled: v !== 'off' });
+
+function settingsCard() {
+  const p = S.prefs || { language: 'en', textSize: 'normal', reducedMotion: false, hintsEnabled: true };
+  return card(sec('Language') + filters(['English', 'हिन्दी'], p.language === 'hi' ? 'हिन्दी' : 'English', 'cgPrefLanguage') +
+    sec('Text size') + filters(['normal', 'large'], p.textSize, 'cgPrefTextSize') +
+    sec('Reduced motion') + filters(['off', 'on'], p.reducedMotion ? 'on' : 'off', 'cgPrefMotion') +
+    sec('Tips') + filters(['on', 'off'], p.hintsEnabled ? 'on' : 'off', 'cgPrefTips')) +
+    note(S.error || 'Saved to your account, so it follows you to other devices. Language changes the tips; screen text stays in English.');
+}
+
+W.CGPrefs = {
+  init(o) { S.role = o.role; S.rerender = o.rerender || S.rerender; if (typeof document !== 'undefined' && document.createElement) { try { addStyle(); } catch (e) { /* styles are optional */ } } },
+  load, tip, timeLine, settingsCard, apply,
+  accommodation: () => S.acc,
+  logic: { accommodatedMinutes, hintScreen }
+};
+})();
+</script><script>
 /* CG ERP T80: shared runtime for the connected Teacher and OPS builds.
  * Runs after the approved prototype's own script and replaces only its data and actions.
  * Rules: only server data is rendered; nothing is sent before the user confirms; a refused write
@@ -804,6 +927,8 @@ return { call, load, withData, write, ask, q, val, input, text, pick, choose, li
 (() => {
 'use strict';
 const { load, withData, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST } = CG;
+CGPrefs.init({ role: 'admin', call: CG.call, rerender: () => render(false) });
+CGPrefs.load();
 const ui = { lead: '', roll: '', feeRoll: '', issue: '', cfgKey: '', adm: {}, dup: null, preview: null, quote: {}, resume: {},
   leads: [], students: [], feeRolls: [], issues: [], refFilter: 'Missing map', refPage: 0, claim: '', code: null, find: '' };
 
@@ -1502,6 +1627,8 @@ views.O23 = () => withData(heading('System settings', 'Owner and admin only'), [
   `<div class="deskgrid"><div>${list(row('settings', 'Versioned policies', 'Status, conflicts, approval', "openPage('O24')"), row('chat', 'Message templates', 'Drafts and activation', "openPage('O25')"), row('users', 'Roles and feature gates', 'Server enforced', "openPage('O26')"))}</div><div>` +
   list(row('alert', 'Monitoring and audit', 'Health and audit log', "openPage('O27')"), row('file', 'Backup and restore', 'Create a copy; restore disabled', "openPage('O28')"), row('book', 'Academic and operational settings', 'Per-setting editor', "openPage('O37')"), row('settings', 'Desktop sign-in', 'Use OPS on a computer', "openPage('O46')")) + '</div></div>' +
   sec('Governance') + `<div class="deskgrid"><div>${list(row('settings', 'Feature control centre', 'Phases, activation, emergency disable', "openPage('O41')"), row('wallet', 'Financial reconciliation and disputes', 'Cases that block finance actions', "openPage('O42')"), row('file', 'Privacy requests and retention', 'Data rights, legal holds, dry run', "openPage('O43')"))}</div><div>${list(row('users', 'Guardian verification and consent', 'Staff-recorded guardian decisions', "openPage('O44')"), row('calendar', 'Controlled pilot', 'Roster and enforcement', "openPage('O45')"))}</div></div>` +
+  sec('Teaching records') + list(row('check', 'Student test results', 'Online and offline results together', "openPage('O57')"), row('users', 'Inactive students', 'Who has stopped using the app', "openPage('O58')"), row('book', 'Curriculum versions', 'Earlier syllabus versions and rollback', "openPage('O59')")) +
+  sec('Your settings') + CGPrefs.settingsCard() +
   sec('Application settings') + table(['Key', 'Value'], Object.entries(c.config || {}).map(([k, v]) => [k, /token|secret|key|password/i.test(k) ? 'Hidden' : v])));
 
 views.O24 = () => withData(heading('Versioned policies', 'Effective date and reason are required. Old versions never change.'), [['getConfigStatus', {}], ['getConfigConflicts', {}]], (s, conflicts) =>
@@ -1866,8 +1993,7 @@ function desktopSignIn() {
       <input id="dskCode" name="code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="9" placeholder="ABCD-EFGH" style="${box};border:1px solid #888;background:#fff;color:#111;letter-spacing:2px;text-transform:uppercase">
       <button id="dskGo" type="submit" style="${box};border:0;background:#2f6fed;color:#fff">Sign in</button></form>
     <p id="dskMsg" role="alert" style="min-height:1.5em"></p>
-    <p style="opacity:.75;font-size:14px">Students and teachers: open the app from Telegram on your phone.</p>
-    <small style="opacity:.6">STAGING · synthetic test data only</small></main>`;
+    <p style="opacity:.75;font-size:14px">Students and teachers: open the app from Telegram on your phone.</p></main>`;
   document.body.style.background = document.body.style.background || '#0b1220';
   const msg = t => { document.getElementById('dskMsg').textContent = t; };
   document.getElementById('dskForm').onsubmit = async ev => {
@@ -2210,6 +2336,51 @@ views.O52 = () => {
     `<div class="deskgrid"><div style="min-width:0">${quick}</div><div style="min-width:0">${sec('Needs attention') +
       card(due + later + row('chat', 'Telegram activation', 'Claim codes', "openPage('O08')"), 'flush')}</div></div>`;
 };
+/* DEC-04B / DEC-04M / LC-10 (owner approved 19 Dec 2026). These screens only read what the server lists; the
+ * rollback is the one write and it goes through the confirmation dialog with the server's ROLLBACK token. */
+Object.assign(SCREENS, {
+  O57: [GROUP, 'Student test results', 'Online and offline results in one list', 'listTestResults', 'SHEET_QB: Submissions'],
+  O58: [GROUP, 'Inactive students', 'Students who have stopped using the app', 'getInactiveStudents', 'MASTER_ERP: Students_Master'],
+  O59: [GROUP, 'Curriculum versions', 'Earlier syllabus versions. Rollback is admin only.', 'listCurriculumVersions; getCurriculumVersion; rollbackCurriculum', 'Syllabus tab']
+});
+ui.results = null; ui.cvOpen = null; ui.cvVersions = [];
+views.O57 = () => heading('Student test results', 'Online and offline results in one list') +
+  form(input('resRoll', 'Roll number', 'text', 'autocapitalize="characters"') + actions(btn('Show results', 'cgResults()'))) +
+  (ui.results ? sec(`Results for ${esc(ui.results.rollNo)}`) + (ui.results.rows.length ? list(...ui.results.rows.map(x =>
+    row('check', `${str(dayIST(x.date))} · ${str(x.testId) || 'Daily practice'}`, `${x.correct} of ${x.total} correct · ${x.source === 'offline' ? 'Offline test' : 'Online'}`, ''))) : empty('No result is recorded for this student.')) : '');
+window.cgResults = () => {
+  if (!need([['resRoll', 'A roll number']])) return;
+  const rollNo = val('resRoll').toUpperCase();
+  ask('listTestResults', { rollNo }, r => { ui.results = { rollNo, rows: r.results || [] }; });
+};
+views.O58 = () => withData(heading('Inactive students', 'Students who have stopped using the app'), [['getInactiveStudents', {}]], r => {
+  const rows = r.students || [];
+  return grid(stat('Inactive students', rows.length), stat('Counted inactive after', `${r.inactiveAfterDays} days`)) +
+    (rows.length ? list(...rows.map(x => row('users', str(x.rollNo), plain(x.reason), ''))) : empty('Every student has used the app recently.')) +
+    note('This list only reads records. It does not change any student or fee status.');
+});
+views.O59 = () => withData(heading('Curriculum versions', 'Earlier syllabus versions. Rollback is admin only.'), [['listCurriculumVersions', {}]], r => {
+  ui.cvVersions = r.versions || [];
+  const open = ui.cvOpen;
+  return (ui.cvVersions.length ? list(...ui.cvVersions.map((v, i) => row('book', `Version ${v.version} · ${str(v.savedAt)}`,
+    `${str(v.reason)} · ${v.rowCount} rows · ${str(v.savedBy)}`, `cgCvOpen(${i})`))) : empty('No version is saved yet.')) +
+    (open ? sec(`Version ${open.version}`) + grid(stat('Differ from now', open.diff.changed), stat('Missing now', open.diff.missing), stat('Added since', open.diff.added)) +
+      note(`This version has ${open.rows.length} rows. Rolling back restores the topic fields saved in this version. A snapshot of today's syllabus is saved first, so the rollback can be undone.`) +
+      actions(btn('Roll back to this version', 'cgCvRollback()', 'secondary')) : note('Open a version to see what differs from today\'s syllabus.'));
+});
+window.cgCvOpen = i => {
+  const v = ui.cvVersions[i];
+  if (!v) return;
+  ask('getCurriculumVersion', { version: v.version }, r => { ui.cvOpen = { version: r.version, rows: r.rows || [], diff: r.diff || { changed: 0, missing: 0, added: 0 } }; });
+};
+window.cgCvRollback = () => {
+  const o = ui.cvOpen;
+  if (!o) return;
+  write({ title: 'Roll back the curriculum?', body: `The syllabus goes back to version ${o.version}. Today's syllabus is saved as a new version first. This is recorded with your name.`,
+    action: 'rollbackCurriculum', payload: { version: o.version, confirm: 'ROLLBACK' }, keep: true,
+    done: r => { ui.cvOpen = null; return `Rolled back to version ${r.restoredFrom}. ${r.restored} topic(s) restored, ${r.readded} re-added. New version ${r.version}.`; } });
+};
+
 views.O53 = () => heading('More', 'Support and system settings') + list(row('chat', 'Support', 'Issues, corrections and review requests', "openPage('O20')"),
   row('settings', 'System settings', 'Owner and admin configuration', "openPage('O23')"));
 /* Phone bar: five items, Support and System Settings inside More. Desktop sidebar lists them directly. */

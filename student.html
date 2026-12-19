@@ -528,6 +528,129 @@ return { skeleton, used, stale, needsRedraw, TTL_MS, CGError, classify, create, 
  * heading is suppressed; buttons and inputs keep their :focus-visible ring. */
 (function () { try { const s = document.createElement('style'); s.textContent = 'h1[tabindex="-1"]:focus{outline:none}'; document.head.appendChild(s); } catch (e) {} })();
 </script><script>
+/* CG ERP MR-16 / MR-33 / MR-36 (owner approved 19 Dec 2026): preferences, onboarding tips and accommodations
+ * inside the existing V4 screens. Shared by the Student, Teacher and OPS builds.
+ * It adds no layout: the settings controls and tips reuse the page's own filters, note and card components.
+ * Everything shown comes from the server; if a read fails the page is drawn exactly as the baseline draws it. */
+(() => {
+'use strict';
+const W = window;
+const MORE = ['getMyPreferences', 'getMyAccommodations'];
+const call = CGNet.create(a => MORE.includes(a));
+const S = { role: 'student', prefs: null, acc: null, tips: {}, shown: {}, error: '', rerender: () => {}, saving: false };
+
+/* V4 screen -> the server's existing tip name. Screens without a good match get no tip. */
+const TIP = {
+  student: { home: 'today', learn: 'padhai', progress: 'rank' },
+  teacher: { T03: 'attendance', T05: 'lessons', T11: 'doubts', T10: 'tests', T25: 'tests' },
+  admin: { O52: 'ops', O11: 'fees' }
+};
+const hintScreen = (role, screen) => (TIP[role] && TIP[role][screen]) || '';
+
+/* Same rule as the server's accommodatedSeconds_: round up, never below the normal time. */
+function accommodatedMinutes(base, pct) {
+  const b = Number(base);
+  if (!(b > 0)) return 0;
+  const p = Number(pct);
+  return p > 0 ? Math.max(b, Math.ceil(b * (100 + p) / 100)) : b;
+}
+
+function addStyle() {
+  const el = document.createElement('style');
+  el.textContent = 'html[data-cg-motion=reduced] *{animation:none!important;transition:none!important;scroll-behavior:auto!important}' +
+    'html[data-cg-text=large]:not([data-cg-student]) #content{zoom:1.12}' +
+    'html[data-cg-reader=on] #content{line-height:1.75;letter-spacing:.02em}html[data-cg-reader=on] #content p{max-width:68ch}';
+  document.head.appendChild(el);
+}
+
+function apply() {
+  const r = document.documentElement, p = S.prefs, a = S.acc;
+  if (!p) return;
+  const large = p.textSize === 'large' || !!(a && a.largeText);
+  r.dataset.cgText = large ? 'large' : 'normal';
+  r.dataset.cgMotion = p.reducedMotion ? 'reduced' : 'normal';
+  r.dataset.cgReader = a && a.readerLayout ? 'on' : 'off';
+  r.lang = p.language === 'hi' ? 'hi' : 'en';
+  if (S.role === 'student') {
+    r.dataset.cgStudent = '1';
+    r.style.setProperty('--scale', large ? '1.13' : '1');
+  }
+}
+
+async function load() {
+  try {
+    const got = await call('getMyPreferences', {});
+    if (got && got.prefs) S.prefs = got.prefs;
+  } catch (e) { return; }
+  if (S.role === 'student') {
+    try { const a = await call('getMyAccommodations', {}); if (a && a.ok) S.acc = a; } catch (e) { /* normal time and layout */ }
+  }
+  apply(); S.rerender();
+}
+
+/* A tip is asked for once per screen. It returns '' until the answer is in, then the tip while it is unseen. */
+function tip(screen) {
+  const name = hintScreen(S.role, screen);
+  if (!name || !S.prefs || !S.prefs.hintsEnabled) return '';
+  const key = S.role + '.' + name;
+  if (S.tips[key] === undefined) {
+    S.tips[key] = null;
+    call('getMyPreferences', { screen: name }).then(r => { S.tips[key] = r && r.hint ? r.hint : false; if (S.tips[key]) S.rerender(); }, () => { S.tips[key] = false; });
+    return '';
+  }
+  const h = S.tips[key];
+  if (!h) return '';
+  S.shown.id = h.id; S.shown.key = key;
+  return note(esc(h.text)) + btn('Got it', 'cgTipDismiss()');
+}
+W.cgTipDismiss = () => {
+  const key = S.shown.key, id = S.shown.id;
+  if (!key || !id) return;
+  S.tips[key] = false;
+  S.rerender();
+  call('markHintSeen', { hintId: id }).catch(() => {}); // a failed save only means the tip may show once more
+};
+
+function timeLine(baseMinutes) {
+  const b = Number(baseMinutes);
+  if (!(b > 0)) return '';
+  const pct = S.acc && S.acc.extraTimePercent > 0 ? S.acc.extraTimePercent : 0;
+  const m = accommodatedMinutes(b, pct);
+  return pct ? `Time allowed: ${m} minutes (includes ${pct}% extra time).` : `Time allowed: ${m} minutes.`;
+}
+
+async function save(change, back) {
+  if (S.saving) return;
+  S.saving = true; S.error = '';
+  try {
+    const r = await call('saveMyPreferences', change);
+    S.prefs = Object.assign({}, S.prefs || {}, r && r.prefs ? r.prefs : change);
+    apply();
+  } catch (e) { S.error = 'Not saved: ' + (e && e.message ? e.message : 'try again'); if (back) back(); }
+  S.saving = false; S.rerender();
+}
+W.cgPrefLanguage = v => save({ language: v === 'English' ? 'en' : 'hi' });
+W.cgPrefTextSize = v => save({ textSize: v === 'large' ? 'large' : 'normal' });
+W.cgPrefMotion = v => save({ reducedMotion: v === 'on' });
+W.cgPrefTips = v => save({ hintsEnabled: v !== 'off' });
+
+function settingsCard() {
+  const p = S.prefs || { language: 'en', textSize: 'normal', reducedMotion: false, hintsEnabled: true };
+  return card(sec('Language') + filters(['English', 'हिन्दी'], p.language === 'hi' ? 'हिन्दी' : 'English', 'cgPrefLanguage') +
+    sec('Text size') + filters(['normal', 'large'], p.textSize, 'cgPrefTextSize') +
+    sec('Reduced motion') + filters(['off', 'on'], p.reducedMotion ? 'on' : 'off', 'cgPrefMotion') +
+    sec('Tips') + filters(['on', 'off'], p.hintsEnabled ? 'on' : 'off', 'cgPrefTips')) +
+    note(S.error || 'Saved to your account, so it follows you to other devices. Language changes the tips; screen text stays in English.');
+}
+
+W.CGPrefs = {
+  init(o) { S.role = o.role; S.rerender = o.rerender || S.rerender; if (typeof document !== 'undefined' && document.createElement) { try { addStyle(); } catch (e) { /* styles are optional */ } } },
+  load, tip, timeLine, settingsCard, apply,
+  accommodation: () => S.acc,
+  logic: { accommodatedMinutes, hintScreen }
+};
+})();
+</script><script>
 /* Full-screen reader for class notes. The Telegram phone WebView cannot download an in-memory file,
  * so the pages are drawn here: fitted to the screen width, scrolled vertically, zoomed by pinch or
  * double tap, and redrawn at the screen's pixel density. Nothing is stored or gets an address. */
@@ -730,17 +853,19 @@ if (typeof module !== 'undefined') module.exports = CGNoteViewer;
 'use strict';
 const cfg = window.CG_CONNECT || {};
 const cache = new Map();
-const LOCAL_ONLY = ['appearance'];
+const LOCAL_ONLY = [];
 const PROTOTYPE_ONLY = ['review']; // design-review aid: never a production route
 const protoPages = Object.assign({}, pages);
 
 /* Reads that write nothing. getDailyQuestion is not here: it issues questions to the student. */
 const SAFE_READS = ['getStudentMiniAppBootstrap', 'getNotices', 'getStudentFeeLedger', 'getStudentRecoveryStatus', 'getMyFeeStatement',
   'getReferralStatus', 'getResourceCatalogue', 'getClassNoteFile', 'getClassRecordingLink', 'getMissedClasses', 'getSyllabusTree', 'getCapabilities', 'getMyAttendance', 'getMyAssessments',
-  'getMyAttempts', 'getMySupportTickets', 'getMyTimetable', 'getMyDppArchive', 'getMyRank', 'getMyRevision', 'getProgress', 'getHomeDashboard', 'getMyDoubts', 'getMyPrivacy', 'getNotebook', 'getExamReadiness', 'getMyWorkPlan', 'getMasteryTrend', 'getMyConceptCheck'];
+  'getMyAttempts', 'getMyPreferences', 'getMyAccommodations', 'getMySupportTickets', 'getMyTimetable', 'getMyDppArchive', 'getMyRank', 'getMyRevision', 'getProgress', 'getHomeDashboard', 'getMyDoubts', 'getMyPrivacy', 'getNotebook', 'getExamReadiness', 'getMyWorkPlan', 'getMasteryTrend', 'getMyConceptCheck'];
 
 /* Network, timeouts, resend rules and typed, display-safe errors live in net.js (shared). */
 const call = CGNet.create(a => SAFE_READS.includes(a));
+CGPrefs.init({ role: 'student', call, rerender: () => render(false) });
+CGPrefs.load();
 const unwrap = CGNet.unwrap;
 
 /* Returns the cached value, or null after starting the load and drawing loading/error states.
@@ -1069,7 +1194,7 @@ window.cgCopyCode = async () => {
 const wired = {
   home: () => tab('HOME', 'Your classes', s => {
     const rec = (cache.get('recovery') || {}).value, open = Array.isArray(rec) ? rec.length : 0;
-    return title(todayLabel(), `Hello, ${txt(s.Student_Name)}`, `Class ${txt(s.Class)} · ${txt(s.Board)} · ${txt(s.Status)}`) + nextClassHero() +
+    return CGPrefs.tip('home') + title(todayLabel(), `Hello, ${txt(s.Student_Name)}`, `Class ${txt(s.Class)} · ${txt(s.Board)} · ${txt(s.Status)}`) + nextClassHero() +
       sec('Your next actions', "openPage('todayTasks')", 'All tasks') + `<div class="home-actions">${list(
         row('practice', 'Daily MCQ', 'Your issued questions', "go('practice')"),
         nav('file', 'Daily DPP', 'Issued questions', 'dppArchive'),
@@ -1077,7 +1202,7 @@ const wired = {
       gridMenu(['folder', 'Study library', "go('learn')"], ['bell', 'Updates', "openPage('notices')"], ['chat', 'Ask a doubt', "openPage('doubtHub')"], ['wallet', 'Fees & coins', "openPage('accountRecords')"]) +
       buttons(btn('Refresh', 'cgRefresh()', 'secondary'));
   }),
-  learn: () => title('LEARN', 'Study Library', 'Find the exact chapter, topic or subtopic') +
+  learn: () => CGPrefs.tip('learn') + title('LEARN', 'Study Library', 'Find the exact chapter, topic or subtopic') +
     `<button class="search" onclick="openPage('search')">${I('search')}<span class="sub">Search chapters, topics, resources</span></button>` +
     sec('Subjects') + syllabus('<!-- -->', rows => {
       const subjects = group(rows, 'Subject');
@@ -1117,7 +1242,7 @@ const wired = {
     if (!quiz) return noAttempt();
     if (quiz.done) return wired.result();
     const q = quiz.items[quiz.i], graded = quiz.results[quiz.i], open = blanks();
-    return title('DAILY PRACTICE', `Question ${quiz.i + 1} of ${quiz.items.length}`, txt(q.date, '')) +
+    return title('DAILY PRACTICE', `Question ${quiz.i + 1} of ${quiz.items.length}`, txt(q.date, '')) + CGPrefs.timeLine(Number(q.timeLimitMinutes || (quiz.items[0] || {}).timeLimitMinutes) || 0) +
       card(`<h2>${txt(q.question)}</h2><div style="margin-top:14px">${q.options.map((o, k) =>
         `<button class="option ${quiz.picks[quiz.i] === k ? 'selected' : ''}" aria-pressed="${quiz.picks[quiz.i] === k}" ${graded || quiz.sending ? 'disabled' : ''} onclick="cgPick(${k})"><span class="chip">${'ABCD'[k]}</span>${txt(o)}</button>`).join('')}</div>` +
         (graded ? '<p class="sub" role="status">Saved by the server. This answer is locked.</p>' : '')) +
@@ -1155,7 +1280,7 @@ const wired = {
     const att = later('attendance', 'getMyAttendance'), ex = later('exams', 'getMyAssessments'), pr = later('progress', 'getProgress');
     const t = ex.v && (ex.v.records || [])[0];
     const subjects = pr.v ? group(pr.v.chapters || [], 'subject') : [];
-    return title('PROGRESS', 'Your learning journey', 'Actual evidence, not predicted board marks') +
+    return CGPrefs.tip('progress') + title('PROGRESS', 'Your learning journey', 'Actual evidence, not predicted board marks') +
       `<div class="grid2">${stat('Attendance', att.v ? (att.v.total ? `${txt(att.v.counts.present)} / ${txt(att.v.total)}` : '—') : '…', att.v ? (att.v.total ? 'present of recorded classes' : 'No record yet') : att.wait)}` +
       `${stat('Latest test', t ? score(t) : ex.v ? '—' : '…', t ? txt(t.subject) : ex.v ? 'No result recorded' : ex.wait)}</div>` +
       sec('Subject mastery') + (subjects.length ? list(...subjects.map(g => nav('learn', esc(g.name), g.items.every(c => c.sufficientData) ? `${g.items.length} chapter(s) with evidence` : 'Evidence incomplete', 'mastery')))
@@ -1363,7 +1488,7 @@ Object.assign(wired, {
   learningPlan: () => title('LEARN', 'Your learning plan') + list(nav('refresh', 'Missed classes', 'Your recorded absences', 'recovery'), nav('target', 'Diagnostic & backlog', 'Mid-session backlog', 'diagnostic'), nav('shield', 'Resource access', 'As reported by the server', 'access')),
   practiceHistory: () => title('PRACTICE', 'Review and recover') + list(nav('file', 'My notebook', 'Mistakes, notes and favourites', 'notebook'), nav('refresh', 'Missed class recovery', 'Recovery records', 'recovery'), nav('progress', 'Attempt history', 'Results by day', 'attempts')),
   attempts: screen(title('PRACTICE HISTORY', 'Your attempts', 'Recorded by the server'), [read('attempts', 'getMyAttempts')], r => (r.days || []).length
-    ? list(...r.days.map(d => fact('practice', txt(d.date), `${txt(d.correct)} of ${txt(d.total)} correct`, chip(`${txt(d.correct)}/${txt(d.total)}`, Number(d.correct) === Number(d.total) ? 'good' : 'warn')))) : none('No attempts yet', 'Answered questions appear here.')),
+    ? list(...r.days.map(d => fact('practice', txt(d.date), `${txt(d.correct)} of ${txt(d.total)} correct · ${d.source === 'offline' ? 'Offline test (marks entered by your teacher)' : 'Online'}`, chip(`${txt(d.correct)}/${txt(d.total)}`, Number(d.correct) === Number(d.total) ? 'good' : 'warn')))) : none('No attempts yet', 'Answered questions appear here.')),
   revision: screen(title('TARGETED REVISION', 'Focus on weak topics', 'From your recorded revision queue'), [read('revision', 'getMyRevision')], r => (r.items || []).length
     ? list(...r.items.map(x => fact('target', txt(x.question), `${txt(x.chapter)} · ${txt(x.topic)} · Next review ${when(x.nextReview)}`, chip(txt(x.status), 'warn')))) : none('Nothing due', 'No revision item is recorded.')),
   exams: screen(title('ASSESSMENTS', 'Exam centre', 'Recorded test results'), [EXAMS], r => note('Upcoming tests are not recorded here.') + ((r.records || []).length
@@ -1416,7 +1541,8 @@ Object.assign(wired, {
     setTimeout(window.cgSearch, 0);
     return `<label class="label" for="q">Search library</label><input id="q" class="search" type="search" value="${esc(found)}" oninput="cgSearch()" placeholder="e.g. National Income"><div id="results"></div>`;
   })),
-  accountSettings: () => title('PROFILE', 'Help & settings') + list(nav('chat', 'Support centre', 'Questions and corrections', 'support'), nav('settings', 'Appearance & accessibility', 'Saved on this device', 'appearance'), nav('shield', 'Privacy & account safety', 'Account facts', 'privacy')),
+  appearance: () => title('APPEARANCE', 'Make it yours', 'Theme on this device; the rest on your account') + sec('Theme') + filters(['system', 'light', 'dark'], theme, 'setTheme') + CGPrefs.settingsCard(),
+  accountSettings: () => title('PROFILE', 'Help & settings') + list(nav('chat', 'Support centre', 'Questions and corrections', 'support'), nav('settings', 'Appearance & accessibility', 'Theme, text size, language, tips', 'appearance'), nav('shield', 'Privacy & account safety', 'Account facts', 'privacy')),
   privacy: screen(title('ACCOUNT SAFETY', 'Privacy & security'), [read('capabilities', 'getCapabilities'), PRIVACY], (c, pv) => card(kv('Identity binding', 'Resolved by the server') +
     kv('Board and class', 'From your enrollment record') + kv('Features not enabled', txt((c.gatedFeatures || []).join(', ')))) +
     sec('Privacy notice') + card(kv('Approved notice version', pv.noticeVersion ? esc(pv.noticeVersion) : 'Not yet approved') + kv('Consent recording', pv.captureOpen ? 'Open' : 'Not open yet')) +

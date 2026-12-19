@@ -446,6 +446,129 @@ return { skeleton, used, stale, needsRedraw, TTL_MS, CGError, classify, create, 
  * heading is suppressed; buttons and inputs keep their :focus-visible ring. */
 (function () { try { const s = document.createElement('style'); s.textContent = 'h1[tabindex="-1"]:focus{outline:none}'; document.head.appendChild(s); } catch (e) {} })();
 </script><script>
+/* CG ERP MR-16 / MR-33 / MR-36 (owner approved 19 Dec 2026): preferences, onboarding tips and accommodations
+ * inside the existing V4 screens. Shared by the Student, Teacher and OPS builds.
+ * It adds no layout: the settings controls and tips reuse the page's own filters, note and card components.
+ * Everything shown comes from the server; if a read fails the page is drawn exactly as the baseline draws it. */
+(() => {
+'use strict';
+const W = window;
+const MORE = ['getMyPreferences', 'getMyAccommodations'];
+const call = CGNet.create(a => MORE.includes(a));
+const S = { role: 'student', prefs: null, acc: null, tips: {}, shown: {}, error: '', rerender: () => {}, saving: false };
+
+/* V4 screen -> the server's existing tip name. Screens without a good match get no tip. */
+const TIP = {
+  student: { home: 'today', learn: 'padhai', progress: 'rank' },
+  teacher: { T03: 'attendance', T05: 'lessons', T11: 'doubts', T10: 'tests', T25: 'tests' },
+  admin: { O52: 'ops', O11: 'fees' }
+};
+const hintScreen = (role, screen) => (TIP[role] && TIP[role][screen]) || '';
+
+/* Same rule as the server's accommodatedSeconds_: round up, never below the normal time. */
+function accommodatedMinutes(base, pct) {
+  const b = Number(base);
+  if (!(b > 0)) return 0;
+  const p = Number(pct);
+  return p > 0 ? Math.max(b, Math.ceil(b * (100 + p) / 100)) : b;
+}
+
+function addStyle() {
+  const el = document.createElement('style');
+  el.textContent = 'html[data-cg-motion=reduced] *{animation:none!important;transition:none!important;scroll-behavior:auto!important}' +
+    'html[data-cg-text=large]:not([data-cg-student]) #content{zoom:1.12}' +
+    'html[data-cg-reader=on] #content{line-height:1.75;letter-spacing:.02em}html[data-cg-reader=on] #content p{max-width:68ch}';
+  document.head.appendChild(el);
+}
+
+function apply() {
+  const r = document.documentElement, p = S.prefs, a = S.acc;
+  if (!p) return;
+  const large = p.textSize === 'large' || !!(a && a.largeText);
+  r.dataset.cgText = large ? 'large' : 'normal';
+  r.dataset.cgMotion = p.reducedMotion ? 'reduced' : 'normal';
+  r.dataset.cgReader = a && a.readerLayout ? 'on' : 'off';
+  r.lang = p.language === 'hi' ? 'hi' : 'en';
+  if (S.role === 'student') {
+    r.dataset.cgStudent = '1';
+    r.style.setProperty('--scale', large ? '1.13' : '1');
+  }
+}
+
+async function load() {
+  try {
+    const got = await call('getMyPreferences', {});
+    if (got && got.prefs) S.prefs = got.prefs;
+  } catch (e) { return; }
+  if (S.role === 'student') {
+    try { const a = await call('getMyAccommodations', {}); if (a && a.ok) S.acc = a; } catch (e) { /* normal time and layout */ }
+  }
+  apply(); S.rerender();
+}
+
+/* A tip is asked for once per screen. It returns '' until the answer is in, then the tip while it is unseen. */
+function tip(screen) {
+  const name = hintScreen(S.role, screen);
+  if (!name || !S.prefs || !S.prefs.hintsEnabled) return '';
+  const key = S.role + '.' + name;
+  if (S.tips[key] === undefined) {
+    S.tips[key] = null;
+    call('getMyPreferences', { screen: name }).then(r => { S.tips[key] = r && r.hint ? r.hint : false; if (S.tips[key]) S.rerender(); }, () => { S.tips[key] = false; });
+    return '';
+  }
+  const h = S.tips[key];
+  if (!h) return '';
+  S.shown.id = h.id; S.shown.key = key;
+  return note(esc(h.text)) + btn('Got it', 'cgTipDismiss()');
+}
+W.cgTipDismiss = () => {
+  const key = S.shown.key, id = S.shown.id;
+  if (!key || !id) return;
+  S.tips[key] = false;
+  S.rerender();
+  call('markHintSeen', { hintId: id }).catch(() => {}); // a failed save only means the tip may show once more
+};
+
+function timeLine(baseMinutes) {
+  const b = Number(baseMinutes);
+  if (!(b > 0)) return '';
+  const pct = S.acc && S.acc.extraTimePercent > 0 ? S.acc.extraTimePercent : 0;
+  const m = accommodatedMinutes(b, pct);
+  return pct ? `Time allowed: ${m} minutes (includes ${pct}% extra time).` : `Time allowed: ${m} minutes.`;
+}
+
+async function save(change, back) {
+  if (S.saving) return;
+  S.saving = true; S.error = '';
+  try {
+    const r = await call('saveMyPreferences', change);
+    S.prefs = Object.assign({}, S.prefs || {}, r && r.prefs ? r.prefs : change);
+    apply();
+  } catch (e) { S.error = 'Not saved: ' + (e && e.message ? e.message : 'try again'); if (back) back(); }
+  S.saving = false; S.rerender();
+}
+W.cgPrefLanguage = v => save({ language: v === 'English' ? 'en' : 'hi' });
+W.cgPrefTextSize = v => save({ textSize: v === 'large' ? 'large' : 'normal' });
+W.cgPrefMotion = v => save({ reducedMotion: v === 'on' });
+W.cgPrefTips = v => save({ hintsEnabled: v !== 'off' });
+
+function settingsCard() {
+  const p = S.prefs || { language: 'en', textSize: 'normal', reducedMotion: false, hintsEnabled: true };
+  return card(sec('Language') + filters(['English', 'हिन्दी'], p.language === 'hi' ? 'हिन्दी' : 'English', 'cgPrefLanguage') +
+    sec('Text size') + filters(['normal', 'large'], p.textSize, 'cgPrefTextSize') +
+    sec('Reduced motion') + filters(['off', 'on'], p.reducedMotion ? 'on' : 'off', 'cgPrefMotion') +
+    sec('Tips') + filters(['on', 'off'], p.hintsEnabled ? 'on' : 'off', 'cgPrefTips')) +
+    note(S.error || 'Saved to your account, so it follows you to other devices. Language changes the tips; screen text stays in English.');
+}
+
+W.CGPrefs = {
+  init(o) { S.role = o.role; S.rerender = o.rerender || S.rerender; if (typeof document !== 'undefined' && document.createElement) { try { addStyle(); } catch (e) { /* styles are optional */ } } },
+  load, tip, timeLine, settingsCard, apply,
+  accommodation: () => S.acc,
+  logic: { accommodatedMinutes, hintScreen }
+};
+})();
+</script><script>
 /* CG ERP T80: shared runtime for the connected Teacher and OPS builds.
  * Runs after the approved prototype's own script and replaces only its data and actions.
  * Rules: only server data is rendered; nothing is sent before the user confirms; a refused write
@@ -619,6 +742,8 @@ return { call, load, withData, write, ask, q, val, input, text, pick, choose, li
 (() => {
 'use strict';
 const { load, withData, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST } = CG;
+CGPrefs.init({ role: 'teacher', call: CG.call, rerender: () => render(false) });
+CGPrefs.load();
 const sess = { cls: '', subject: '', batch: '', student: '' };
 const ui = { marks: {}, preview: null, qa: {}, drafts: [] };
 
@@ -1134,12 +1259,13 @@ window.cgApproveReport = () => {
 window.cgPickStudent = v => { sess.student = v; render(false); };
 
 /* ---- More ---- */
-views.T15 = () => heading('More', 'Secondary daily tasks') +
-  list(row('file', 'Class change', 'No-class, postponed and replacement requests', "openPage('T16')"),
+views.T15 = () => CGPrefs.tip('T15') + heading('More', 'Secondary daily tasks') +
+  list(row('check', 'Offline test marks', 'Marks from a paper test, and each student\'s results', "openPage('T25')"),
+    row('file', 'Class change', 'No-class, postponed and replacement requests', "openPage('T16')"),
     row('file', 'Notice preparation', 'In-app class notice', "openPage('T17')"),
     row('book', 'Feature availability', 'What is switched on', "openPage('T18')"),
     row('book', 'Daily briefing', 'Open items in one place', "openPage('T20')")) +
-  card('<h3>Appearance</h3>' + filters(['light', 'dark', 'system'], theme, 'setThemeAndRender')) +
+  card('<h3>Appearance</h3>' + filters(['light', 'dark', 'system'], theme, 'setThemeAndRender')) + sec('Your settings') + CGPrefs.settingsCard() +
   note('Fee, coin, annual planner, integration and backup controls are intentionally absent.');
 
 function requestList(res) {
@@ -1233,6 +1359,44 @@ views.T23 = () => withData(heading('Choose class', 'Sets the class for today’s
       plan + actions(goBtn('Back to today', 'T01', 'primary'));
   });
 });
+
+/* DEC-04B: marks from a paper test are saved per question; online and offline results sit in one list. */
+Object.assign(SCREENS, {
+  T25: ['Assess', 'Offline test marks', 'Paper test marks and each student\'s combined results', 'saveOfflineMarks; listTestResults', 'SHEET_QB: Submissions']
+});
+ui.results = null;
+const sourceWord = x => x.source === 'offline' ? 'Offline test' : 'Online';
+views.T25 = () => CGPrefs.tip('T25') + inClass(heading('Offline test marks', sess.cls ? label() : ''), [], (live, r) => {
+  const res = ui.results;
+  return card(choose('offRoll', 'Student', rollPairs(activeOf(r))) + input('offTest', 'Test ID') +
+    input('offDate', 'Test date', 'date', `max="${todayIST()}"`) +
+    text('offQs', 'One line per question: question ID, marks got, full marks (for example Q12, 3, 4)')) +
+    actions(btn('Review and save marks', 'cgOfflineSave()'), btn('Show this student\'s results', 'cgOfflineResults()', 'secondary')) +
+    note('A mark can be changed for 7 days after it was first saved. After that it needs a marks correction request.') +
+    (res ? sec(`Results for ${esc(res.rollNo)}`) + (res.results.length ? list(...res.results.map(x =>
+      row('check', `${esc(dayIST(x.date))} · ${esc(x.testId || 'Daily practice')}`, `${x.correct} of ${x.total} correct · ${sourceWord(x)}`, ''))) : blank('No results', 'No online or offline result is recorded for this student.')) : '');
+});
+window.cgOfflineResults = () => {
+  const rollNo = val('offRoll');
+  if (!rollNo) return err('Choose a student.');
+  ask('listTestResults', { rollNo }, r => { ui.results = { rollNo, results: r.results || [] }; });
+};
+window.cgOfflineSave = () => {
+  const rollNo = val('offRoll'), testId = val('offTest'), date = val('offDate'), raw = val('offQs');
+  if (!rollNo || !testId || !date || !raw) return err('Fill in the student, test ID, test date and the question marks.');
+  if (date > todayIST()) return err('The test date cannot be in the future.');
+  const questions = [];
+  for (const line of raw.split('\n').map(x => x.trim()).filter(Boolean)) {
+    const p = line.split(',').map(x => x.trim());
+    const marks = Number(p[1]), max = Number(p[2]);
+    if (p.length !== 3 || !p[0] || !(marks >= 0) || !(max > 0) || marks > max) return err('Check this line: "' + line + '". Use question ID, marks, full marks, with marks not above full marks.');
+    questions.push({ qid: p[0], marks, max });
+  }
+  write({ title: 'Save offline marks', body: `${rollNo}, test ${testId} on ${date}: ${questions.length} question(s). A mark can be changed for 7 days. This is recorded with your name.`,
+    action: 'saveOfflineMarks', payload: { rollNo, testId, date, questions }, keep: true,
+    done: r => { ui.results = null; return `Offline marks saved: ${r.saved || 0} new, ${r.edited || 0} changed, ${r.unchanged || 0} unchanged.`; },
+    refused: b => /OFFLINE_EDIT_WINDOW_CLOSED/.test(String(b.error || '')) && (err('One mark is older than 7 days and cannot be changed here. Send a marks correction request.'), true) });
+};
 
 CG.install(() => 'Teacher daily workspace');
 render();

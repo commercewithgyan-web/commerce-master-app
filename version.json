@@ -1,1 +1,1 @@
-{"student": "ba5cb2d8ca365a6b", "teacher": "75cfebc3f9b885b4", "ops": "29ad55140b7c4f09", "index": "42557024a080d266", "source_commit": "03184b1 (frontend/v4 build, local; adds installment-plan card, concept controls, resource wiring)", "backend": "production @175", "env": "PRODUCTION"}
+{"student": "b5326209376333cf", "teacher": "b7b697a72e8dcde6", "ops": "0be4bf5743ab85e0", "index": "42557024a080d266", "source_commit": "7502940 (frontend/v4 build, local; MR-16/33/36 controls, DEC-04B/04M, LC-10 screens)", "backend": "production @179", "env": "PRODUCTION"}
