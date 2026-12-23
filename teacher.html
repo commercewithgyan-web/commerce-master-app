@@ -654,6 +654,16 @@ function dayIST(v) {
   return isNaN(d) ? s.slice(0, 10) : new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(d);
 }
 
+/* ---- weekly timetable: rows as backend/timetable.gs returns them (Day 'Mon'..'Sun', Time_Window, Class_Level, Batch_ID) ---- */
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const dayNo = v => DAYS.findIndex(d => d.toLowerCase() === String(v || '').trim().slice(0, 3).toLowerCase());
+const weekSlots = tt => [...(tt.timetable || [])].sort((a, b) => dayNo(a.Day) - dayNo(b.Day) || String(a.Time_Window).localeCompare(String(b.Time_Window)));
+const ist = o => new Intl.DateTimeFormat('en-GB', Object.assign({ timeZone: 'Asia/Kolkata' }, o)).format(new Date());
+const slotsToday = tt => weekSlots(tt).filter(s => dayNo(s.Day) === dayNo(ist({ weekday: 'short' })));
+/* The running or next class. A slot saved without an end time stays current for the day. */
+const slotNow = slots => { const now = ist({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  return slots.find(s => { const end = (String(s.Time_Window).match(/\d\d:\d\d/g) || [])[1]; return !end || end > now; }); };
+
 /* ---- writes ---- */
 let sending = false, flash = '';
 /* spec: {title, body, action, payload, done(result) -> message, keep?, refused(body) -> true if the screen shows it} */
@@ -732,7 +742,7 @@ function install(roleText, shell) {
   CGNet.lifecycle({ clear: () => cache.clear(), redraw: () => render(false) });
 }
 
-return { call, load, withData, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, install,
+return { call, load, withData, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, install, DAYS, weekSlots, slotsToday, slotNow,
   clearCache: () => cache.clear(), setFlash: m => { flash = m; } };
 })();
 </script><script>
@@ -741,7 +751,7 @@ return { call, load, withData, write, ask, q, val, input, text, pick, choose, li
  * handlers; rows are addressed by list index. */
 (() => {
 'use strict';
-const { load, withData, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST } = CG;
+const { load, withData, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, weekSlots, slotsToday, slotNow } = CG;
 CGPrefs.init({ role: 'teacher', call: CG.call, rerender: () => render(false) });
 CGPrefs.load();
 const sess = { cls: '', subject: '', batch: '', student: '' };
@@ -762,6 +772,7 @@ const batchesOf = r => [...new Set(activeOf(Object.assign({}, r)).map(s => Strin
 const label = () => `Class ${sess.cls} · ${sess.subject}${sess.batch ? ' · ' + sess.batch : ''}`;
 const leaves = items => (items || []).filter(t => String(t.Subject || '') === sess.subject && t.Canonical_Topic_ID);
 const topicPairs = items => leaves(items).map(t => [String(t.Canonical_Topic_ID), `${t.ChapterName || ''} › ${t.Subtopic || t.Topic || t.Canonical_Topic_ID}`]);
+const slotTitle = s => [`Class ${classOf(s.Class_Level)}`, s.Subject, s.Batch_ID].filter(Boolean).join(' · ');
 const done = t => /^completed$/i.test(String(t.Status || '').trim());
 
 /* A live session sets the class context until the teacher chooses another one. */
@@ -782,6 +793,9 @@ function inClass(head, wants, draw) {
   });
 }
 const needBatch = () => sess.batch ? '' : notice('Choose a batch in Choose class before saving.') + actions(goBtn('Choose class', 'T23', 'primary'));
+/* A class left open on an earlier day is unfinished paperwork, not a class in session. */
+const leftOpen = s => s && s.date && s.date < todayIST() ? s.date : '';
+const dayText = d => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(d + 'T00:00:00Z'));
 const sessionsFor = live => (live.sessions && live.sessions.length ? live.sessions : live.live ? [live] : []);
 
 window.cgClass = (key) => {
@@ -802,17 +816,21 @@ views.T01 = () => {
   return withData(heading(greeting, `${weekday} · ${todayIST()} · Daily teaching workspace`),
     [LIVE, TABLE, ...(hidden ? [] : mine)], (live, tt, doubts = {}, reqs = {}, tasks = {}) => {
       adopt(live);
-      const today = (tt.timetable || []).filter(s => String(s.Day).toLowerCase() === weekday.toLowerCase());
+      const today = slotsToday(tt), now = slotNow(today);
       const open = (doubts.doubts || []).filter(d => !d.teacherReply).length;
       const pending = (reqs.requests || []).filter(r => r.status === 'PendingReview').length;
       const toConfirm = (tasks.tasks || []).filter(t => t.status === 'Pending').length;
+      const open_ = sessionsFor(live), shown = open_.find(s => !leftOpen(s)) || open_[0] || {}, old = leftOpen(shown);
       const hero = live.live
-        ? `<span class="eyebrow">Class in session</span><h2>Class ${esc(classOf(live.class))} · ${esc(live.subject)}</h2><p class="sub">Started ${esc(live.startedAt || '')}</p>`
+        ? old ? `<span class="eyebrow">Class not ended</span><h2>Class ${esc(classOf(shown.class))} · ${esc(shown.subject)}</h2><p class="sub">Left open on ${esc(dayText(old))}. End it to start a new one.</p>`
+        : `<span class="eyebrow">Class in session</span><h2>Class ${esc(classOf(shown.class))} · ${esc(shown.subject)}</h2><p class="sub">Started ${esc(shown.startedAt || '')}</p>`
         : today.length
-          ? `<span class="eyebrow">Timetable today</span><h2>Class ${esc(classOf(today[0].Class))} · ${esc(today[0].Subject)}</h2><p class="sub">${esc(today[0].Time_Slot)} · ${esc(today[0].Topic || '')}</p>`
+          ? now ? `<span class="eyebrow">Timetable today</span><h2>Class ${esc(classOf(now.Class_Level))} · ${esc(now.Subject)}</h2><p class="sub">${esc([now.Time_Window, now.Batch_ID, now.Topic].filter(Boolean).join(' · '))}</p>`
+            : `<span class="eyebrow">Timetable today</span><h2>Today’s classes are over</h2><p class="sub">${today.length} on the timetable</p>`
           : '<span class="eyebrow">Timetable today</span><h2>No class on the timetable</h2><p class="sub">Choose a class to start a session.</p>';
-      return `<div class="hero">${hero}${actions(goBtn(live.live ? 'Resume session' : 'Open class session', 'T02', 'primary'), goBtn('Switch class', 'T23'))}</div>` +
-        (hidden ? '' : grid(stat('Open doubts', open), stat('Requests in review', pending))) + sec('Today’s priorities') +
+      return `<div class="hero">${hero}${actions(goBtn(old ? 'End that class' : live.live ? 'Resume session' : 'Open class session', 'T02', 'primary'), goBtn('Switch class', 'T23'))}</div>` +
+        (hidden ? '' : grid(stat('Open doubts', open), stat('Requests in review', pending))) +
+        (today.length ? sec('Classes today') + card(today.map(s => kv(s.Time_Window, slotTitle(s))).join('')) : '') + sec('Today’s priorities') +
         list(row('check', 'Attendance', 'Mark and confirm the class register', "openPage('T03')"),
           row('book', 'Lesson & notes', 'Actual topic coverage', "go('T04')"),
           row('check', 'Assessments', 'Marks and question review', "go('T09')"),
@@ -826,7 +844,8 @@ views.T01 = () => {
 const TEACH_AS = { OFFLINE: 'Offline class', ANDROID_APP: 'Android app', YOUTUBE: 'YouTube' };
 views.T02 = () => inClass(heading('Class session', sess.cls ? label() : 'One live class per class and subject'),
   [tree(), ['getNextTopicForClass', { class: sess.cls, subject: sess.subject }], TABLE], (live, r, syl, next, tt) => {
-    const mine = sessionsFor(live).find(s => classOf(s.class) === sess.cls && s.subject === sess.subject);
+    /* A session with no batch is for the whole class. */
+    const mine = sessionsFor(live).find(s => classOf(s.class) === sess.cls && s.subject === sess.subject && (!s.batchId || !sess.batch || s.batchId === sess.batch));
     const nextId = String((next && next.topicId) || '');
     const pairs = topicPairs(syl.items);
     const steps = sec('Session steps') + list(row('check', 'Attendance', 'Confirm who attended', "openPage('T03')"),
@@ -835,16 +854,18 @@ views.T02 = () => inClass(heading('Class session', sess.cls ? label() : 'One liv
       row('file', 'Recording', 'Add the replay link', "openPage('T07')"));
     if (mine) {
       ui.liveSession = mine.sessionId;
-      return card(kv('Status', 'Live') + kv('Started', mine.startedAt || '') + kv('Batch', sess.batch || 'Not chosen')) + steps +
+      const old = leftOpen(mine);
+      return (old ? notice(`This class was left open on ${dayText(old)} and was not ended. Choose what happened that day and end it. Attendance below is for today.`) : '') +
+        card(kv('Status', old ? 'Not ended' : 'Live') + kv('Started', mine.startedAt || '') + kv('Batch', sess.batch || 'Not chosen')) + steps +
         card(choose('outcome', 'Outcome', [['Completed', 'Completed'], ['Partly', 'Partly taught'], ['NotTaught', 'Not taught']]) +
           choose('notesMode', 'Class notes', [['Attached', 'Attached'], ['Pending', 'Pending'], ['Skipped', 'Skipped']])) +
         actions(btn('End class', 'cgEnd()'));
     }
-    const others = sessionsFor(live).map(s => `Class ${classOf(s.class)} · ${s.subject}`).join(', ');
-    const weekday = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Kolkata', weekday: 'long' }).format(new Date());
-    const slot = (tt.timetable || []).find(t => String(t.Day).toLowerCase() === weekday.toLowerCase() && classOf(t.Class) === sess.cls && t.Subject === sess.subject);
+    const others = sessionsFor(live).map(s => ['Class ' + classOf(s.class), s.subject, s.batchId].filter(Boolean).join(' · ')).join(', ');
+    const planned = slotsToday(tt).filter(t => classOf(t.Class_Level) === sess.cls && t.Subject === sess.subject && (!t.Batch_ID || !sess.batch || t.Batch_ID === sess.batch));
+    const slot = slotNow(planned) || planned[planned.length - 1];
     const marked = todaysMarks(r), pupils = sess.batch ? activeOf(r) : [];
-    return card((slot ? kv('Scheduled', slot.Time_Slot) : '') + kv('Status', 'Not started') + kv('Batch', sess.batch || 'Not chosen') +
+    return card((slot ? kv('Scheduled', slot.Time_Window) : '') + kv('Status', 'Not started') + kv('Batch', sess.batch || 'Not chosen') +
       (next && TEACH_AS[next.teachingMode] ? kv('Teach as', TEACH_AS[next.teachingMode]) : '') +
       (pupils.length ? kv('Attendance', pupils.every(p => marked[String(p.Roll_No)]) ? 'Confirmed' : 'Not confirmed') : '')) +
       (others ? notice('Also live now: ' + others) : '') +
@@ -855,13 +876,16 @@ window.cgStart = () => {
   const id = val('topic');
   if (!id) return err('Choose the topic to teach.');
   write({ title: 'Start class', body: `Start ${label()} on ${id}.`, action: 'startClassSession',
-    payload: { subtopicId: id, deliveryMode: 'Offline' }, done: () => 'Class started.' });
+    payload: { subtopicId: id, deliveryMode: 'Offline', batchId: sess.batch }, done: () => 'Class started.' });
 };
 window.cgEnd = () => {
   const outcome = val('outcome'), notesMode = val('notesMode');
   if (!outcome || !notesMode) return err('Choose the outcome and the class-notes state.');
-  write({ title: 'End class', body: 'End the session. Students marked absent get an in-app missed-class notice.',
-    action: 'endClassSession', payload: { sessionId: ui.liveSession, outcome, notesMode }, done: () => 'Class ended.' });
+  write({ title: 'End class', body: outcome === 'NotTaught' ? 'End the session as not taught. It will not count as a missed class for anyone.'
+      : 'End the session. Students marked absent or late see it under missed classes and get a recovery task on this topic.',
+    action: 'endClassSession', payload: { sessionId: ui.liveSession, outcome, notesMode },
+    done: r => 'Class ended.' + (r.recoveryTasks ? ` ${r.recoveryTasks} recovery task(s) created.` : '') +
+      (r.recoveryFailed ? ' Recovery tasks could not be created. Tell the office.' : '') });
 };
 
 /* ---- Attendance ---- */
@@ -1129,7 +1153,7 @@ views.T12 = () => inClass(heading('Recovery intervention', sess.cls ? label() : 
   ui.tasks = mine;
   const form = card(choose('recoveryRoll', 'Student', rollPairs(activeOf(r)), sess.student, 'render(false)') + text('interventionNote', 'What will you do?')) +
     actions(btn('Save intervention', 'cgIntervention()'));
-  const missed = !roll ? '' : sec('Missed classes') + withData('', [['getMissedClasses', { rollNo: roll }]], m => {
+  const missed = !roll ? '' : sec('Missed classes') + withData('', [['getMissedClasses', { studentId: roll }]], m => {
     const rows = Array.isArray(m) ? m : m.records || [];
     return rows.length ? card(rows.slice(0, 10).map(x => kv(`${dayIST(x.date)} · ${x.subject} · ${x.topic || ''}`, x.watched ? 'Replay watched' : x.recordingAvailable ? 'Replay available' : 'No replay')).join(''))
       : blank('No missed classes', 'Nothing is recorded for this student.');
@@ -1268,10 +1292,12 @@ views.T15 = () => CGPrefs.tip('T15') + heading('More', 'Secondary daily tasks') 
   card('<h3>Appearance</h3>' + filters(['light', 'dark', 'system'], theme, 'setThemeAndRender')) + sec('Your settings') + CGPrefs.settingsCard() +
   note('Fee, coin, annual planner, integration and backup controls are intentionally absent.');
 
+const markWord = (x, v) => x.type === 'ATTENDANCE_CORRECTION' && MARK_WORDS[v] || niceDate(v);
 function requestList(res) {
   const rows = (res.requests || []).slice(0, 20);
   return sec('Requests') + (rows.length ? rows.map(x => card(`<div class="split"><h3>${esc(x.id)}</h3>${pill(x.status)}</div>` +
-    `<p>${x.rollNo ? esc(x.rollNo) + ' · ' : ''}${x.from ? esc(niceDate(x.from)) + ' → ' : ''}${esc(niceDate(x.to))}</p><p class="sub">${esc(x.reason)}${x.decisionNote ? ' · ' + esc(x.decisionNote) : ''}</p>`)).join('')
+    `<p>${x.rollNo ? esc(x.rollNo) + ' · ' : ''}${x.from ? esc(markWord(x, x.from)) + ' → ' : ''}${esc(markWord(x, x.to))}</p>` +
+    (x.type === 'ATTENDANCE_CORRECTION' && x.status === 'Approved' ? `<p class="sub">${x.applied ? 'Mark changed. The first mark is kept in history.' : 'Mark not changed. Send a new request if it is still wrong.'}</p>` : '') + `<p class="sub">${esc(x.reason)}${x.decisionNote ? ' · ' + esc(x.decisionNote) : ''}</p>`)).join('')
     : blank('No requests', 'Requests you send appear here.'));
 }
 const submit = (payload, body) => write({ title: 'Submit request', body, action: 'submitStaffRequest', payload,
@@ -1324,7 +1350,7 @@ views.T20 = () => withData(heading('Daily briefing', 'Open items in one place'),
 views.T21 = () => inClass(heading('Attendance correction', sess.cls ? label() : 'Original record retained'), [REQUESTS('ATTENDANCE_CORRECTION')], (live, r, reqs) =>
   card(choose('corrRoll', 'Student', rollPairs(activeOf(r))) + input('corrDate', 'Class date', 'date') +
     choose('corrStatus', 'Correct status', Object.entries(MARK_WORDS)) + text('corrReason', 'Reason')) +
-  actions(btn('Submit request', 'cgAttCorrection()')) + requestList(reqs) + note('The confirmed mark stays as it is until the request is reviewed.'));
+  actions(btn('Submit request', 'cgAttCorrection()')) + requestList(reqs) + note('The mark changes only when the request is approved. The first mark is always kept in history.'));
 window.cgAttCorrection = () => {
   const rollNo = val('corrRoll'), date = val('corrDate'), toStatus = val('corrStatus'), reason = val('corrReason');
   if (!rollNo || !date || !toStatus || !reason) return err('Fill in the student, date, status and reason.');
@@ -1346,8 +1372,8 @@ window.cgMarksCorrection = () => {
 views.T23 = () => withData(heading('Choose class', 'Sets the class for today’s work'), [LIVE, TABLE, ROSTER], (live, tt, r) => {
   adopt(live);
   const chooser = pick('sessClass', 'Class', [['', 'Choose…'], ['11', 'Class 11'], ['12', 'Class 12']], sess.cls, "cgClass('cls')");
-  const slots = (tt.timetable || []).slice(0, 14);
-  const plan = sec('Weekly timetable') + (slots.length ? card(slots.map(s => kv(`${s.Day} · ${s.Time_Slot}`, `Class ${classOf(s.Class)} · ${s.Subject}`)).join(''))
+  const slots = weekSlots(tt);
+  const plan = sec('Weekly timetable') + (slots.length ? card(slots.map(s => kv(`${s.Day} · ${s.Time_Window}`, slotTitle(s))).join(''))
     : blank('No timetable saved', 'The office has not saved a weekly timetable.'));
   if (!sess.cls) return card(chooser) + plan + actions(goBtn('Back to today', 'T01'));
   return withData(card(chooser), [tree()], syl => {

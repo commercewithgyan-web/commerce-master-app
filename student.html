@@ -988,10 +988,10 @@ const RESOURCES = ['resources', 'getResourceCatalogue'];
 const files = new Map(); // note reference -> {name, type, bytes, url}
 const fileBytes = base64 => Uint8Array.from(atob(base64), c => c.charCodeAt(0));
 let reader = null; // the full-screen note reader while it is open
-const fetchNote = async ref => {
+const fetchFile = async (ref, action, payload) => {
   if (files.has(ref)) return files.get(ref);
   try {
-    const f = await call('getClassNoteFile', { noteRef: ref });
+    const f = await call(action, payload);
     const bytes = fileBytes(f.base64), file = { name: f.name, type: f.mimeType, bytes, url: URL.createObjectURL(new Blob([bytes], { type: f.mimeType })) };
     files.set(ref, file);
     return file;
@@ -999,13 +999,22 @@ const fetchNote = async ref => {
 };
 /* Telegram's swipe-down-to-close would fight the reader's scrolling. */
 const swipes = on => { try { const t = window.Telegram.WebApp; on ? t.enableVerticalSwipes() : t.disableVerticalSwipes(); } catch (e) { /* older client or a browser */ } };
+const openReader = (heading, load) => {
+  if (reader && reader.isOpen()) return;
+  swipes(false);
+  reader = CGNoteViewer.open(document, { title: heading, esc, platform: (((window.Telegram || {}).WebApp) || {}).platform,
+    load, onClose: () => { reader = null; swipes(true); syncTelegram(); } });
+  syncTelegram();
+};
 window.cgOpenNote = () => {
   const r = (cache.get('resources') || {}).value, x = r && /^\d+$/.test(arg) && catalogue(r)[Number(arg)];
-  if (!x || !x.ref || (reader && reader.isOpen())) return;
-  swipes(false);
-  reader = CGNoteViewer.open(document, { title: x.head, esc, platform: (((window.Telegram || {}).WebApp) || {}).platform,
-    load: () => fetchNote(x.ref), onClose: () => { reader = null; swipes(true); syncTelegram(); } });
-  syncTelegram();
+  if (x && x.ref) openReader(x.head, () => fetchFile(x.ref, 'getClassNoteFile', { noteRef: x.ref }));
+};
+/* A solution PDF is private in Drive, so the server hands it over like a class note. */
+const solutionAsk = (p, q) => ({ qid: q.qid, date: p.date, packageId: p.packageId, packageVersion: p.version });
+window.cgOpenSolution = () => {
+  const r = (cache.get(ARCHIVE[0]) || {}).value, x = r && dppPick(r);
+  if (x) openReader('Solution', () => fetchFile(`solution:${x.p.packageId}:${x.p.version}:${x.q.qid}:${x.p.date}`, 'getPrivateDppSolution', Object.assign(solutionAsk(x.p, x.q), { document: true })));
 };
 const noteView = () => buttons(btn('Open class note', 'cgOpenNote()'));
 
@@ -1168,13 +1177,15 @@ const gridMenu = (...items) => `<div class="menuGrid">${items.map(([ic, label, a
 /* A tab draws as soon as the verified record is known; other figures fill in when their read returns. */
 const tab = (kicker, head, draw) => { const b = (load(...BOOT) || {}).value; return b && b.bound && b.student ? draw(b.student) : asStudent(title(kicker, head), () => ''); };
 const later = (key, action) => { const v = (load(key, action) || {}).value; return { v, wait: v ? '' : (cache.get(key) || {}).error ? 'Unavailable' : 'Loading…' }; };
-const WEEK = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+/* The timetable stores days as 'Mon'..'Sun'; the first three letters also match a full name. */
+const WEEK = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+const dayKey = v => String(v || '').trim().slice(0, 3).toLowerCase();
 /* The next planned slot of the weekly timetable, in institute (IST) time. */
 function nextSlot(slots) {
   const part = o => new Date().toLocaleString('en-GB', Object.assign({ timeZone: 'Asia/Kolkata' }, o));
-  const today = WEEK.indexOf(part({ weekday: 'long' }).toLowerCase()), now = part({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const today = WEEK.indexOf(dayKey(part({ weekday: 'long' }))), now = part({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   return (slots || []).map(x => {
-    const d = WEEK.indexOf(String(x.day).toLowerCase()); if (d < 0) return null;
+    const d = WEEK.indexOf(dayKey(x.day)); if (d < 0) return null;
     let off = (d - today + 7) % 7; if (!off && String(x.time) < now) off = 7;
     return { x, off };
   }).filter(Boolean).sort((a, b) => a.off - b.off || String(a.x.time).localeCompare(String(b.x.time)))[0];
@@ -1348,11 +1359,11 @@ const wired = {
         (v.length ? card(`<div class="eyebrow">YOUR RECOVERY</div><h2>${v.length} recovery record${v.length > 1 ? 's' : ''}</h2>` +
           `<p class="sub">Review approved resources → independent evidence → targeted retest</p>` + buttons(btn('View recovery plan', "openPage('recoveryDetail','0')")), 'hero') : '') +
         sec('Missed classes') +
-        (m.length ? m.map((x, i) => card(`<h2>${txt(x.subject)}</h2><p class="sub">${when(x.date)} · ${txt(x.topic)} · ${x.status === 'L' ? 'Leave' : 'Absent'}</p>` +
+        (m.length ? m.map((x, i) => card(`<h2>${txt(x.subject)}</h2><p class="sub">${when(x.date)} · ${txt(x.topic)} · ${x.status === 'L' ? 'Late' : 'Absent'}</p>` +
           chip(x.watched ? 'Recording marked watched' : x.recordingAvailable ? 'Recording available' : 'No recording yet', x.watched ? 'good' : 'warn') +
           (x.recordingAvailable ? buttons(btn('Watch recording', `cgRecording(${i})`) + (x.watched ? '' : btn('Mark recording watched', `cgWatched(${i})`, 'secondary'))) : ''))).join('')
           : none('No missed classes', 'No absence is waiting for recovery.')) +
-        sec('Recovery status') + (v.length ? v.map((x, i) => card(`<h2>${txt(x.subtopicKey)}</h2>${kv('Status', txt(x.status))}${kv('Next retest', when(x.nextRetestDue))}` +
+        sec('Recovery status') + (v.length ? v.map((x, i) => card(`<h2>${txt(x.topic || x.subtopicKey)}</h2>${kv('Status', txt(x.status))}${kv('Next retest', when(x.nextRetestDue))}` +
           buttons(btn('View recovery detail', `openPage('recoveryDetail','${i}')`, 'secondary')))).join('')
           : none('No recovery items', 'Nothing is open.')) +
         buttons(btn('Plan my study time', "openPage('workPlan','30')", 'secondary'));
@@ -1372,7 +1383,7 @@ const wired = {
     const x = /^\d+$/.test(arg) && Array.isArray(rec) && rec[Number(arg)];
     if (!x) return missing();
     const val = v => v === '' || v === null || v === undefined ? 'Not recorded' : txt(String(v));
-    return title('RECOVERY SUBTOPIC', txt(x.subtopicKey), 'Academic recovery · attendance is unchanged') +
+    return title('RECOVERY SUBTOPIC', txt(x.topic || x.subtopicKey), 'Academic recovery · attendance is unchanged') +
       card(kv('Status', val(x.status)) + kv('Topic reference', val(x.topicKey)) + kv('Opened on', when(x.date)) +
         kv('Reason', val(x.reason)) + kv('Source', val(x.source)) +
         kv('Evidence score', x.evidencePct === '' || x.evidencePct === undefined ? 'Not recorded' : txt(String(x.evidencePct)) + '%') +
@@ -1510,14 +1521,14 @@ Object.assign(wired, {
   attendance: screen(title('ATTENDANCE', 'Class attendance', 'Subject is not recorded with attendance'), [ATT], a => {
     const rows = (a.records || []).map((x, i) => [x, i]).filter(([x]) => attFilter === 'All' || cap(x.status) === attFilter);
     return `<div class="grid2">${stat('Present', txt(a.counts.present), 'All records')}${stat('Absent', txt(a.counts.absent), 'All records')}</div>` + filters(['All', 'Present', 'Absent', 'Late', 'Excused'], attFilter, 'cgAttendanceFilter') +
-      (rows.length ? list(...rows.map(([x, i]) => row('calendar', when(x.date), x.status === 'late' ? `${txt(x.minutesLate)} min late` : '', `openPage('attendanceDetail','${i}')`, chip(esc(cap(x.status)), x.status === 'present' ? 'good' : 'warn')))) : none('No records', 'Nothing matches.'));
+      (rows.length ? list(...rows.map(([x, i]) => row('calendar', when(x.date), x.status === 'late' && x.minutesLate ? `${txt(x.minutesLate)} min late` : '', `openPage('attendanceDetail','${i}')`, chip(esc(cap(x.status)), x.status === 'present' ? 'good' : 'warn')))) : none('No records', 'Nothing matches.'));
   }),
   attendanceDetail: one('ATTENDANCE RECORD', 'Record', ATT, a => at(a.records), x => title('ATTENDANCE RECORD', when(x.date), 'As recorded') +
     card(kv('Status', esc(cap(x.status))) + kv('Minutes late', txt(x.minutesLate)) + kv('Topic reference', txt(x.topicKey))) +
     buttons(btn('View recovery', "openPage('recovery')"), btn('Request attendance correction', "openPage('newTicket')", 'secondary'))),
   diagnostic: screen(title('ONBOARDING', 'Diagnostic & backlog', 'Mid-session backlog assigned to you'), [RECOVERY], v => {
     const rows = (Array.isArray(v) ? v : []).map((x, i) => [x, i]).filter(([x]) => x.source === 'MID_SESSION_BACKLOG');
-    return rows.length ? list(...rows.map(([x, i]) => nav('target', txt(x.subtopicKey), txt(x.status), 'recoveryDetail', i))) : none('No backlog assigned', 'No mid-session backlog is recorded for you.');
+    return rows.length ? list(...rows.map(([x, i]) => nav('target', txt(x.topic || x.subtopicKey), txt(x.status), 'recoveryDetail', i))) : none('No backlog assigned', 'No mid-session backlog is recorded for you.');
   }),
   dppArchive: screen(title('ISSUED PRACTICE', 'DPP archive', 'Exact paired question and solution package'), [ARCHIVE], r => (r.packages || []).length
     ? list(...r.packages.map((p, i) => nav('file', `${txt(p.date)} · ${p.kind === 'WRITTEN' ? 'Written' : 'MCQ'}`, `${p.questions.length} question(s)`, 'dpp', i))) : none('Nothing issued yet', 'Issued papers appear here.')),
@@ -1526,14 +1537,14 @@ Object.assign(wired, {
   dppQuestion: one('QUESTION PAPER', 'Question', ARCHIVE, dppPick, ({ p, q }) => title('QUESTION PAPER', txt(p.date), txt(q.qid)) +
     card(`<h2>${txt(q.question)}</h2>${(q.options || []).map((o, k) => kv('ABCD'[k], txt(o))).join('')}`) + buttons(btn('View paired solution', `openPage('solution','${esc(arg)}')`))),
   solution: one('PRIVATE SOLUTION', 'Solution', ARCHIVE, dppPick, ({ p, q }) => withData(title('PRIVATE SOLUTION', txt(q.qid), 'Released by the server only'),
-    [[`solution:${p.packageId}:${p.version}:${q.qid}:${p.date}`, 'getPrivateDppSolution', { qid: q.qid, date: p.date, packageId: p.packageId, packageVersion: p.version }]],
-    s => note('Assisted mode · No competitive coins') + card(`<p>${txt(s.answerText, 'No written answer text.')}</p>${kv('Marks', txt(s.marksBreakdown))}${s.commonMistakes ? kv('Common mistakes', txt(s.commonMistakes)) : ''}${s.driveUrl ? `<p>${link(s.driveUrl, 'Open solution document')}</p>` : ''}`))),
+    [[`solution:${p.packageId}:${p.version}:${q.qid}:${p.date}`, 'getPrivateDppSolution', solutionAsk(p, q)]],
+    s => note('Assisted mode · No competitive coins') + card(`<p>${txt(s.answerText, 'No written answer text.')}</p>${kv('Marks', txt(s.marksBreakdown))}${s.commonMistakes ? kv('Common mistakes', txt(s.commonMistakes)) : ''}`) + (s.hasDocument ? buttons(btn('Open solution document', 'cgOpenSolution()')) : ''))),
   noPractice: () => title('TOPIC PRACTICE', 'No issued questions') + none('No issued questions', 'Nothing is issued for this topic.') + buttons(btn('Return to learning library', "go('learn')")),
   leaderboard: screen(title('ACADEMIC STANDINGS', 'Your standing'), [read('rank', 'getMyRank')], r => r.ranked
     ? card(kv('Your rank', txt(r.rank)) + kv('Score', txt(r.score))) : none('Not ranked', 'No ranking is recorded for you.')),
   classplan: screen(title('TODAY’S CLASS', 'Planned for today', 'Timetable plan, not a record of a held class'), [TIMES], r => {
     const day = new Date().toLocaleDateString('en-US', { weekday: 'long', timeZone: 'Asia/Kolkata' });
-    const s = (r.slots || []).filter(x => String(x.day).toLowerCase() === day.toLowerCase());
+    const s = (r.slots || []).filter(x => dayKey(x.day) === dayKey(day));
     return (s.length ? slotList(s) : none('No class planned today', 'The timetable has no slot for today.')) + buttons(btn('View timetable', "openPage('timetable')", 'secondary'));
   }),
   timetable: screen(title('SCHEDULE', 'Class timetable', 'Planned weekly slots'), [TIMES], r => (r.slots || []).length ? slotList(r.slots) : none('No timetable published', 'Ask the office.')),

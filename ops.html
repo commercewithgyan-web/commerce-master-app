@@ -838,6 +838,16 @@ function dayIST(v) {
   return isNaN(d) ? s.slice(0, 10) : new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(d);
 }
 
+/* ---- weekly timetable: rows as backend/timetable.gs returns them (Day 'Mon'..'Sun', Time_Window, Class_Level, Batch_ID) ---- */
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const dayNo = v => DAYS.findIndex(d => d.toLowerCase() === String(v || '').trim().slice(0, 3).toLowerCase());
+const weekSlots = tt => [...(tt.timetable || [])].sort((a, b) => dayNo(a.Day) - dayNo(b.Day) || String(a.Time_Window).localeCompare(String(b.Time_Window)));
+const ist = o => new Intl.DateTimeFormat('en-GB', Object.assign({ timeZone: 'Asia/Kolkata' }, o)).format(new Date());
+const slotsToday = tt => weekSlots(tt).filter(s => dayNo(s.Day) === dayNo(ist({ weekday: 'short' })));
+/* The running or next class. A slot saved without an end time stays current for the day. */
+const slotNow = slots => { const now = ist({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  return slots.find(s => { const end = (String(s.Time_Window).match(/\d\d:\d\d/g) || [])[1]; return !end || end > now; }); };
+
 /* ---- writes ---- */
 let sending = false, flash = '';
 /* spec: {title, body, action, payload, done(result) -> message, keep?, refused(body) -> true if the screen shows it} */
@@ -916,7 +926,7 @@ function install(roleText, shell) {
   CGNet.lifecycle({ clear: () => cache.clear(), redraw: () => render(false) });
 }
 
-return { call, load, withData, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, install,
+return { call, load, withData, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, install, DAYS, weekSlots, slotsToday, slotNow,
   clearCache: () => cache.clear(), setFlash: m => { flash = m; } };
 })();
 </script><script>
@@ -926,7 +936,7 @@ return { call, load, withData, write, ask, q, val, input, text, pick, choose, li
  * grant) is a review proposal or a disabled control. Nothing here sends a message. */
 (() => {
 'use strict';
-const { load, withData, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST } = CG;
+const { load, withData, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, DAYS, weekSlots } = CG;
 CGPrefs.init({ role: 'admin', call: CG.call, rerender: () => render(false) });
 CGPrefs.load();
 const ui = { lead: '', roll: '', feeRoll: '', issue: '', cfgKey: '', adm: {}, dup: null, preview: null, quote: {}, resume: {},
@@ -1463,14 +1473,59 @@ window.cgDiff = i => { ui.claim = differences[i].referralId; openPage('O34'); };
 views.O15 = () => withData(heading('Academic operations', 'Long-term setup lives here'), [['getWeeklyTimetable', {}]], tt =>
   cols(list(row('calendar', 'Calendar and batch schedules', `${(tt.timetable || []).length} timetable slots`, "openPage('O16')"), row('book', 'Curriculum review', '797 canonical IDs · migration gated', "openPage('O17')"),
     row('file', 'Resource catalogue', 'Draft and publish', "openPage('O18')")), list(row('check', 'Classplus tasks', 'Manual confirmation', "openPage('O19')"))));
-views.O16 = () => withData(heading('Calendar and schedule', 'Batch-scoped proposals. The original schedule is kept.'), [['getWeeklyTimetable', {}], versions('academic.batches'), REQUESTS('CLASS_CHANGE')], (tt, v, reqs) => {
+/* The regular week. One class is added, updated or removed at a time; the server checks the batch and the loaded
+ * revision, and keeps removed rows in Weekly_Timetable_History. */
+let week = { slots: [], batches: [], revision: '' };
+/* One teacher takes every class, so two classes at the same time on one day clash, whatever the batch. */
+function overlaps(slots) {
+  const span = s => String(s.Time_Window).match(/\d\d:\d\d/g) || [], out = [];
+  slots.forEach((a, i) => slots.slice(i + 1).forEach(b => {
+    const x = span(a), y = span(b);
+    if (a.Day === b.Day && x.length === 2 && y.length === 2 && x[0] < y[1] && y[0] < x[1]) out.push([a, b]);
+  }));
+  return out;
+}
+function timetableEditor(tt) {
+  week = { slots: weekSlots(tt), batches: tt.batches || [], revision: tt.revision };
+  const clash = overlaps(week.slots), name = s => [s.Time_Window, s.Batch_ID, s.Subject].filter(Boolean).join(' ');
+  const saved = sec('Weekly timetable') + (clash.length ? notice(`${clash.length} overlap${clash.length > 1 ? 's' : ''}: ` +
+    clash.map(([a, b]) => `${a.Day} · ${name(a)} and ${name(b)}`).join('; ') + '. Both stay saved. Change one if you teach both.') : '') + (week.slots.length
+    ? table(['Day', 'Time', 'Batch', 'Class', 'Subject', 'Topic'], week.slots.map(s => [s.Day, s.Time_Window, s.Batch_ID, s.Class_Level, s.Subject, s.Topic])) +
+      form(choose('ttRemove', 'Class to remove', week.slots.map((s, i) => [i, [s.Day, s.Time_Window, s.Batch_ID, s.Subject].filter(Boolean).join(' · ')])) + actions(btn('Remove class', 'cgSlotRemove()', 'secondary')))
+    : empty('No weekly timetable is saved yet.'));
+  if (!week.batches.length) return saved + notice('No batches are saved, so a class cannot be added.');
+  const batch = week.batches.find(b => b.id === q('ttBatch'));
+  const chooser = choose('ttBatch', 'Batch', week.batches.map(b => [b.id, `${b.id} · Class ${b.classLevel}`]), '', 'cgSlotBatch()');
+  if (!batch) return saved + sec('Add or update a class') + form(chooser);
+  return saved + sec('Add or update a class') + withData('', [['getSyllabusTree', { classLevel: batch.classLevel }]], syl =>
+    form(chooser + choose('ttDay', 'Day', DAYS) + choose('ttSubject', 'Subject', [...new Set((syl.items || []).map(t => str(t.Subject)).filter(Boolean))]) +
+      input('ttStart', 'Start time (IST)', 'time', '', batch.start) + input('ttEnd', 'End time (IST)', 'time', '', batch.end) +
+      input('ttTopic', 'Topic (optional)') + actions(btn('Save class', 'cgSlotSave()'))));
+}
+window.cgSlotBatch = () => { for (const k of ['ttSubject', 'ttStart', 'ttEnd']) delete draft[k]; render(false); };
+window.cgSlotSave = () => {
+  if (!need([['ttBatch', 'Batch'], ['ttDay', 'Day'], ['ttSubject', 'Subject'], ['ttStart', 'Start time'], ['ttEnd', 'End time']])) return;
+  if (val('ttEnd') <= val('ttStart')) return err('End time must be after the start time.');
+  const batch = week.batches.find(b => b.id === val('ttBatch'));
+  const payload = { day: val('ttDay'), time: `${val('ttStart')}-${val('ttEnd')}`, subject: val('ttSubject'), batchId: batch.id, classLevel: batch.classLevel,
+    topic: val('ttTopic') || undefined, baseRevision: week.revision };
+  write({ title: 'Save this class?', body: `${payload.day} ${payload.time} · ${payload.batchId} · ${payload.subject}. It repeats every week until it is changed.`,
+    action: 'saveWeeklyTimetable', payload, keep: true, done: () => 'Class saved in the weekly timetable.' });
+};
+window.cgSlotRemove = () => {
+  const s = val('ttRemove') === '' ? null : week.slots[Number(val('ttRemove'))];
+  if (!s) return err('Choose the class to remove.');
+  write({ title: 'Remove this class?', body: `${s.Day} ${s.Time_Window} · ${[s.Batch_ID, s.Subject].filter(Boolean).join(' · ')}. A copy stays in the timetable history.`,
+    action: 'deleteTimetableSlot', payload: { day: s.Day, time: s.Time_Window, subject: s.Subject, classLevel: s.Class_Level, batchId: s.Batch_ID, baseRevision: week.revision },
+    done: () => 'Class removed from the weekly timetable.' });
+};
+views.O16 = () => withData(heading('Calendar and schedule', 'The regular week, and exceptions sent for review.'), [['getWeeklyTimetable', { withBatches: true }], versions('academic.batches'), REQUESTS('CLASS_CHANGE')], (tt, v, reqs) => {
   openRequests = [];
   const batches = parsed(approved(v)) || [], moved = ['Postponed', 'Replacement'].includes(q('calType'));
-  return form(choose('calType', 'Schedule exception', [['Holiday', 'Holiday'], ['Cancelled', 'No class'], ['Postponed', 'Postponed'], ['Replacement', 'Replacement class']], '', 'render(false)') +
+  return timetableEditor(tt) + sec('Schedule exception') + form(choose('calType', 'Schedule exception', [['Holiday', 'Holiday'], ['Cancelled', 'No class'], ['Postponed', 'Postponed'], ['Replacement', 'Replacement class']], '', 'render(false)') +
     input('calBatch', 'Batch', 'text', 'list="calList"') + `<datalist id="calList">${batches.map(b => `<option value="${esc(b.id)}">`).join('')}</datalist>` +
     input('calDate', 'Original session date', 'date') + (moved ? input('calNewDate', 'Replacement date', 'date') + input('calTime', 'Start time (IST)', 'time') : '') +
-    text('calReason', 'Reason') + actions(btn('Review proposal', 'cgCalendar()'))) +
-    sec('Current weekly timetable') + table(['Day', 'Time', 'Class', 'Subject', 'Topic'], (tt.timetable || []).map(s => [s.Day, s.Time_Slot, s.Class, s.Subject, s.Topic])) + history(reqs);
+    text('calReason', 'Reason') + actions(btn('Review proposal', 'cgCalendar()'))) + history(reqs);
 });
 window.cgCalendar = () => {
   if (!need([['calType', 'Exception type'], ['calBatch', 'Batch'], ['calDate', 'Date'], ['calReason', 'Reason']])) return;
@@ -1585,7 +1640,19 @@ views.O20 = () => withData(heading('Support', 'One exception queue'), [['getSupp
 window.cgOpenIssue = i => { ui.issue = str(ui.issues[i].id); openPage('O21'); };
 window.cgIssue = i => { const x = ui.issues[i]; if (x) set('issue', str(x.id)); };
 let queue = [];
-views.O21 = () => withData(heading('Issue and request review', 'Decisions never edit the original record'), [['getSupportQueue', {}], REQUESTS('')], (s, reqs) => {
+const MARKS = { P: 'Present', A: 'Absent', L: 'Late', E: 'Excused' };
+const markOf = (r, v) => r.type === 'ATTENDANCE_CORRECTION' && MARKS[v] || niceDate(v);
+/** Every approved attendance correction: the first mark, what changed, who asked and who approved. */
+function attendanceTrail(all) {
+  const done = all.filter(r => r.type === 'ATTENDANCE_CORRECTION' && r.status === 'Approved');
+  return sec('Attendance correction history') + (done.length ? done.map(r => {
+    const c = r.correction || {}, d = r.details || {};
+    return card(kv(`${r.rollNo} · ${niceDate(d.date)}`, r.id) + kv('Batch', d.batchId) + kv('Change', `${markOf(r, r.from)} → ${markOf(r, r.to)}`) +
+      (r.applied ? kv('First mark', MARKS[c.originalStatus] || c.originalStatus) + kv('Requested by', `${c.requestedBy} · ${c.requestedAt}`) + kv('Approved by', `${c.approvedBy} · ${c.approvedAt}`) + kv('Approval ID', c.approvalId)
+        : `<p class="sub">Mark not changed. This was approved before corrections changed the mark. Send a new request if it is still wrong.</p>`) + `<p class="sub">${esc(r.reason)}</p>`);
+  }).join('') : empty('No approved corrections.'));
+}
+views.O21 = () => withData(heading('Issue and request review', 'The original record is always kept'), [['getSupportQueue', {}], REQUESTS('')], (s, reqs) => {
   ui.issues = s.issues || [];
   const x = ui.issues.find(i => str(i.id) === ui.issue);
   queue = (reqs.requests || []).filter(r => r.status === 'PendingReview');
@@ -1593,10 +1660,10 @@ views.O21 = () => withData(heading('Issue and request review', 'Decisions never 
     (x.status === 'RESOLVED' ? kv('Resolution', x.resolutionNote) : input('issueOwner', 'Assigned to', 'text', '', x.assignedTo || '') + text('issueNote', 'Resolution / next action') +
       actions(btn('Mark in progress', "cgIssueSave('IN_PROGRESS')", 'secondary'), btn('Resolve issue', "cgIssueSave('RESOLVED')"))) + actions(btn('Choose another issue', "cgClear('issue')", 'secondary')))
     : sec('Choose an issue') + rows(ui.issues, (i, n) => row('alert', `${i.category} · ${i.rollNo}`, `${i.status} · ${i.description}`, `cgIssue(${n})`))) +
-    sec('Requests waiting for review') + (queue.length ? queue.map((r, i) => card(kv([plain(r.type), r.rollNo].filter(Boolean).join(' · '), r.id) + `<p class="sub">${esc([r.from && 'From ' + niceDate(r.from), r.to && 'To ' + niceDate(r.to), r.reason].filter(Boolean).join(' · '))}</p>` +
+    sec('Requests waiting for review') + (queue.length ? queue.map((r, i) => card(kv([plain(r.type), r.rollNo].filter(Boolean).join(' · '), r.id) + `<p class="sub">${esc([r.from && 'From ' + markOf(r, r.from), r.to && 'To ' + markOf(r, r.to), r.reason].filter(Boolean).join(' · '))}</p>` +
       table(['Detail', 'Value'], Object.entries(r.details || {}).map(([k, v]) => [words(k), typeof v === 'object' ? JSON.stringify(v) : v])) + input('decisionNote_' + i, 'Decision note') +
-      actions(btn('Approve request', `cgDecide(${i},'Approved')`), btn('Reject request', `cgDecide(${i},'Rejected')`, 'secondary')))).join('') : empty('No pending requests.')) +
-    note('Approval records the decision only. Money, marks, attendance and timetable changes need their own authorized action.');
+      actions(btn('Approve request', `cgDecide(${i},'Approved')`), btn('Reject request', `cgDecide(${i},'Rejected')`, 'secondary')))).join('') : empty('No pending requests.')) + attendanceTrail(reqs.requests || []) +
+    note('Approving an attendance correction changes the mark. For money, marks and timetable, approval records the decision only.');
 });
 window.cgIssueSave = status => {
   if (status === 'RESOLVED' && !need([['issueNote', 'A resolution note']])) return;
@@ -1606,7 +1673,10 @@ window.cgIssueSave = status => {
 window.cgDecide = (i, decision) => {
   const r = queue[i];
   if (!r || !need([['decisionNote_' + i, 'A decision note']])) return;
-  write({ title: `${decision === 'Approved' ? 'Approve' : 'Reject'} this request?`, body: 'The original record is not changed.', action: 'decideStaffRequest', payload: { requestId: r.id, decision, note: val('decisionNote_' + i) }, done: () => `Request ${decision.toLowerCase()}. The original record is unchanged.` });
+  write({ title: `${decision === 'Approved' ? 'Approve' : 'Reject'} this request?`, body: r.type === 'ATTENDANCE_CORRECTION' && decision === 'Approved'
+    ? `${r.rollNo} on ${niceDate((r.details || {}).date)}: the mark changes from ${markOf(r, r.from)} to ${markOf(r, r.to)}. The first mark is kept in history. Missed-class work is updated. Coins do not change.`
+    : 'The original record is not changed.', action: 'decideStaffRequest', payload: { requestId: r.id, decision, note: val('decisionNote_' + i) },
+  done: x => x.applied ? `The mark is now ${MARKS[x.effectiveStatus] || 'corrected'}.${x.coinsNotChanged ? ` ${x.coinsNotChanged} coins earlier given for this class were not changed.` : ''}` : `Request ${decision.toLowerCase()}. The original record is unchanged.` });
 };
 
 views.O22 = () => onStudent('Identity and record correction', 'Permanent identity and history are preserved', [r => ['getStudentRecord', { rollNo: r }]], (s, crm, rec) => {
@@ -2356,7 +2426,8 @@ window.cgResults = () => {
 views.O58 = () => withData(heading('Inactive students', 'Students who have stopped using the app'), [['getInactiveStudents', {}]], r => {
   const rows = r.students || [];
   return grid(stat('Inactive students', rows.length), stat('Counted inactive after', `${r.inactiveAfterDays} days`)) +
-    (rows.length ? list(...rows.map(x => row('users', str(x.rollNo), plain(x.reason), ''))) : empty('Every student has used the app recently.')) +
+    (rows.length ? list(...rows.map(x => row('users', str(x.rollNo), plain(x.reason), ''))) : empty(r.activityKnown === false ? 'No student is marked as left or not admitted.' : 'Every student has used the app recently.')) +
+    (r.activityKnown === false ? note('Recent activity could not be checked: the record of answers was not found. Only students who left or are not admitted are listed.') : '') +
     note('This list only reads records. It does not change any student or fee status.');
 });
 views.O59 = () => withData(heading('Curriculum versions', 'Earlier syllabus versions. Rollback is admin only.'), [['listCurriculumVersions', {}]], r => {
@@ -2382,7 +2453,10 @@ window.cgCvRollback = () => {
 };
 
 views.O53 = () => heading('More', 'Support and system settings') + list(row('chat', 'Support', 'Issues, corrections and review requests', "openPage('O20')"),
-  row('settings', 'System settings', 'Owner and admin configuration', "openPage('O23')"));
+  row('settings', 'System settings', 'Owner and admin configuration', "openPage('O23')"),
+  ...(CGNet.inTelegram() ? [row('users', 'Open Teacher', 'What you save there is real. To come back, close the app and open it again.', 'cgOpenTeacher()')] : []));
+/* The entry page asks the server for the role again, then opens the current Teacher page. Teacher has no desktop sign-in. */
+window.cgOpenTeacher = () => location.replace('./?app=teacher');
 /* Phone bar: five items, Support and System Settings inside More. Desktop sidebar lists them directly. */
 ROOT.splice(0, ROOT.length, 'O52', 'O01', 'O11', 'O15', 'O53');
 const SHELL = { side: ['O52', 'O01', 'O11', 'O15', 'O20', 'O23'], under: { O53: ['Support', 'System Settings'] },
