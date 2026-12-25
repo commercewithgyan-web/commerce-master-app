@@ -1149,7 +1149,8 @@ views.O01 = () => withData(heading('Admissions', 'Inquiry → demo → enrollmen
       card((crm.legacy || []).slice(0, 50).map(x => kv(`${str(x.Student_Name)}${x.Class ? ' · Class ' + str(x.Class) : ''}`, [x.Phone_Masked, x.Status, x.Notes].filter(Boolean).map(str).join(' · ') || '—')).join('')) : ''), sec('Operations') +
     list(row('users', 'Batches and enrollment', 'Capacity, transfer, lifecycle', "openPage('O09')"),
       row('file', 'Enrollment and lifecycle', 'Promotion, completion, withdrawal review', "openPage('O10')"),
-      row('chat', 'Telegram activation', 'Claim codes', "openPage('O08')")) +
+      row('clock', 'Joined mid-session', 'Work for topics taught before joining', "openPage('O72')"), row('book', 'Subjects of a student', 'Change them from a date', "openPage('O87')"), row('alert', 'Suspend or restore', 'Close the app for one student', "openPage('O78')"),
+      row('chat', 'Telegram activation', 'Claim codes', "openPage('O08')"), row('calendar', 'Year close', 'Once a year, with a preview first', "openPage('O84')")) +
     sec('Access lifecycle') + list(row('calendar', 'App trial', 'Review request only', "openPage('O30')")));
 });
 
@@ -1228,7 +1229,7 @@ views.O03 = () => onLead(l => l ? [str(l.Student_Name) || 'Inquiry detail', `${s
     actions(goBtn(adm.status === 'ADMITTED' ? 'View activation' : 'Admission wizard', adm.status === 'ADMITTED' ? 'O08' : 'O07', 'primary'), goBtn('Review app trial', 'O30')))}` +
   sec('Next action') + list(row('file', 'Edit details', 'Correct contact or preferences; history kept', 'cgEditLead()'), row('clock', 'Follow-up', 'Append note and next date', "openPage('O04')"), row('calendar', 'Demo', 'Schedule, attendance, feedback', "openPage('O05')"),
     row('chat', 'WhatsApp preview', 'Copy only. Nothing is sent.', "openPage('O06')")) + '</div><div>' + sec('Timeline') +
-  ((tl.events || []).length ? card(tl.events.slice().reverse().map(e => kv(`${dayIST(e.at)} · ${e.type}`, [e.to, e.channel, e.reason, e.summary].filter(Boolean).join(' · ') || '—')).join('')) : empty('No events yet.')) + '</div></div>');
+  ((tl.events || []).length ? card(tl.events.slice().reverse().map(e => kv(`${dayIST(e.at)} · ${e.type}`, [e.to, e.channel, e.reason, e.summary].filter(Boolean).join(' · ') || '—')).join('')) : empty('No events yet.')) + mergeForm(l) + '</div></div>');
 
 views.O04 = () => onLead('Follow-up', 'Appends to history. Earlier entries are never replaced.', ['getAdmissionOptions', 'getInquiryTimeline'], (l, adm, tl) =>
   form(kv('Current server stage', adm.status) + pick('followStatus', 'New stage', [['', 'Keep stage'], ...(adm.nextStatuses || []).map(s => [s.status, s.status + (s.reasonRequired ? ' (reason needed)' : '') + (s.followUpRequired ? ' (date needed)' : '')])]) +
@@ -1466,12 +1467,13 @@ views.O10 = () => onStudent('Student lifecycle', 'Promotion, re-enrolment, compl
       (active && cls === '11' ? actions(btn('Promote', "cgPromote('12')"))
         : active && cls === '12' ? actions(btn('Complete course', 'cgComplete()'))
           : choose('lifeClass', 'Class for re-enrolment', ['11', '12']) + actions(btn('Re-enroll', "cgPromote('')"))));
-    return cols(move + note('Graduated and withdrawn are distinct. Academic completion does not clear fees or release cash.') + history(reqs), sec('Withdrawal settlement review') +
+    return cols(move + (alumni.academicStatus === 'COMPLETED' && alumni.claimWindowOpen ? actions(btn('Give completion coins', 'cgDoneCoins()', 'secondary')) + note(`Can be given within ${alumni.claimWindowDays} days of completion, once. Coins only, never cash.`) : '') + note('Graduated and withdrawn are distinct. Academic completion does not clear fees or release cash.') + history(reqs), sec('Withdrawal settlement review') +
       form(input('wdEnrollment', 'Enrollment ID') + input('wdDue', 'Assessed outstanding payable (₹)', 'number', 'min="0" step="0.01"') + input('wdAdvance', 'Unapplied advance (₹)', 'number', 'min="0" step="0.01"') +
         choose('wdMode', 'Advance disposition', ['No unused advance', 'Refund review', 'Credit review']) + input('wdRef', 'Unique evidence reference') + text('wdReason', 'Reason') +
         actions(btn('Review settlement', 'cgWithdraw()'), gated('Activate settlement (gated)'))) +
       note('No automatic cash settlement. Original entries and paid access are preserved.'));
   });
+window.cgDoneCoins = () => write({ title: 'Give completion coins?', body: `${ui.roll} gets the coins you set for finishing Class 12, once.`, action: 'giveCompletionReward', payload: { rollNo: ui.roll }, done: r => r.already ? `Already given: ${r.coins} coins.` : `${r.coins} coins given.` });
 window.cgPromote = to => {
   const newClass = to || val('lifeClass');
   if (!newClass) return refuse('Choose the class.');
@@ -1488,13 +1490,23 @@ window.cgWithdraw = () => {
   propose({ type: 'WITHDRAWAL_REVIEW', rollNo: ui.roll, enrollmentId: val('wdEnrollment'), assessedDueINR: due, advanceINR: adv, disposition: val('wdMode'), evidenceRef: val('wdRef'), reason: val('wdReason') }, 'Send settlement for review?');
 };
 
-views.O30 = () => withData(heading('App trial', 'Limited access, separate from the physical demo'), [CRM, REQUESTS('TRIAL_REQUEST')], (crm, reqs) => {
-  openRequests = [];
-  const open = leadsOf(crm).filter(l => !CLOSED.includes(str(l.Conversion_Status)));
-  return form(choose('trialLead', 'Verified inquiry', open.map(l => [str(l.Enquiry_ID), leadTitle(l)])) + text('trialReason', 'Reason') +
-    actions(btn('Review trial', 'cgTrial()'), gated('Grant trial (gated)'))) + notice('This records a request only. No access is granted.') + history(reqs);
+views.O30 = () => withData(heading('App trial', 'Limited access with a last day, separate from the demo class'), [CRM, ['listTrialAccess', {}], versions('academic.batches')], (crm, t, bv) => {
+  const had = new Set((t.trials || []).map(x => str(x.enquiryId))), open = leadsOf(crm).filter(l => !CLOSED.includes(str(l.Conversion_Status)) && !str(l.Merged_Into) && !had.has(str(l.Enquiry_ID)));
+  ui.trials = t.trials || []; const lead = open.find(l => str(l.Enquiry_ID) === q('trialLead'));
+  const batches = (parsed(approved(bv)) || []).filter(b => b.active && lead && (b.classes || []).some(c => classOf(c) === classOf(lead.Class)));
+  return (ui.trialCode ? card(kv('Trial roll number', ui.trialCode.rollNo) + kv('App code (shown once)', ui.trialCode.code || '—') + kv('Last day', niceDate(ui.trialCode.lastDay)) + note(ui.trialCode.code ? 'Give this code to the student. They send it to the bot to open the app.' : 'The trial is saved, but no code was made. Make one under Telegram activation.')) : '') +
+    form(choose('trialLead', 'Inquiry', open.map(l => [str(l.Enquiry_ID), leadTitle(l)]), '', 'render(false)') + (lead ? choose('trialBatch', 'Batch to show', batches.map(b => [b.id, b.id])) + (batches.length ? '' : notice('No active batch for this class yet.')) : '') +
+      input('trialLast', t.normalDays ? `Last day (blank = ${t.normalDays} days)` : 'Last day', 'date', `min="${t.today}"`) + input('trialReason', 'Reason') + actions(btn('Give trial', 'cgTrial()'))) +
+    note('The app closes by itself after the last day. A trial has no fee account and no coins. At admission the student keeps the same Telegram account.') +
+    sec('Trials given') + (ui.trials.length ? ui.trials.map((x, i) => card(kv(`${x.name || 'Student'} · ${x.rollNo}`, { ACTIVE: 'Open', EXPIRED: 'Ended', ENDED: 'Stopped' }[x.state] || words(x.state)) + kv('Class and batch', `${x.classLevel} · ${x.batchId}`) + kv('Last day', niceDate(x.lastDay)) +
+      input('trialTo_' + i, 'New last day', 'date', `min="${t.today}"`) + actions(btn('Change last day', `cgTrialDay(${i})`, 'secondary'), x.state === 'ACTIVE' ? btn('Stop now', `cgTrialStop(${i})`, 'secondary') : ''))).join('') : empty('No trial was given yet.'));
 });
-window.cgTrial = () => need([['trialLead', 'An inquiry'], ['trialReason', 'A reason']]) && propose({ type: 'TRIAL_REQUEST', enquiryId: val('trialLead'), reason: val('trialReason') }, 'Request a trial review?');
+window.cgTrial = () => { if (!need([['trialLead', 'An inquiry'], ['trialBatch', 'A batch'], ['trialReason', 'A reason']])) return;
+  send({ title: 'Give this trial?', body: `${document.getElementById('trialLead').selectedOptions[0].textContent}. The student can open the app until ${val('trialLast') ? niceDate(val('trialLast')) : 'the normal trial length is over'}.`, action: 'grantTrialAccess',
+    payload: { enquiryId: val('trialLead'), batchId: val('trialBatch'), reason: val('trialReason'), ...(val('trialLast') ? { lastDay: val('trialLast') } : {}) }, done: r => { ui.trialCode = r; return `Trial open until ${niceDate(r.lastDay)}.`; } }); };
+window.cgTrialDay = i => { const x = ui.trials[i], lastDay = val('trialTo_' + i); if (!x) return; if (!lastDay) return refuse('Choose the new last day.');
+  write({ title: 'Change the last day?', body: `${x.name} · ${x.rollNo}: open until ${niceDate(lastDay)}.`, action: 'changeTrialAccess', payload: { rollNo: x.rollNo, lastDay }, done: () => 'Last day changed.' }); };
+window.cgTrialStop = i => { const x = ui.trials[i]; if (x) write({ title: 'Stop this trial now?', body: `${x.name} · ${x.rollNo} can no longer open the app. You can open it again with a new last day.`, action: 'changeTrialAccess', payload: { rollNo: x.rollNo, end: true }, done: () => 'Trial stopped.' }); };
 
 /* ============ Finance (reads and review proposals only) ============ */
 views.O12 = () => onFee('Receipt and allocations', 'Read only', [statement], s =>
@@ -1635,8 +1647,13 @@ window.cgDiff = i => { ui.claim = differences[i].referralId; openPage('O34'); };
 
 /* ============ Academic operations ============ */
 views.O15 = () => withData(heading('Academic operations', 'Long-term setup lives here'), [['getWeeklyTimetable', {}]], tt =>
-  cols(list(row('calendar', 'Calendar and batch schedules', `${(tt.timetable || []).length} timetable slots`, "openPage('O16')"), row('clock', 'Forgotten class', 'Record a class or attendance from an earlier day', "openPage('O60')"), row('book', 'Syllabus list', 'Add, remove or rename topics', "openPage('O62')"), row('book', 'Curriculum review', 'Topic IDs and earlier records', "openPage('O17')"),
-    row('file', 'Resource catalogue', 'Draft and publish', "openPage('O18')")), list(row('check', 'Classplus tasks', 'Manual confirmation', "openPage('O19')"))));
+  cols(sec('Classes') + list(row('calendar', 'Calendar and batch schedules', `${(tt.timetable || []).length} timetable slots`, "openPage('O16')"), row('calendar', 'Academic calendar', 'Holidays, exams and events', "openPage('O77')"), row('clock', 'Forgotten class', 'Record a class or attendance from an earlier day', "openPage('O60')"),
+      row('check', 'Classplus tasks', 'Manual confirmation', "openPage('O19')")) +
+    sec('Syllabus and material') + list(row('book', 'Syllabus list', 'Add, remove or rename topics', "openPage('O62')"), row('check', 'Compare with the board', 'Find chapters that differ', "openPage('O88')"), row('book', 'Curriculum review', 'Topic IDs and earlier records', "openPage('O17')"),
+      row('book', 'Curriculum versions', 'Earlier syllabus versions and rollback', "openPage('O59')"), row('file', 'Resource catalogue', 'Draft and publish', "openPage('O18')")),
+    sec('Questions') + list(row('book', 'Question bank', 'Search, approve, add, import and export', "openPage('O73')")) +
+    sec('Tests') + list(row('calendar', 'Test schedule', 'Plan a class test or cancel one', "openPage('O70')"), row('settings', 'Paper patterns', 'Sections and marks', "openPage('O80')"), row('file', 'Test papers', 'Made from approved questions', "openPage('O81')"), row('check', 'Student test results', 'Online and offline results together', "openPage('O57')")) +
+    sec('Students and reports') + list(row('clock', 'Practice plan', 'Subject and number for each weekday', "openPage('O86')"), row('users', 'Attendance report', 'By class and by student', "openPage('O76')"), row('book', 'Teaching coverage', 'Topics taught in each subject', "openPage('O17')"), row('file', 'Student report', 'One PDF for one student', "openPage('O79')"), row('clock', 'Exam support', 'Extra time or large text for one student', "openPage('O85')"), row('file', 'Monthly reports', 'Draft, edit and approve', "openPage('O71')"), row('users', 'Inactive students', 'Who has stopped using the app', "openPage('O58')"))));
 /* A class forgotten on an earlier day. A saved mark is never changed here: that is an attendance correction. */
 Object.assign(SCREENS, { O60: ['Academic operations', 'Forgotten class', 'Record a class or attendance from an earlier day', 'getClassesOnDate; recordPastClass', 'Class_Sessions; Attendance_Logs'] });
 const PAST_MARKS = [['', '—'], ['P', 'Present'], ['L', 'Late'], ['A', 'Absent'], ['E', 'Excused']];
@@ -1757,7 +1774,7 @@ const liveTopics = (a, b) => [...(a.items || []), ...(b.items || [])].filter(x =
   topic: str(x.Topic) + (x.Subtopic ? ' › ' + str(x.Subtopic) : ''), status: str(x.Status) }));
 views.O17 = () => withData(heading('Curriculum review', 'The syllabus used by Student, Teacher and OPS'), BOTH_CLASSES, (a, b) => {
   const all = liveTopics(a, b), tracks = [...new Set(all.map(t => t.track))];
-  return card(kv('Topics in the syllabus', all.length) + tracks.map(n => kv(n, all.filter(t => t.track === n).length)).join('') +
+  return card(kv('Topics in the syllabus', all.length) + tracks.map(n => { const mine = all.filter(t => t.track === n), done = mine.filter(t => /^completed$/i.test(t.status)).length; return kv(n, `${done} of ${mine.length} taught · ${Math.round(100 * done / mine.length)}%`); }).join('') +
     kv('Structure', 'Class → subject → chapter → topic') + kv('Teaching boards', 'CBSE and BSEB share one syllabus; student board stays separate')) +
     actions(goBtn('Open all topics', 'O38', 'primary'), goBtn('Change the syllabus', 'O62'));
 });
@@ -1771,10 +1788,10 @@ const istTime = v => { const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec
 views.O18 = () => withData(heading('Resource catalogue', 'Draft, then publish'), [['getResourceCatalogue', { classLevel: q('resClass', '12'), includeDrafts: true }], ['getTeachingModes', { classLevel: q('resClass', '12') }]], (c, t) => {
   teaching = t.items || [];
   resources = c.plannerResources || [];
-  return pick('resClass', 'Class', ['11', '12'], '12', 'render(false)') + `<div class="deskgrid"><div>${resources.length ? resources.map((r, i) => card(kv(r.resourceId, r.opensAt ? 'Opens ' + istTime(r.opensAt) : r.state || 'Published') + `<p class="sub">${esc([r.subject, r.topic, r.resourceType, r.board && r.board + ' only', r.accessUntil && 'Until ' + r.accessUntil, r.curriculumVersion && 'Syllabus version ' + r.curriculumVersion].filter(Boolean).join(' · '))}</p>` +
+  return pick('resClass', 'Class', ['11', '12'], '12', 'render(false)') + `<div class="deskgrid"><div>${resources.length ? resources.map((r, i) => card(kv(r.resourceId, r.opensAt ? 'Opens ' + istTime(r.opensAt) : r.state || 'Published') + `<p class="sub">${esc([r.subject, r.topic, r.resourceType, r.board && r.board + ' only', r.durationMin && r.durationMin + ' min', r.studyFirst && 'After ' + r.studyFirst, r.accessUntil && 'Until ' + r.accessUntil, r.curriculumVersion && 'Syllabus version ' + r.curriculumVersion].filter(Boolean).join(' · '))}</p>` +
     link(r.url, 'Open resource') + (r.state === 'DRAFT' ? input('resOpen_' + i, 'Show to students from (India time), or leave blank for now', 'datetime-local') + actions(btn('Publish resource', `cgPublish(${i})`, 'secondary')) :
       input('resNew_' + i, 'Unavailable? New https link, or leave blank to remove', 'url') + actions(btn('Replace or remove', `cgReplaceResource(${i})`, 'secondary'))))).join('') : empty('No resources for this class.')}</div><div>` +
-    card(input('resTopic', 'Canonical topic ID or topic') + input('resSubject', 'Subject') + pick('resType', 'Resource type', RES_TYPES) + choose('resBoard', 'Board', [['', 'Both boards'], ['CBSE', 'CBSE only'], ['BSEB', 'BSEB only']]) + input('resUntil', 'Last day for students (optional)', 'date') + input('resUrl', 'https link (file, not a Drive folder)', 'url') + actions(btn('Register draft', 'cgResource()'))) + '</div></div>' +
+    card(input('resTopic', 'Canonical topic ID or topic') + input('resSubject', 'Subject') + pick('resType', 'Resource type', RES_TYPES) + choose('resBoard', 'Board', [['', 'Both boards'], ['CBSE', 'CBSE only'], ['BSEB', 'BSEB only']]) + input('resMin', 'Time needed in minutes (optional)', 'number', 'min="1" max="600" step="1"') + input('resFirst', 'Study this first (optional)', 'text', 'maxlength="120"') + input('resUntil', 'Last day for students (optional)', 'date') + input('resUrl', 'https link (file, not a Drive folder)', 'url') + actions(btn('Register draft', 'cgResource()'))) + '</div></div>' +
     sec('Teaching mode') + note('A proposal comes from published Classplus or YouTube resources. Nothing is set until you approve it, and an approved mode is reused.') +
     teaching.map((x, i) => card(kv([x.subject, x.topic].filter(Boolean).join(' · '), x.mode ? modeName(x.mode) : 'Proposed: ' + modeName(x.proposed)) +
       (x.mode ? '' : actions(btn('Approve mode', `cgTeachingMode(${i})`, 'secondary'))))).join('') +
@@ -1787,8 +1804,9 @@ window.cgTeachingModeSet = () => need([['tmTopic', 'Topic'], ['tmMode', 'A mode'
 window.cgResource = () => {
   if (!need([['resTopic', 'Topic'], ['resSubject', 'Subject'], ['resUrl', 'Link']])) return;
   if (!/^https:\/\/\S+$/i.test(val('resUrl'))) return refuse('The link must start with https://');
+  if (val('resMin') && !(/^\d+$/.test(val('resMin')) && Number(val('resMin')) >= 1 && Number(val('resMin')) <= 600)) return refuse('Give the time in whole minutes, from 1 to 600.');
   write({ title: 'Register this resource as a draft?', body: 'Students cannot see a draft.', action: 'addPlannerResource',
-    payload: { classLevel: q('resClass', '12'), subject: val('resSubject'), topic: val('resTopic'), resourceType: val('resType'), url: val('resUrl'), ...(val('resBoard') ? { board: val('resBoard') } : {}), ...(val('resUntil') ? { accessUntil: val('resUntil') } : {}) },
+    payload: { classLevel: q('resClass', '12'), subject: val('resSubject'), topic: val('resTopic'), resourceType: val('resType'), url: val('resUrl'), ...(val('resBoard') ? { board: val('resBoard') } : {}), ...(val('resUntil') ? { accessUntil: val('resUntil') } : {}), ...(val('resMin') ? { durationMin: Number(val('resMin')) } : {}), ...(val('resFirst') ? { studyFirst: val('resFirst') } : {}) },
     done: r => r.already ? `Already registered as ${r.resourceId} (${r.state}).` : `Draft ${r.resourceId} saved.` });
 };
 window.cgPublish = i => {
@@ -1870,7 +1888,7 @@ function waitingElsewhere() {
   const waiting = (d.value && d.value.doubts || []).filter(x => !x.teacherReply);
   const doubts = forbidden(d) ? '' : sec('Teacher doubts waiting') + (d.error ? note('Doubts could not load. ' + esc(d.error))
     : !('value' in d) ? note('Loading from the server…')
-    : waiting.length ? waiting.map(x => card(kv([x.subject, x.studentName].filter(Boolean).join(' · '), niceDate(x.askedAt)) + `<p class="sub">${esc(x.question)}</p>`)).join('') + note('Replies are written in the Teacher app.')
+    : waiting.length ? card(kv('Waiting for a reply', String(waiting.length)) + kv('Oldest', niceDate(waiting.map(x => str(x.askedAt)).sort()[0]))) + note('Replies are written in the Teacher app.')
     : empty('No doubts are waiting.'));
   return doubts + (privacy ? card(privacy, 'flush') : '');
 }
@@ -1910,7 +1928,7 @@ views.O21 = () => withData(heading('Issue and request review', 'The original rec
     sec('Requests waiting for review') + (queue.length ? queue.map((r, i) => card(kv([plain(r.type), r.rollNo].filter(Boolean).join(' · '), r.id) + `<p class="sub">${esc([r.from && 'From ' + markOf(r, r.from), r.to && 'To ' + markOf(r, r.to), r.reason].filter(Boolean).join(' · '))}</p>` +
       table(['Detail', 'Value'], Object.entries(r.details || {}).map(([k, v]) => [words(k), typeof v === 'object' ? JSON.stringify(v) : v])) + input('decisionNote_' + i, 'Decision note') +
       actions(btn('Approve request', `cgDecide(${i},'Approved')`), btn('Reject request', `cgDecide(${i},'Rejected')`, 'secondary')))).join('') : empty('No pending requests.')) + attendanceTrail(reqs.requests || []) + marksTrail(reqs.requests || []) +
-    note('Approving an attendance or marks correction changes the record and keeps the first one. For money and timetable, approval records the decision only.');
+    note('Approving an attendance or marks correction changes the record and keeps the first one. Approving a reported question re-marks past answers. For money and timetable, approval records the decision only.');
 });
 window.cgIssueSave = status => {
   if (status === 'RESOLVED' && !need([['issueNote', 'A resolution note']])) return;
@@ -1923,8 +1941,9 @@ window.cgDecide = (i, decision) => {
   write({ title: `${decision === 'Approved' ? 'Approve' : 'Reject'} this request?`, body: r.type === 'ATTENDANCE_CORRECTION' && decision === 'Approved'
     ? `${r.rollNo} on ${niceDate((r.details || {}).date)}: the mark changes from ${markOf(r, r.from)} to ${markOf(r, r.to)}. The first mark is kept in history. Missed-class work is updated. Coins do not change.`
     : r.type === 'MARKS_CORRECTION' && decision === 'Approved' ? `${r.rollNo}, ${(r.details || {}).testId}: the mark changes from ${r.from === 'ABSENT' ? 'Absent' : r.from} to ${r.to}. The first mark is kept in history and the student sees both. Coins do not change.`
+    : r.type === 'QUESTION_CORRECTION' && decision === 'Approved' ? `${(r.details || {}).qid}: ${r.to}. Every past answer to this question is re-marked now. The old results are kept in history. Coins do not change.`
     : 'The original record is not changed.', action: 'decideStaffRequest', payload: { requestId: r.id, decision, note: val('decisionNote_' + i) },
-  done: x => x.applied ? `The mark is now ${MARKS[x.effectiveStatus] || x.effectiveMarks}.${x.coinsNotChanged ? ` ${x.coinsNotChanged} coins earlier given for this class were not changed.` : ''}` : `Request ${decision.toLowerCase()}. The original record is unchanged.` });
+  done: x => x.regrade ? `Question corrected. Now right: ${x.regrade.nowCorrect}. Now wrong: ${x.regrade.nowWrong}. Cancelled: ${x.regrade.cancelled}.${x.regrade.unresolved ? ` Could not be re-marked: ${x.regrade.unresolved}.` : ''}` : x.applied ? `The mark is now ${MARKS[x.effectiveStatus] || x.effectiveMarks}.${x.coinsNotChanged ? ` ${x.coinsNotChanged} coins earlier given for this class were not changed.` : ''}` : `Request ${decision.toLowerCase()}. The original record is unchanged.` });
 };
 
 views.O22 = () => onStudent('Identity and record correction', 'Permanent identity and history are preserved', [r => ['getStudentRecord', { rollNo: r }]], (s, crm, rec) => {
@@ -1943,9 +1962,8 @@ window.cgRecord = () => {
 /* ============ System ============ */
 views.O23 = () => withData(heading('System settings', 'Owner and admin only'), [['getAppConfig', {}]], c =>
   `<div class="deskgrid"><div>${list(row('settings', 'Versioned policies', 'Status, conflicts, approval', "openPage('O24')"), row('chat', 'Message templates', 'Drafts and activation', "openPage('O25')"), row('users', 'Roles and feature gates', 'Server enforced', "openPage('O26')"))}</div><div>` +
-  list(row('alert', 'Monitoring and audit', 'Health and audit log', "openPage('O27')"), row('file', 'Backup and restore', 'Create a copy; restore disabled', "openPage('O28')"), row('book', 'Academic and operational settings', 'Per-setting editor', "openPage('O37')"), row('settings', 'Desktop sign-in', 'Use OPS on a computer', "openPage('O46')")) + '</div></div>' +
-  sec('Governance') + `<div class="deskgrid"><div>${list(row('settings', 'Feature control centre', 'Phases, activation, emergency disable', "openPage('O41')"), row('wallet', 'Financial reconciliation and disputes', 'Cases that block finance actions', "openPage('O42')"), row('file', 'Privacy requests and retention', 'Data rights, legal holds, dry run', "openPage('O43')"))}</div><div>${list(row('users', 'Guardian verification and consent', 'Staff-recorded guardian decisions', "openPage('O44')"), row('chat', 'AI for each student', 'On or off, student by student', "openPage('O69')"), row('calendar', 'Controlled pilot', 'Roster and enforcement', "openPage('O45')"))}</div></div>` +
-  sec('Teaching records') + list(row('check', 'Student test results', 'Online and offline results together', "openPage('O57')"), row('users', 'Inactive students', 'Who has stopped using the app', "openPage('O58')"), row('book', 'Curriculum versions', 'Earlier syllabus versions and rollback', "openPage('O59')")) +
+  list(row('alert', 'Monitoring and audit', 'Health and audit log', "openPage('O27')"), row('chat', 'Failed messages and timers', 'Send again, or stop', "openPage('O83')"), row('file', 'Backup and restore', 'Create a copy; restore disabled', "openPage('O28')"), row('book', 'Academic and operational settings', 'Per-setting editor', "openPage('O37')"), row('settings', 'Desktop sign-in', 'Use OPS on a computer', "openPage('O46')")) + '</div></div>' +
+  sec('Governance') + `<div class="deskgrid"><div>${list(row('settings', 'Feature control centre', 'Phases, activation, emergency disable', "openPage('O41')"), row('file', 'Privacy requests and retention', 'Data rights, legal holds, dry run', "openPage('O43')"))}</div><div>${list(row('users', 'Guardian verification and consent', 'Staff-recorded guardian decisions', "openPage('O44')"), row('chat', 'AI for each student', 'On or off, student by student', "openPage('O69')"), row('calendar', 'Controlled pilot', 'Roster and enforcement', "openPage('O45')"))}</div></div>` +
   sec('Your settings') + CGPrefs.settingsCard() +
   sec('Application settings') + table(['Key', 'Value'], Object.entries(c.config || {}).map(([k, v]) => [k, /token|secret|key|password/i.test(k) ? 'Hidden' : v])));
 
@@ -2126,7 +2144,7 @@ window.cgBackup = () => write({ title: 'Create a backup copy?', body: 'Copies th
 const GROUP = SCREENS.O23[0];
 Object.assign(SCREENS, {
   O41: [GROUP, 'Feature control centre', 'Phase acceptance, activation and emergency disable', 'getFeatureMatrix; changeFeatureGate', 'FEATURE_ACTIVATIONS'],
-  O42: [GROUP, 'Financial reconciliation and disputes', 'Open cases block finance actions for that student', 'listReconCases; openReconCase; resolveReconCase', 'FIN_RECON_CASES'],
+  O42: ['Finance', 'Financial reconciliation and disputes', 'Open cases block finance actions for that student', 'listReconCases; openReconCase; resolveReconCase', 'FIN_RECON_CASES'],
   O43: [GROUP, 'Privacy requests and retention', 'Data rights, legal holds and retention dry run', 'listDataRequests; resolveDataRequest; placeLegalHold; retentionDryRun', 'DATA_REQUESTS; LEGAL_HOLDS'],
   O44: [GROUP, 'Guardian verification and consent', 'Staff-recorded guardian decisions', 'getStudentConsent; recordGuardianConsent', 'CONSENT_RECORDS'],
   O69: [GROUP, 'AI for each student', 'Turn AI on or off for one student, with a last day if you want', 'listStudentAiAccess; setStudentAiAccess', 'STUDENT_AI_ACCESS'],
@@ -2402,6 +2420,7 @@ views.O11 = () => withData(heading('Finance', 'Server ledger totals'), [['getFee
       row('file', 'Fee receipt', 'Preview, print, resend', "openPage('O48')"),
       row('wallet', 'Add charge or concession', (d.concessions || {}).enabled ? 'Registration, material, discount, late fee' : 'Off (owner switch)', "openPage('O54')"),
       row('calendar', 'Record a payment promise', 'Holds late fees until the date', "openPage('O55')"),
+      row('alert', 'Reconciliation and disputes', 'Cases that block finance actions', "openPage('O42')"), row('users', 'Coins and referral', 'Rewards, claims and checks', "openPage('O14')"),
       row('calendar', 'Grace overrides', 'A dated Grace for one student', "openPage('O56')"),
       row('file', 'Receipts and allocations', 'Read only', "openPage('O12')"),
       row('calendar', 'Fee collection report', 'By day and mode', "openPage('O49')")), sec('Corrections and exceptions') + list(
@@ -2694,13 +2713,14 @@ window.cgFeeRules = () => {
 window.cgFeeStart = () => { if (need([['fsBilling', 'The day fees start'], ['fsCount', 'The day payments count from']])) saveFee('fees.start', 'this start date', { billingFrom: val('fsBilling'), countEntriesFrom: val('fsCount') }, 'fs'); };
 
 /* ---- coins, receipts and contact details (owner, 25 Dec 2026). The values here are what the server uses until one is approved. ---- */
-const COINS_NOW = { present: 2, setDone: 5, rightAnswer: 1, fastBonus: 0, classActivity: 5, classActivityMonthMax: 20, mystery: 5, recovery: 5, coinValuePaise: 100, monthlyRedeemCapRs: 100 };
+const COINS_NOW = { present: 2, setDone: 5, rightAnswer: 1, fastBonus: 0, classActivity: 5, classActivityMonthMax: 20, mystery: 5, recovery: 5, completion: 0, coinValuePaise: 100, monthlyRedeemCapRs: 100 };
 const RECEIPT_NOW = { name: 'Commerce Gyan', tagline: 'Commerce coaching, Class 11 & 12', address: 'Begusarai, Bihar', phone: '9278569860', signatory: 'Gyan Kumar', signatoryTitle: 'Authorised signatory', note: '' };
 const CONTACT_NOW = { address: 'Behind G.D. College, 2nd Floor, Begusarai', phone: '9278569860', handle: '@CommerceWithGyan', trialPhone: '9278569860' };
 const LIMITS_NOW = { conceptPassPercent: 60, dailyQuestions: 5, graceMaxDays: 7, maxPaymentINR: 200000 };
 const LIMIT_FIELDS = [['conceptPassPercent', 'Pass mark of the short check after a video', 100, '%'], ['dailyQuestions', 'Questions in a daily practice set', 30, ''], ['graceMaxDays', 'Longest grace for one student', 90, ' days'], ['maxPaymentINR', 'Largest single payment (₹)', 1000000, '']];
 const CONTACT_FIELDS = [['address', 'Address on practice sheets', 60], ['phone', 'Phone on practice sheets', 25], ['handle', 'Online name on practice sheets', 30], ['trialPhone', 'Mobile number in the trial message', 10]];
 const COIN_FIELDS = [['present', 'Present in class'], ['setDone', 'All daily questions answered on time'], ['rightAnswer', 'Right answer in daily practice'], ['fastBonus', 'Extra for a fast right answer'], ['classActivity', 'Good work in class'], ['classActivityMonthMax', 'Most good-work coins for one student in a month'], ['mystery', 'Solving a case study'], ['recovery', 'Passing a recovery test']];
+COIN_FIELDS.push(['completion', 'Finishing Class 12, once (0 = none)']);
 const RECEIPT_FIELDS = [['name', 'Institute name', 60], ['tagline', 'Line under the name', 120], ['address', 'Address', 160], ['phone', 'Phone', 40], ['signatory', 'Name of the signatory', 60], ['signatoryTitle', 'Title of the signatory', 60], ['note', 'Note at the bottom', 200]];
 const coinLines = c => { const v = Object.assign({}, COINS_NOW, c); return [...COIN_FIELDS.map(([k, n]) => `${n}: ${v[k]}`), `One referral coin takes ${money(v.coinValuePaise / 100)} off the fee`, `At most ${money(v.monthlyRedeemCapRs)} off in one month`]; };
 const OWNER_SETTINGS = [['coins.policy', 'Coins', coinLines], ['receipt.details', 'Receipt details', r => RECEIPT_FIELDS.map(([k, n]) => `${n}: ${(r || {})[k] || '—'}`)],
@@ -2948,9 +2968,9 @@ views.O52 = () => {
 /* DEC-04B / DEC-04M / LC-10 (owner approved 19 Dec 2026). These screens only read what the server lists; the
  * rollback is the one write and it goes through the confirmation dialog with the server's ROLLBACK token. */
 Object.assign(SCREENS, {
-  O57: [GROUP, 'Student test results', 'Online and offline results in one list', 'listTestResults', 'SHEET_QB: Submissions'],
-  O58: [GROUP, 'Inactive students', 'Students who have stopped using the app', 'getInactiveStudents', 'MASTER_ERP: Students_Master'],
-  O59: [GROUP, 'Curriculum versions', 'Earlier syllabus versions. Rollback is admin only.', 'listCurriculumVersions; getCurriculumVersion; rollbackCurriculum', 'Syllabus tab']
+  O57: ['Academic operations', 'Student test results', 'Online and offline results in one list', 'listTestResults', 'SHEET_QB: Submissions'],
+  O58: ['Academic operations', 'Inactive students', 'Students who have stopped using the app', 'getInactiveStudents', 'MASTER_ERP: Students_Master'],
+  O59: ['Academic operations', 'Curriculum versions', 'Earlier syllabus versions. Rollback is admin only.', 'listCurriculumVersions; getCurriculumVersion; rollbackCurriculum', 'Syllabus tab']
 });
 ui.results = null; ui.cvOpen = null; ui.cvVersions = [];
 views.O57 = () => heading('Student test results', 'Online and offline results in one list') +
@@ -3009,6 +3029,23 @@ views.O62 = () => {
         (p.subtopicsRemoved ? note(`${p.subtopicsRemoved} topics lose their old subtopic text. It stays in the earlier version.`) : '') +
         (changes ? note('A removed topic disappears from the lists. Its past classes, answers and progress stay on record.') + actions(btn('Apply these changes', 'cgSylApply()', 'secondary')) : note('The list and the syllabus are the same.')));
 };
+/* S04-FR-001c: the board's list for a session against ours. It only compares: nothing is saved or changed. */
+Object.assign(SCREENS, { O88: ['Academic operations', 'Compare with the board', 'The board’s list for this session against ours', 'getSyllabusTree', 'Syllabus workbook: Master_Syllabus'] });
+const nameKey = x => str(x).toLowerCase().replace(/&/g, ' and ').replace(/^\s*(chapter|unit|ch)?\s*[-.:]?\s*\d+\s*[-.:)]*\s*/, '').replace(/\([^)]*\)/g, ' ').replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+views.O88 = () => withData(heading('Compare with the board', 'Once a year, when the board prints its syllabus'), BOTH_CLASSES, (a, b) => {
+  const all = liveTopics(a, b), tracks = [...new Set(all.map(x => x.track))], track = tracks.includes(q('cbTrack')) ? q('cbTrack') : tracks[0], level = q('cbLevel', 'chapter'), c = ui.boardCheck;
+  return form(pick('cbBoard', 'Board', ['CBSE', 'BSEB']) + input('cbSession', 'Session', 'text', 'maxlength="9" placeholder="2027-28"') + pick('cbTrack', 'Class and subject', tracks, track) + pick('cbLevel', 'Compare', [['chapter', 'Chapters'], ['topic', 'Topics']], level) +
+      text('cbList', 'The board’s list, one name on each line') + actions(btn('Compare', 'cgBoardCheck()'))) +
+    (c ? sec(`${c.board} ${c.session} · ${c.track}`) + grid(stat('Same', c.same), stat('Only in the board’s list', c.missing.length), stat('Only in ours', c.extra.length)) +
+      (c.missing.length ? sec('In the board’s list, not in ours') + card(c.missing.map(x => `<p>${esc(x)}</p>`).join('')) : '') + (c.extra.length ? sec('In ours, not in the board’s list') + card(c.extra.map(x => `<p>${esc(x)}</p>`).join('')) : '') +
+      (c.missing.length + c.extra.length ? note('A name written differently shows in both parts. Check those by eye.') : note('Both lists have the same names.')) + actions(goBtn('Change the syllabus', 'O62')) : '') + note('Comparing changes nothing.');
+});
+window.cgBoardCheck = () => { if (!need([['cbSession', 'The session'], ['cbList', 'The board’s list']])) return;
+  const track = val('cbTrack'), key = val('cbLevel'), got = k => (load(BOTH_CLASSES[k][0], BOTH_CLASSES[k][1]).value || {}), names = [...new Set(liveTopics(got(0), got(1)).filter(x => x.track === track).map(x => x[key]))];
+  const theirs = [...new Map(val('cbList').split('\n').map(x => x.trim()).filter(x => nameKey(x)).map(x => [nameKey(x), x])).entries()], ours = new Map(names.map(x => [nameKey(x), x])), has = new Set(theirs.map(x => x[0]));
+  if (!theirs.length) return refuse('Write at least one name.');
+  Object.assign(draft, { cbBoard: val('cbBoard'), cbSession: val('cbSession'), cbTrack: track, cbLevel: key, cbList: val('cbList') });
+  ui.boardCheck = { board: val('cbBoard'), session: val('cbSession'), track, same: theirs.filter(x => ours.has(x[0])).length, missing: theirs.filter(x => !ours.has(x[0])).map(x => x[1]), extra: [...ours].filter(x => !has.has(x[0])).map(x => x[1]) }; render(false); };
 window.cgSylCheck = () => { ui.sylPlan = null; ui.sylStale = false; ask('previewSyllabusList', {}, r => { ui.sylPlan = r; }); };
 window.cgSylOld = () => write({ title: 'Bring in old progress?', body: `${ui.sylPlan.oldCompleted} topics will show as completed for Student, Teacher and OPS. Progress already saved in the app is kept.`,
   action: 'bringOldProgress', payload: { confirm: 'BRING' }, keep: true, done: r => { ui.sylPlan = null; return `${r.brought} topics are now completed.`; } });
@@ -3074,7 +3111,7 @@ views.O61 = () => withData(heading('Parent contact', 'Nothing is sent from here'
   ui.parentReports = (e.value || {}).reports || [];
   const shared = r => own.find(l => str(l.Summary).includes(r.reportId));
   return card(kv('Student', studentTitle(s)) + kv('Parent', [s.Parent_Name, s.Parent_Mobile].map(str).filter(Boolean).join(' · ') || 'Not recorded') + actions(btn('Change student', "cgClear('roll')", 'secondary'))) +
-    (forbidden(e) ? '' : sec('Approved monthly reports') + (e.error ? empty('Could not load the reports.') : !('value' in e) ? empty('Loading from the server…') : !ui.parentReports.length ? empty('No approved report. Reports are approved in Teacher.')
+    (forbidden(e) ? '' : sec('Approved monthly reports') + (e.error ? empty('Could not load the reports.') : !('value' in e) ? empty('Loading from the server…') : !ui.parentReports.length ? empty('No approved report. Make one under Academic operations, Monthly reports.')
       : ui.parentReports.map((r, i) => card(kv('Month', r.month) + kv('Shared', shared(r) ? dayWords(shared(r).Date) : 'Not recorded as shared') +
         `<textarea id="pcReport_${i}" readonly rows="6" aria-label="Report text">${esc(r.text)}</textarea>` + actions(btn('Copy report', `cgParentCopy(${i})`, 'secondary'), btn('I shared this', `cgParentShared(${i})`, 'secondary')))).join(''))) +
     sec('Note a contact') + form(pick('pcChannel', 'How', [['Call', 'Call'], ['WhatsApp', 'WhatsApp'], ['Meeting', 'Meeting']], q('pcChannel', 'Call')) + text('pcSummary', 'What was said') +
@@ -3094,12 +3131,464 @@ window.cgParentSave = () => {
     done: () => { ['pcSummary', 'pcFollow', 'pcChannel'].forEach(k => delete draft[k]); return 'Contact saved. Nothing was sent.'; } });
 };
 
+/* ============ Moved here from Teacher (owner, 25 Dec 2026): planning, reports and joining work ============ */
+Object.assign(SCREENS, {
+  O70: ['Academic operations', 'Test schedule', 'Plan a class test or cancel one', 'listScheduledTests; saveScheduledTest; cancelScheduledTest', 'MASTER_ERP: Test_Schedule'],
+  O71: ['Academic operations', 'Monthly reports', 'Draft, edit and approve a report for one student', 'draftMonthlyReport; approveMonthlyReport', 'MASTER_ERP: Parent_Reports'],
+  O72: ['Admissions', 'Joined mid-session', 'Recovery work for topics taught before joining', 'generateMidSessionDiagnosticBacklog', 'MASTER_ERP: REC_01_Recovery_Options']
+});
+const BATCHES = ['getWeeklyTimetable', { withBatches: true }];
+const batchPick = (id, tt) => choose(id, 'Batch', (tt.batches || []).map(b => [b.id, `${b.id} · Class ${b.classLevel}`]), '', 'render(false)');
+const subjectsOf = syl => [...new Set((syl.items || []).map(t => str(t.Subject)).filter(Boolean))];
+const TEST_TYPES = ['Unit Test', 'Weekly Test', 'Chapter Test', 'Cumulative Test', 'Pre-board', 'Mock Exam', 'Oral'];
+const TEST_STATES = { UPCOMING: 'Upcoming', ACTIVE: 'In progress', AWAITING_MARKS: 'Awaiting marks', CANCELLED: 'Cancelled' };
+views.O70 = () => withData(heading('Test schedule', 'Plan a class test or cancel one'), [BATCHES], tt => {
+  const batch = ui.schedBatch = (tt.batches || []).find(b => b.id === q('schedBatch'));
+  if (!batch) return form(batchPick('schedBatch', tt)) + ((tt.batches || []).length ? note('Choose a batch to see its tests.') : empty('No batch is set up yet.'));
+  return form(batchPick('schedBatch', tt)) + withData('', [['listScheduledTests', { batchId: batch.id }], ['getSyllabusTree', { classLevel: batch.classLevel }], ['listExamPapers', {}]], (res, syl, pap) => {
+    const all = ui.tests = (res.tests || []).slice(-40), open = all.filter(x => x.state === 'UPCOMING' || x.state === 'ACTIVE');
+    return cols(sec('Plan a test') + form(choose('schedSubject', 'Subject', subjectsOf(syl)) + pick('schedType', 'Test type', TEST_TYPES) + input('schedDate', 'Date', 'date', `min="${todayIST()}"`) + input('schedStart', 'Starts', 'time') + input('schedEnd', 'Ends', 'time') +
+        input('schedChapter', 'Chapter') + input('schedMax', 'Full marks', 'number', 'min="1" step="0.5"') + pick('schedMust', 'Compulsory', [['yes', 'Yes'], ['no', 'No']], 'yes') + actions(btn('Review and schedule', 'cgSchedule()'))) +
+        note('Students of this batch see it in their Exam centre. No message is sent. Marks are entered in Teacher.'),
+      sec('Planned tests') + (all.length ? all.map(x => card(`<div class="split"><h3>${esc(x.testType)} · ${esc(x.subject)}</h3>${pill(TEST_STATES[x.state] || str(x.state))}</div><p class="sub">${esc(x.date)} · ${esc(x.startTime)}–${esc(x.endTime)}${x.chapter ? ' · ' + esc(x.chapter) : ''}</p>` +
+        kv('Marks', `${x.marksSaved} saved`) + (x.paperId ? kv('Paper', ((pap.papers || []).find(p => p.id === x.paperId) || {}).title || x.paperId) + kv('Where', x.online ? 'Online' : 'In class') : '') + (x.cancelReason ? kv('Reason', x.cancelReason) : '') +
+        (x.online && x.state !== 'CANCELLED' && x.state !== 'UPCOMING' ? actions(btn('Online test', `cgOnlineOpen('${esc(x.testId)}')`, 'secondary')) : ''))).join('') : empty('No test is planned for this batch.')) +
+      givePaper(open, pap.papers || [], batch) + (open.length ? sec('Cancel a test') + form(choose('cancelTest', 'Test', open.map(x => [x.testId, `${x.testType} · ${x.subject} · ${x.date}`])) + input('cancelWhy', 'Reason') + actions(btn('Cancel test', 'cgCancelTest()', 'secondary'))) : ''));
+  });
+});
+window.cgSchedule = () => {
+  const b = ui.schedBatch;
+  if (!b || !need([['schedSubject', 'Subject'], ['schedDate', 'Date'], ['schedStart', 'Start time'], ['schedEnd', 'End time']])) return;
+  const p = { classLevel: b.classLevel, batchId: b.id, subject: val('schedSubject'), chapter: val('schedChapter'), testType: val('schedType'), date: val('schedDate'), startTime: val('schedStart'), endTime: val('schedEnd'), maxMarks: Number(val('schedMax')), compulsory: val('schedMust') === 'yes' };
+  if (p.endTime <= p.startTime) return refuse('The end time must be after the start time.');
+  if (!(p.maxMarks > 0)) return refuse('Full marks must be above zero.');
+  send({ title: 'Schedule this test?', body: `${p.testType}, ${p.subject}, ${b.id}: ${p.date}, ${p.startTime} to ${p.endTime}, ${p.maxMarks} marks${p.compulsory ? ', compulsory' : ''}. No message is sent.`, action: 'saveScheduledTest', keep: true, payload: p,
+    done: () => { ['schedDate', 'schedStart', 'schedEnd', 'schedChapter', 'schedMax'].forEach(k => delete draft[k]); return 'Test scheduled.'; } }); // the batch stays chosen
+};
+window.cgCancelTest = () => {
+  const testId = val('cancelTest'), reason = val('cancelWhy'), x = (ui.tests || []).find(t => t.testId === testId);
+  if (!x || !reason) return refuse('Choose the test and write the reason.');
+  write({ title: 'Cancel this test?', body: `${x.testType} · ${x.subject} on ${x.date}. Students see it as cancelled, with no message sent. It cannot be brought back; schedule a new one instead.`, action: 'cancelScheduledTest', keep: true, payload: { testId, reason }, done: () => { delete draft.cancelTest; delete draft.cancelWhy; return 'Test cancelled.'; } });
+};
+
+/* The box is named after the student and month, so one student's draft can never be approved for another. */
+const reportBox = () => 'report_' + ui.roll + '_' + q('reportMonth', todayIST().slice(0, 7));
+views.O71 = () => onStudent('Monthly reports', 'Built from recorded attendance, practice and tests', [], () => {
+  const id = reportBox();
+  return form(input('reportMonth', 'Month', 'month', 'onchange="render(false)"', todayIST().slice(0, 7)) + actions(btn('Make draft', 'cgDraftReport()', 'secondary')) +
+    (draft[id] === undefined ? '' : text(id, 'Report text (edit before approving)') + actions(btn('Approve report', 'cgApproveReport()')))) +
+    note('Approving only saves the report. Nothing is sent to the parent.') + list(row('chat', 'Parent contact', 'Copy an approved report and note that you shared it', "openPage('O61')"));
+});
+window.cgDraftReport = () => {
+  const month = val('reportMonth');
+  if (!month) return refuse('Choose the month.');
+  const id = reportBox();
+  ask('draftMonthlyReport', { rollNo: ui.roll, month }, r => { draft[id] = r.text; });
+};
+window.cgApproveReport = () => {
+  const month = val('reportMonth'), body = val(reportBox());
+  if (!body) return refuse('Make a draft and check the text first.');
+  if (body.length > 4000) return refuse('A report is limited to 4000 characters.');
+  write({ title: 'Approve report?', body: `Save the ${month} report for ${ui.roll}. Nothing is sent.`, action: 'approveMonthlyReport', keep: true, payload: { rollNo: ui.roll, month, text: body }, done: () => 'Report approved and saved. Nothing was sent.' });
+};
+
+/* Topics taught before a mid-session admission become recovery tasks (Q04). The server checks paid access. */
+views.O72 = () => onStudent('Joined mid-session', 'Recovery work for topics taught before joining', [], s => withData('', [['getSyllabusTree', { classLevel: classOf(s.Class) }]], syl => {
+  ui.backSubjects = subjectsOf(syl);
+  return form(input('backStart', 'Session start date', 'date') + '<p class="sub">Subjects the student has paid for</p>' + ui.backSubjects.map((x, i) => `<label class="checkboxline"><input type="checkbox" id="backSub_${i}"> ${esc(x)}</label>`).join('') +
+    input('backJoined', 'Admission date (only if there is no enrollment record)', 'date') + actions(btn('Make backlog plan', 'cgMakeBacklog()'))) + note('Running it again never gives the same task twice. No fee is charged here.') +
+    sec('Charge for the backlog') + form(input('blFee', 'Tuition for the missed months (₹)', 'text', 'inputmode="decimal"') + input('blPct', 'Percent to charge', 'number', 'min="1" max="100" step="1"', '30') + input('blWhy', 'Reason') + actions(btn('Add to fee account', 'cgBacklogFee()', 'secondary'))) + note('Your rule is 30%. Nothing is charged unless you add it here.');
+}));
+window.cgBacklogFee = () => {
+  const fee = rupees('blFee'), pct = Number(val('blPct')); if (!(fee > 0)) return refuse('Enter the tuition for the missed months.'); if (!Number.isInteger(pct) || pct < 1 || pct > 100) return refuse('Enter a percent from 1 to 100.'); if (!reasonOk('blWhy')) return;
+  const amountINR = Math.round(fee * pct) / 100;
+  send({ title: 'Add this charge?', body: `${ui.roll}: ${pct}% of ${money(fee)} = ${money(amountINR)}.`, action: 'addStudentCharge', payload: { rollNo: ui.roll, code: 'OTHER', label: `Backlog classes (${pct}%)`, amountINR, reason: val('blWhy') }, done: r => `Added ${money(r.amountINR)}. Outstanding now ${money(r.outstandingINR)}.` });
+};
+window.cgMakeBacklog = () => {
+  const subjects = (ui.backSubjects || []).filter((x, i) => document.getElementById('backSub_' + i)?.checked);
+  if (!need([['backStart', 'The session start date']])) return;
+  if (!subjects.length) return refuse('Choose at least one subject.');
+  write({ title: 'Make backlog plan?', body: `${ui.roll}: recovery tasks for ${subjects.join(', ')} topics taught before admission.`, action: 'generateMidSessionDiagnosticBacklog', keep: true,
+    payload: { rollNo: ui.roll, sessionStartDate: val('backStart'), subjects, admissionDate: val('backJoined') },
+    done: r => `${r.created} task(s) added, ${r.skipped} already given or without a topic. Joined ${r.admissionDate}.` + (r.unconfirmedSessions ? ` ${r.unconfirmedSessions} class(es) have no recorded outcome.` : '') });
+};
+
+/* ============ Question bank (S07-FR-001d, S07-FR-003a) ============ */
+Object.assign(SCREENS, {
+  O73: ['Academic operations', 'Question bank', 'Search, review and approve questions', 'listQuestionBank; setBankStatus', 'MASTER_Q_REPO: 8 subject tabs'],
+  O74: ['Academic operations', 'Write a question', 'Add a draft or change one', 'listQuestionBank; saveBankQuestion', 'MASTER_Q_REPO: 8 subject tabs'],
+  O75: ['Academic operations', 'Import and export questions', 'Many questions at once', 'importBankQuestions; exportBankQuestions', 'MASTER_Q_REPO: 8 subject tabs']
+});
+const BANKS = [['11_ACC', 'Class 11 · Accountancy'], ['11_BST', 'Class 11 · Business Studies'], ['11_ECO_MICRO', 'Class 11 · Microeconomics'], ['11_STAT', 'Class 11 · Statistics'],
+  ['12_ACC', 'Class 12 · Accountancy'], ['12_BST', 'Class 12 · Business Studies'], ['12_ECO_MACRO', 'Class 12 · Macroeconomics'], ['12_ECO_IED', 'Class 12 · Indian Economy']];
+const bankName = tab => (BANKS.find(b => b[0] === tab) || ['', ''])[1];
+const BANK_STATES = [['', 'All'], ['DRAFT', 'Draft'], ['APPROVED', 'Approved'], ['NOT_READY', 'Approved, but stopped by a check'], ['HOLD', 'On hold'], ['RETIRED', 'Retired']];
+const BANK_TYPES = ['MCQ', 'Short Answer', 'Long Answer', 'Case Study', 'Application', 'Numerical'];
+const bankPick = after => choose('bankTab', 'Subject', BANKS, '', after);
+const bankQ = k => q('bq_' + k);
+window.cgBankTab = () => { ui.bank = { page: 0, search: '', state: '', topic: '' }; ui.bankEdit = null; ui.bankCheck = null; Object.keys(draft).filter(k => /^bq_|^bank(Search|State|Topic|Why|Do)$/.test(k)).forEach(k => delete draft[k]); render(false); };
+views.O73 = () => {
+  const head = heading('Question bank', 'Search, review and approve questions') + form(bankPick('cgBankTab()')), tab = q('bankTab');
+  if (!tab) return head + note('Choose a subject.');
+  const f = ui.bank || (ui.bank = { page: 0, search: '', state: '', topic: '' });
+  return withData(head, [['listQuestionBank', { tab, page: f.page, search: f.search, state: f.state, topicId: f.topic, withTopics: true }]], r => {
+    ui.bankItems = r.items || [];
+    const c = r.counts || {}, none = (r.topics || []).filter(x => !x.mcq && !x.written).length;
+    return grid(stat(c.APPROVED, 'Approved'), stat(c.DRAFT, 'Drafts'), stat(c.HOLD, 'On hold'), stat(none, 'Topics with no question')) +
+      (r.qualityCheckWorks ? '' : notice('The quality check of this subject is not working. Nothing here can be approved, and students get no question from it.')) +
+      list(row('plus', 'Write a question', 'It is saved as a draft', 'cgBankNew()'), row('file', 'Import or export', 'Many questions at once', "cgBankOpen('O75')")) +
+      form(input('bankSearch', 'Words or question ID', 'text', '', f.search) + pick('bankState', 'State', BANK_STATES, f.state) + pick('bankTopic', 'Topic', [['', 'All topics'], ...(r.topics || []).map(x => [x.id, `${x.chapterNo}. ${x.topic} (${x.mcq} MCQ, ${x.written} written)`])], f.topic) +
+        actions(btn('Search', 'cgBankFind()'))) +
+      sec(`${r.found} question${r.found === 1 ? '' : 's'}`) + (ui.bankItems.length ? ui.bankItems.map(bankCard).join('') : empty('No question matches.')) +
+      (r.pages > 1 ? actions(btn('Earlier', `cgBankPage(${r.page - 1})`, 'secondary', r.page < 1) + btn('Later', `cgBankPage(${r.page + 1})`, 'secondary', r.page >= r.pages - 1)) + note(`Page ${r.page + 1} of ${r.pages}`) : '') +
+      (ui.bankItems.length ? sec('Change the ticked questions') + form(choose('bankDo', 'What to do', [['APPROVED', 'Approve'], ['HOLD', 'Put on hold'], ['DRAFT', 'Return to draft'], ['RETIRED', 'Retire']]) + input('bankWhy', 'Reason (not needed to approve)', 'text', 'maxlength="300"') +
+        actions(btn('Review the change', 'cgBankSet()'))) + note('Work already given to students keeps its questions. To change the answer of an approved question and re-mark old answers, use a question correction request.') : '');
+  });
+};
+function bankCard(x, i) {
+  const label = (BANK_STATES.find(s => s[0] === x.state) || ['', x.state])[1], can = x.state === 'DRAFT' || x.state === 'HOLD';
+  return card(`<label class="checkboxline"><input type="checkbox" id="bankTick_${i}"> <b>${esc(x.qid)}</b></label><p class="tiny">${esc(label)} · ${esc(x.type)} · ${esc(x.marks)} mark${x.marks === '1' ? '' : 's'} · ${esc(x.difficulty)}</p><p>${esc(x.question)}</p>` +
+    (x.type.toUpperCase().includes('MCQ') ? `<p class="sub">${['a', 'b', 'c', 'd'].map(k => `${k.toUpperCase()}. ${esc(x[k])}`).join('<br>')}</p>` : '') +
+    `<details><summary style="min-height:44px;display:flex;align-items:center;cursor:pointer">Answer and details</summary>${kv('Answer', x.answer)}${kv('Marking', x.scheme)}${kv('Explanation', x.explanation)}${kv('Chapter', x.chapter)}${kv('Topic', x.topic + (x.topicKnown ? '' : ' (not in the present syllabus)'))}${kv('Quality check', x.quality || 'No result')}</details>` +
+    (can ? actions(btn('Change text', `cgBankEdit(${i})`, 'secondary')) : ''));
+}
+window.cgBankFind = () => { ui.bank = { page: 0, search: val('bankSearch'), state: val('bankState'), topic: val('bankTopic') }; render(false); };
+window.cgBankPage = n => { ui.bank.page = n; render(false); };
+window.cgBankSet = () => {
+  const qids = (ui.bankItems || []).filter((x, i) => document.getElementById('bankTick_' + i)?.checked).map(x => x.qid), status = val('bankDo'), reason = val('bankWhy');
+  if (!qids.length || !status) return refuse('Tick at least one question and choose what to do.');
+  if (status !== 'APPROVED' && !reason) return refuse('Write the reason.');
+  const what = { APPROVED: ['Approve', 'Students can get them from the next practice set.'], HOLD: ['Put on hold', 'Students get no new work from them.'], DRAFT: ['Return to draft', 'Students get no new work from them until they are approved.'], RETIRED: ['Retire', 'They stay in the bank but are not used again.'] }[status];
+  write({ title: `${what[0]}: ${qids.length} question${qids.length === 1 ? '' : 's'}?`, body: `${qids.join(', ')}. ${what[1]}`, action: 'setBankStatus', keep: true, payload: { tab: q('bankTab'), qids, status, reason },
+    done: r => { delete draft.bankDo; delete draft.bankWhy; return `${r.changed.length} changed.` + (r.same.length ? ` ${r.same.length} already so.` : '') + (r.refused.length ? ' Not changed: ' + r.refused.map(x => `${x.qid} (${x.why})`).join('; ') + '.' : ''); } });
+};
+const BANK_KEYS = ['topicId', 'type', 'marks', 'difficulty', 'question', 'a', 'b', 'c', 'd', 'answer', 'scheme', 'explanation'];
+const bankFill = x => BANK_KEYS.forEach(k => { if (x) draft['bq_' + k] = str(x[k]); else delete draft['bq_' + k]; });
+/* A new screen starts with empty fields, so the chosen subject is carried over. */
+const openWith = (id, keep) => { const kept = Object.fromEntries(keep.map(k => [k, q(k)])); openPage(id); Object.assign(draft, kept); };
+window.cgBankOpen = id => { ui.bankCheck = null; openWith(id, ['bankTab']); render(false); };
+window.cgBankNew = () => { ui.bankEdit = null; cgBankOpen('O74'); };
+window.cgBankEdit = i => { const x = ui.bankItems[i]; if (!x) return; ui.bankEdit = { qid: x.qid, tab: q('bankTab') }; openWith('O74', ['bankTab']); bankFill(x); render(false); };
+views.O74 = () => {
+  const tab = q('bankTab'), edit = ui.bankEdit && ui.bankEdit.tab === tab ? ui.bankEdit : null;
+  const head = heading(edit ? 'Change ' + edit.qid : 'Write a question', edit ? 'Its ID and state stay the same' : 'It is saved as a draft') + (edit ? '' : form(bankPick('cgBankTab()')));
+  if (!tab) return head + note('Choose a subject.');
+  return withData(head, [['listQuestionBank', { tab, page: 0, search: '', state: '', topicId: '', withTopics: true }]], r => {
+    const mcq = q('bq_type', 'MCQ') === 'MCQ', types = BANK_TYPES.includes(bankQ('type')) || !bankQ('type') ? BANK_TYPES : ['', ...BANK_TYPES];
+    return form(choose('bq_topicId', 'Topic', (r.topics || []).map(x => [x.id, `${x.chapterNo}. ${x.topic}`])) + pick('bq_type', 'Type', types, 'MCQ', 'render(false)') + input('bq_marks', 'Marks', 'number', 'min="1" max="20" step="0.5"', '1') +
+      pick('bq_difficulty', 'Difficulty', ['Easy', 'Medium', 'Hard'], 'Medium') + text('bq_question', 'Question') +
+      (mcq ? ['a', 'b', 'c', 'd'].map(k => input('bq_' + k, 'Option ' + k.toUpperCase())).join('') + choose('bq_answer', 'Right option', ['A', 'B', 'C', 'D']) : text('bq_answer', 'Model answer')) +
+      text('bq_scheme', mcq ? 'Marking (optional)' : 'Marking steps') + text('bq_explanation', 'Explanation') + actions(btn('Review and save', 'cgBankSave()'))) +
+      note('A new question is always a draft. Approve it in the question bank after reading it again.');
+  });
+};
+window.cgBankSave = () => {
+  const question = {}, edit = ui.bankEdit && ui.bankEdit.tab === q('bankTab') ? ui.bankEdit : null; BANK_KEYS.forEach(k => { question[k] = val('bq_' + k); });
+  if (!need([['bq_topicId', 'Topic'], ['bq_question', 'Question'], ['bq_answer', 'Answer'], ['bq_explanation', 'Explanation']])) return;
+  if (question.type === 'MCQ' && ['a', 'b', 'c', 'd'].some(k => !question[k])) return refuse('Write all four options.');
+  if (question.type !== 'MCQ' && !question.scheme) return refuse('Write the marking steps.');
+  write({ title: edit ? 'Save the changed text?' : 'Save this draft?', body: `${bankName(q('bankTab'))}: ${question.question.slice(0, 160)}`, action: 'saveBankQuestion', keep: true, payload: { tab: q('bankTab'), qid: edit ? edit.qid : '', question },
+    done: r => { const topicId = draft.bq_topicId; bankFill(null); if (edit) { ui.bankEdit = null; setTimeout(back, 0); } else draft.bq_topicId = topicId; return r.already ? 'This question is already in the bank. Nothing was added.' : edit ? 'Changed. Read it again before you approve it.' : 'Saved as a draft.'; } });
+};
+/* One table for both directions, so an exported file can be read back. */
+const BANK_HEADS = [['topicId', 'Topic ID'], ['type', 'Type'], ['marks', 'Marks'], ['difficulty', 'Difficulty'], ['question', 'Question'], ['a', 'Option A'], ['b', 'Option B'], ['c', 'Option C'], ['d', 'Option D'], ['answer', 'Answer'], ['scheme', 'Marking steps'], ['explanation', 'Explanation']];
+const csvCell = v => { const s = str(v); return /[",\t\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+/* Cells copied from a sheet are separated by tabs, a CSV file by commas. Quoted cells may hold either, and new lines. */
+function sheetRows(raw) {
+  const s = str(raw).replace(/^\uFEFF/, ''), sep = s.split('\n')[0].includes('\t') ? '\t' : ',', out = [[]]; let cell = '', quoted = false, fresh = true;
+  const end = () => { out[out.length - 1].push(cell.trim()); cell = ''; fresh = true; };
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (quoted) { if (c !== '"') cell += c; else if (s[i + 1] === '"') { cell += '"'; i++; } else quoted = false; }
+    else if (c === '"' && fresh) { quoted = true; fresh = false; }
+    else if (c === sep) end();
+    else if (c === '\n') { end(); out.push([]); }
+    else if (c !== '\r') { cell += c; fresh = false; }
+  }
+  end();
+  return out.filter(r => r.some(Boolean));
+}
+function bankParse(raw) {
+  const rows = sheetRows(raw), clean = v => str(v).toLowerCase().replace(/[^a-z]/g, ''), heads = (rows[0] || []).map(clean), at = BANK_HEADS.map(h => heads.indexOf(clean(h[1])));
+  const missing = BANK_HEADS.filter((h, i) => at[i] < 0 && h[0] !== 'scheme').map(h => h[1]);
+  return missing.length ? { missing } : { rows: rows.slice(1).map(r => Object.fromEntries(BANK_HEADS.map((h, i) => [h[0], at[i] < 0 ? '' : str(r[at[i]])]))) };
+}
+views.O75 = () => {
+  const head = heading('Import and export questions', 'Many questions at once') + form(bankPick('cgBankTab()')), tab = q('bankTab'), c = ui.bankCheck;
+  if (!tab) return head + note('Choose a subject.');
+  return head + cols(sec('Import') + form(`<div class="field"><label for="bankFile">CSV file</label><input id="bankFile" type="file" accept=".csv,.tsv,.txt" onchange="cgBankFile(this)"></div>` + text('bankPaste', 'Or paste the rows from your sheet, with the heading row') + actions(btn('Check the rows', 'cgBankCheck()'))) +
+      note('Headings: ' + BANK_HEADS.map(h => h[1]).join(', ') + '. At most 100 questions at a time. Checking saves nothing.') + actions(btn('Copy headings', 'cgBankHeads()', 'secondary') + btn('Copy topic IDs', 'cgBankTopics()', 'secondary')),
+    (c ? sec('Result of the check') + grid(stat(c.ready, 'Ready'), stat(c.bad, 'To correct'), stat(c.repeated, 'Already there')) +
+      c.report.filter(r => r.problems.length || r.repeat).slice(0, 100).map(r => card(`<b>Row ${r.row + 1}</b><p class="sub">${esc(r.question)}</p><p>${esc(r.problems.length ? r.problems.join('. ') : r.repeat + '. It will be left out')}.</p>`)).join('') +
+      (c.bad ? note('Correct these rows and check again. Nothing is saved while one row is wrong.') : c.ready ? actions(btn(`Save ${c.ready} draft${c.ready === 1 ? '' : 's'}`, 'cgBankImport()')) : note('There is nothing new to save.')) : '') +
+    sec('Export') + card('<p class="sub">Approved questions of this subject, in the same columns.</p>' + actions(btn('Prepare export', 'cgBankExport()', 'secondary')) + (ui.bankOut && ui.bankOut.tab === tab ? `<p>${ui.bankOut.count} questions are ready.</p>` + actions(btn('Copy for a sheet', 'cgBankCopy()') + (CGNet.inTelegram() ? '' : btn('Save CSV file', 'cgBankDownload()', 'secondary'))) : '')));
+};
+window.cgBankFile = el => { const f = el.files && el.files[0]; if (!f) return; if (f.size > 1000000) return refuse('The file is too large. Send at most 100 questions.'); f.text().then(t => { draft.bankPaste = t; ui.bankCheck = null; render(false); }, () => err('The file could not be read.')); };
+window.cgBankCheck = () => {
+  const got = bankParse(val('bankPaste')); draft.bankPaste = val('bankPaste'); ui.bankCheck = null;
+  if (got.missing) return refuse('These headings are missing: ' + got.missing.join(', ') + '.');
+  if (!got.rows.length || got.rows.length > 100) return refuse('Give from 1 to 100 questions below the heading row.');
+  const tab = q('bankTab'); ask('importBankQuestions', { tab, rows: got.rows }, r => { ui.bankCheck = Object.assign({ tab, rows: got.rows }, r); });
+};
+window.cgBankImport = () => {
+  const c = ui.bankCheck; if (!c || c.bad || c.tab !== q('bankTab')) return refuse('Check the rows first.');
+  write({ title: `Save ${c.ready} drafts?`, body: `${bankName(c.tab)}. Students do not get them until you approve them.`, action: 'importBankQuestions', keep: true, payload: { tab: c.tab, rows: c.rows, confirm: true }, done: r => { ui.bankCheck = null; delete draft.bankPaste; return `${r.added} draft${r.added === 1 ? '' : 's'} saved. Approve them in the question bank.`; } });
+};
+const bankCopy = async t => { try { await navigator.clipboard.writeText(t); toast('Copied.'); } catch (e) { err('This phone does not allow copying here. Use the app on a computer.'); } };
+const bankTable = sep => [BANK_HEADS.map(h => h[1]).join(sep)].concat(ui.bankOut.rows.map(r => BANK_HEADS.map(h => csvCell(/^[=+@-]./.test(str(r[h[0]])) ? "'" + r[h[0]] : r[h[0]])).join(sep))).join('\n');
+window.cgBankHeads = () => bankCopy(BANK_HEADS.map(h => h[1]).join('\t'));
+window.cgBankTopics = () => ask('listQuestionBank', { tab: q('bankTab'), withTopics: true }, r => { bankCopy(['Topic ID\tChapter\tTopic\tMCQ\tWritten'].concat((r.topics || []).map(x => [x.id, x.chapter, x.topic, x.mcq, x.written].map(csvCell).join('\t'))).join('\n')); });
+window.cgBankExport = () => ask('exportBankQuestions', { tab: q('bankTab') }, r => { ui.bankOut = r; });
+window.cgBankCopy = () => bankCopy(bankTable('\t'));
+window.cgBankDownload = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\uFEFF' + bankTable(',')], { type: 'text/csv' })); a.download = `questions_${ui.bankOut.tab}_${todayIST()}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
+
+/* ============ Attendance report, calendar, suspension, student report (S06-FR-002b, S04-FR-003c, S02-FR-003c, S02-FR-004d) ============ */
+Object.assign(SCREENS, {
+  O76: ['Academic operations', 'Attendance report', 'By class and by student, for any dates', 'getAttendanceReport', 'MASTER_ERP: Attendance_Logs; Class_Sessions'],
+  O77: ['Academic operations', 'Academic calendar', 'Holidays, exams, parent meetings and events', 'listAcademicCalendar; saveAcademicDay; cancelAcademicDay', 'MASTER_ERP: Academic_Calendar'],
+  O78: ['Admissions', 'Suspend or restore', 'Close the app for one student for a time', 'getStudentSuspension; setStudentSuspension', 'MASTER_ERP: Student_Suspensions'],
+  O79: ['Academic operations', 'Student report', 'One PDF with the saved records', 'getStudentReport', 'MASTER_ERP'],
+  O80: ['Academic operations', 'Paper patterns', 'Sections, question types and marks', 'listExamBlueprints; saveExamBlueprint; setExamBlueprintStatus', 'MASTER_ERP: Exam_Blueprints'],
+  O81: ['Academic operations', 'Test papers', 'Made from approved questions', 'listExamPapers; makeExamPaper; getExamPaper; swapExamQuestion; setExamPaperStatus; getExamPaperPdf', 'MASTER_ERP: Exam_Papers'],
+  O82: ['Academic operations', 'Online test', 'Who has handed in, and marking', 'getOnlineTestStatus; closeOnlineTest', 'MASTER_ERP: Exam_Attempts']
+});
+const pctWord = p => p === null || p === undefined ? 'No marks' : p + '%';
+const dayBack = n => new Date(Date.parse(todayIST() + 'T00:00:00Z') - n * 86400000).toISOString().slice(0, 10);
+const redraw = 'onchange="draft[this.id]=this.value;render(false)"';
+/* A PDF: saved on a computer, sent to the owner's own chat inside Telegram. */
+function ownPdf(title, action, payload) {
+  if (CGNet.inTelegram()) return write({ title: 'Send this PDF to your Telegram?', body: title + ' comes to your own chat with the bot. No student gets it.', action, payload: { ...payload, toMe: true }, keep: true, done: () => 'PDF sent to your Telegram.' });
+  ask(action, payload, r => {
+    if (!r || !r.pdfBase64) return err('No PDF came back.');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([Uint8Array.from(atob(r.pdfBase64), c => c.charCodeAt(0))], { type: 'application/pdf' })); a.download = r.fileName; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  });
+}
+views.O76 = () => withData(heading('Attendance report', 'Late counts as present. Leave is not counted.'), [BATCHES], tt => {
+  const from = q('arFrom', dayBack(29)), to = q('arTo', todayIST()), batchId = q('arBatch'), subject = q('arSubject').trim();
+  return form(input('arFrom', 'From', 'date', redraw, from) + input('arTo', 'To', 'date', redraw, to) + pick('arBatch', 'Batch', [['', 'All batches'], ...(tt.batches || []).map(b => [b.id, `${b.id} · Class ${b.classLevel}`])], '', 'render(false)') + input('arSubject', 'Subject (optional)', 'text', redraw)) +
+    withData('', [['getAttendanceReport', { from, to, batchId, subject }]], r => {
+      const t = r.totals || {}; ui.attReport = r;
+      return grid(stat(t.classes, 'Classes'), stat(pctWord(t.pct), 'Attendance'), stat(t.absent, 'Absent marks'), stat(t.unmarked, 'Classes not marked')) +
+        (t.noOutcome ? notice(`${t.noOutcome} class${t.noOutcome === 1 ? ' has' : 'es have'} no saved outcome, so ${t.noOutcome === 1 ? 'it is' : 'they are'} not in this report.`) : '') +
+        sec('Students, lowest first') + ((r.students || []).length ? table(['Student', 'Attended', 'Late', 'Absent', 'Leave', '%'], r.students.map(s => [`${s.name || 'No name'} · ${s.rollNo}`, s.present + s.late, s.late, s.absent, s.excused, pctWord(s.pct)])) : empty('No attendance is saved for these dates.')) +
+        sec('Classes') + ((r.classes || []).length ? table(['Date', 'Batch', 'Subject', 'Attended', 'Absent', 'Leave'], r.classes.map(c => [c.date, c.batchId || 'Class ' + c.classLevel, c.subject, c.marked ? c.present + c.late : 'Not marked', c.absent, c.excused])) : empty('No class was held.')) +
+        ((r.students || []).length ? actions(btn('Copy for a sheet', 'cgAttCopy()', 'secondary')) : '');
+    });
+});
+window.cgAttCopy = () => bankCopy([['Roll number', 'Name', 'Present', 'Late', 'Absent', 'Leave', 'Percent'].join('\t')].concat(ui.attReport.students.map(s => [s.rollNo, s.name, s.present, s.late, s.absent, s.excused, s.pct === null ? '' : s.pct].map(csvCell).join('\t'))).join('\n'));
+
+const CAL_TYPES = [['HOLIDAY', 'Holiday'], ['EXAM', 'Exam'], ['PTM', 'Parent meeting'], ['EVENT', 'Other event']];
+const calName = t => (CAL_TYPES.find(c => c[0] === t) || ['', t === 'CLASS_OFF' ? 'Class off' : t])[1];
+views.O77 = () => withData(heading('Academic calendar', 'A holiday takes the classes off every timetable'), [['listAcademicCalendar', {}], BATCHES], (r, tt) => {
+  ui.calendar = r.events || [];
+  return cols(sec('Add') + form(pick('calType', 'What', CAL_TYPES, 'HOLIDAY') + input('calFrom', 'First day', 'date', `min="${todayIST()}"`) + input('calTo', 'Last day (empty for one day)', 'date', `min="${todayIST()}"`) + input('calTitle', 'Name', 'text', 'maxlength="120"') +
+      pick('calBatch', 'For', [['', 'All batches'], ...(tt.batches || []).map(b => [b.id, `${b.id} · Class ${b.classLevel}`])]) + actions(btn('Review and add', 'cgCalAdd()'))) +
+      note('A holiday for all batches also stops the daily practice of those days. A holiday for one batch does not. No message is sent.'),
+    sec('Coming up') + (ui.calendar.length ? ui.calendar.map((x, i) => card(`<div class="split"><h3>${esc(x.title || calName(x.type))}</h3>${pill(calName(x.type))}</div><p class="sub">${esc(x.date)}${x.toDate !== x.date ? ' to ' + esc(x.toDate) : ''} · ${esc(x.batchId || 'All batches')}${x.practiceOff ? ' · No daily practice' : ''}</p>` +
+      (x.type === 'CLASS_OFF' ? '' : actions(btn('Remove', `cgCalCancel(${i})`, 'secondary'))))).join('') : empty('Nothing is planned.')));
+});
+window.cgCalAdd = () => {
+  if (!need([['calFrom', 'First day'], ['calTitle', 'Name']])) return;
+  const p = { type: val('calType'), date: val('calFrom'), toDate: val('calTo'), title: val('calTitle'), batchId: val('calBatch') };
+  if (p.toDate && p.toDate < p.date) return refuse('The last day is before the first day.');
+  send({ title: `Add this ${calName(p.type).toLowerCase()}?`, body: `${p.title}: ${p.date}${p.toDate && p.toDate !== p.date ? ' to ' + p.toDate : ''}, ${p.batchId || 'all batches'}.` + (p.type === 'HOLIDAY' ? (p.batchId ? ' Its classes are off. Daily practice goes on.' : ' Classes and daily practice are off.') : ''), action: 'saveAcademicDay', keep: true, payload: p,
+    done: r => { ['calFrom', 'calTo', 'calTitle'].forEach(k => delete draft[k]); const still = r.classesStillPlanned || []; return 'Added to the calendar.' + (still.length ? ` ${still.length} moved or extra class${still.length === 1 ? ' is' : 'es are'} still planned then: ${still.map(c => `${c.subject}, ${c.batchId}, ${c.date}`).join('; ')}.` : ''); } });
+};
+window.cgCalCancel = i => { const x = ui.calendar[i]; if (x) write({ title: 'Remove this from the calendar?', body: `${x.title || calName(x.type)}, ${x.date}${x.toDate !== x.date ? ' to ' + x.toDate : ''}.` + (x.type === 'HOLIDAY' ? ' The classes of these days are on again.' : ''), action: 'cancelAcademicDay', keep: true, payload: { id: x.id }, done: () => 'Removed.' }); };
+
+views.O78 = () => onStudent('Suspend or restore', 'Closes the app for one student. Nothing is deleted.', [r => ['getStudentSuspension', { rollNo: r }]], (s, crm, r) => {
+  const off = r.status === 'SUSPENDED'; ui.suspended = off;
+  return card(kv('Status now', words(r.status))) + form(text('suspWhy', off ? 'Reason for restoring' : 'Reason') + (off ? '' : input('suspReview', 'Look at it again on (optional)', 'date', `min="${todayIST()}"`)) + actions(btn(off ? 'Restore student' : 'Suspend student', 'cgSuspend()'))) +
+    note(off ? 'The app opens again with everything as it was.' : 'The student cannot open lessons, practice or doubts. Marks, fees, seat and batch stay. Fees are not stopped by this. No message is sent.') +
+    sec('Earlier') + ((r.history || []).length ? r.history.map(h => card(kv('From', h.from) + kv('Until', h.until || 'Still suspended') + kv('Reason', h.reason) + (h.reviewOn && !h.until ? kv('Look again on', h.reviewOn) : '') + (h.restoreReason ? kv('Restored because', h.restoreReason) : ''))).join('') : empty('This student was never suspended.'));
+});
+window.cgSuspend = () => {
+  if (!need([['suspWhy', 'Reason']])) return;
+  const off = ui.suspended;
+  send({ title: off ? 'Restore this student?' : 'Suspend this student?', body: off ? `${ui.roll} can use the app again.` : `${ui.roll} cannot use the app until you restore it. All records stay.`, action: 'setStudentSuspension', keep: true, payload: { rollNo: ui.roll, change: off ? 'RESTORE' : 'SUSPEND', reason: val('suspWhy'), reviewOn: off ? '' : val('suspReview') },
+    done: r => { delete draft.suspWhy; delete draft.suspReview; return (off ? 'Restored.' : 'Suspended.') + (r.feeListUpdated === false && !r.already ? ' The fee list did not update. Save the status there too.' : ''); } });
+};
+
+views.O79 = () => onStudent('Student report', 'From saved records only', [r => ['getStudentReport', { rollNo: r }]], (s, crm, r) => {
+  const f = r.report || {}, a = f.attendance || {}, p = f.practice || {};
+  return card(kv('Class and batch', [f.classLevel, f.batchId].filter(Boolean).join(' · ')) + kv('Admitted on', f.admissionDate || 'Not recorded') + kv('Attendance', pctWord(a.pct)) + kv('Daily practice', p.answered ? `${p.right} right of ${p.answered}` : 'No answers')) +
+    actions(btn(CGNet.inTelegram() ? 'Send PDF to my Telegram' : 'Download PDF', 'cgStudentPdf()')) + sec('Tests') + ((f.tests || []).length ? table(['Date', 'Subject', 'Test', 'Marks'], f.tests.map(t => [t.date, t.subject, [t.type, t.chapter].filter(Boolean).join(': '), t.absent ? 'Absent' : `${t.marks} / ${t.maxMarks}`])) : empty('No test marks are recorded.')) +
+    note('Phone numbers and fees are not in this report.');
+});
+window.cgStudentPdf = () => ownPdf('The report of ' + ui.roll, 'getStudentReport', { rollNo: ui.roll, pdf: true });
+
+/* ============ Paper pattern, test paper, online test (S09-FR-001b, S09-FR-001c, S09-FR-002a) ============ */
+const PATTERN_STATES = { DRAFT: 'Draft', APPROVED: 'Approved', RETIRED: 'Retired' }, PAPER_STATES = { DRAFT: 'Draft', ISSUED: 'Issued', CANCELLED: 'Cancelled' };
+const sectionLine = s => `Section ${s.name}: ${s.count} ${s.type}, ${s.marks} mark${s.marks === 1 ? '' : 's'} each`;
+views.O80 = () => withData(heading('Paper patterns', 'You decide the sections and marks'), [['listExamBlueprints', {}]], r => {
+  ui.patterns = r.blueprints || []; const n = Math.min(12, Math.max(1, Number(ui.patternRows) || 1));
+  const total = Array.from({ length: n }, (_, i) => (Number(q('ps_count_' + i)) || 0) * (Number(q('ps_marks_' + i)) || 0)).reduce((a, b) => a + b, 0);
+  return cols(sec('New pattern') + form(choose('patTab', 'Subject', BANKS) + input('patName', 'Name', 'text', 'maxlength="80"') + input('patMinutes', 'Time in minutes', 'number', 'min="5" max="240"') +
+      Array.from({ length: n }, (_, i) => `<fieldset class="card"><legend>Section ${i + 1}</legend>` + input('ps_name_' + i, 'Section name', 'text', 'maxlength="20"', 'ABCDEFGHIJKL'[i]) + pick('ps_type_' + i, 'Question type', BANK_TYPES, 'MCQ') + input('ps_count_' + i, 'How many questions', 'number', 'min="1" max="60" ' + redraw) + input('ps_marks_' + i, 'Marks for each', 'number', 'min="0.5" max="20" step="0.5" ' + redraw) + '</fieldset>').join('') +
+      actions(btn('Add a section', 'cgPatRows(1)', 'secondary', n >= 12) + (n > 1 ? btn('Remove the last', 'cgPatRows(-1)', 'secondary') : '')) + kv('Full marks', total) + input('patSource', 'Where this pattern is from (optional)') + actions(btn('Review and save', 'cgPatSave()'))) +
+      note('A pattern is used only after you approve it.'),
+    sec('Saved patterns') + (ui.patterns.length ? ui.patterns.map((b, i) => card(`<div class="split"><h3>${esc(b.name)}</h3>${pill(PATTERN_STATES[b.status] || b.status, b.status === 'APPROVED' ? 'good' : '')}</div><p class="sub">${esc(bankName(b.tab))} · ${esc(b.totalMarks)} marks · ${esc(b.minutes)} minutes</p><p>${b.sections.map(s => esc(sectionLine(s))).join('<br>')}</p>` +
+      (b.source ? kv('From', b.source) : '') + (b.status === 'DRAFT' ? actions(btn('Approve', `cgPatSet(${i},'APPROVED')`)) : b.status === 'APPROVED' ? actions(btn('Make a paper', `cgPatPaper(${i})`), btn('Retire', `cgPatSet(${i},'RETIRED')`, 'secondary')) : ''))).join('') : empty('No pattern is saved yet.')));
+});
+const keepTyped = () => document.querySelectorAll('#content input[id],#content select[id],#content textarea[id]').forEach(e => { draft[e.id] = e.value; });
+window.cgPatRows = d => { keepTyped(); ui.patternRows = (Number(ui.patternRows) || 1) + d; render(false); };
+window.cgPatSave = () => {
+  if (!need([['patTab', 'Subject'], ['patName', 'Name'], ['patMinutes', 'Time']])) return;
+  const n = Number(ui.patternRows) || 1, sections = Array.from({ length: n }, (_, i) => ({ name: val('ps_name_' + i), type: val('ps_type_' + i), count: Number(val('ps_count_' + i)), marks: Number(val('ps_marks_' + i)) }));
+  if (sections.some(s => !s.name || !(s.count > 0) || !(s.marks > 0))) return refuse('Fill in every section: name, number of questions and marks.');
+  const totalMarks = sections.reduce((a, s) => a + s.count * s.marks, 0);
+  send({ title: 'Save this pattern?', body: `${val('patName')}, ${bankName(val('patTab'))}: ${sections.map(sectionLine).join('; ')}. Full marks ${totalMarks}, ${val('patMinutes')} minutes.`, action: 'saveExamBlueprint', payload: { tab: val('patTab'), name: val('patName'), minutes: Number(val('patMinutes')), totalMarks, sections, source: val('patSource') },
+    done: () => { ui.patternRows = 1; return 'Saved as a draft. Approve it to use it.'; } });
+};
+window.cgPatSet = (i, status) => { const b = ui.patterns[i]; if (b) write({ title: status === 'APPROVED' ? 'Approve this pattern?' : 'Retire this pattern?', body: `${b.name}: ${b.sections.map(sectionLine).join('; ')}.` + (status === 'APPROVED' ? ' It cannot be changed after this.' : ' Papers already made stay.'), action: 'setExamBlueprintStatus', keep: true, payload: { id: b.id, status }, done: () => status === 'APPROVED' ? 'Approved.' : 'Retired.' }); };
+window.cgPatPaper = i => { const b = ui.patterns[i]; if (!b) return; ui.paperId = ''; openPage('O81'); draft.papPattern = b.id; render(false); };
+
+views.O81 = () => ui.paperId ? paperPage() : withData(heading('Test papers', 'Made from approved questions'), [['listExamPapers', {}], ['listExamBlueprints', {}]], (r, b) => {
+  ui.papers = r.papers || []; const ready = (b.blueprints || []).filter(x => x.status === 'APPROVED'), chosen = ready.find(x => x.id === q('papPattern'));
+  return cols(sec('Make a paper') + (ready.length ? form(choose('papPattern', 'Pattern', ready.map(x => [x.id, `${x.name} · ${bankName(x.tab)} · ${x.totalMarks} marks`]), '', 'render(false)') + input('papTitle', 'Title', 'text', 'maxlength="100"') +
+      (chosen ? withData('', [['listQuestionBank', { tab: chosen.tab, page: 0, search: '', state: '', topicId: '', withTopics: true }]], k => { ui.papChapters = [...new Set((k.topics || []).map(t => t.chapter).filter(Boolean))]; return '<p class="sub">Chapters (none ticked means all)</p>' + ui.papChapters.map((c, i) => `<label class="checkboxline"><input type="checkbox" id="papCh_${i}"> ${esc(c)}</label>`).join(''); }) : '') +
+      actions(btn('Make paper', 'cgPaperMake()'))) + note('Questions used least so far are taken first. If the bank has too few, nothing is saved and you see what is missing.') : empty('Approve a pattern first.') + actions(btn('Open paper patterns', "openPage('O80')", 'secondary'))),
+    sec('Papers') + (ui.papers.length ? list(...ui.papers.map((p, i) => row('file', `${p.title}${p.version > 1 ? ' · version ' + p.version : ''}`, `${bankName(p.tab)} · ${p.totalMarks} marks · ${PAPER_STATES[p.status] || p.status}`, `cgPaperOpen(${i})`))) : empty('No paper is made yet.')));
+});
+window.cgPaperMake = () => {
+  if (!need([['papPattern', 'Pattern'], ['papTitle', 'Title']])) return;
+  const chapters = (ui.papChapters || []).filter((c, i) => document.getElementById('papCh_' + i)?.checked);
+  send({ title: 'Make this paper?', body: `${val('papTitle')}: ${chapters.length ? chapters.join(', ') : 'all chapters'}. It is a draft until you issue it.`, action: 'makeExamPaper', keep: true, payload: { blueprintId: val('papPattern'), title: val('papTitle'), chapters }, done: r => { delete draft.papTitle; ui.paperId = r.paperId; return `Paper made with ${r.questions || 'its'} questions. Read each one before you issue it.`; } });
+};
+window.cgPaperOpen = i => { const p = ui.papers[i]; if (p) { ui.paperId = p.id; render(false); } };
+window.cgPaperClose = () => { ui.paperId = ''; render(false); };
+function paperPage() {
+  return withData(heading('Test paper', 'Read every question before you issue it') + actions(btn('All papers', 'cgPaperClose()', 'secondary')), [['getExamPaper', { paperId: ui.paperId }]], r => {
+    const p = ui.paper = r.paper || {}, qs = ui.paperQs = r.questions || [], isDraft = p.status === 'DRAFT';
+    return card(kv('Title', p.title) + kv('Subject', bankName(p.tab)) + kv('Full marks', p.totalMarks) + kv('Time', p.minutes + ' minutes') + kv('State', (PAPER_STATES[p.status] || p.status) + (p.version > 1 ? `, version ${p.version}` : ''))) +
+      (r.sealed ? '' : notice('The saved questions were changed in the sheet after this paper was issued. It cannot be printed or used. Make a new version.')) +
+      (isDraft ? actions(btn('Issue paper', "cgPaperSet('ISSUE')"), btn('Cancel paper', "cgPaperSet('CANCEL')", 'secondary')) + note('An issued paper cannot be changed.')
+        : p.status === 'ISSUED' ? actions(btn(CGNet.inTelegram() ? 'Question paper to my Telegram' : 'Question paper PDF', "cgPaperPdf('PAPER')"), btn(CGNet.inTelegram() ? 'Answer key to my Telegram' : 'Answer key PDF', "cgPaperPdf('KEY')", 'secondary'), btn('Make a new version', "cgPaperSet('REVISE')", 'secondary')) + note('To use it, open Test schedule and give it to a planned test.') : '') +
+      sec(`${qs.length} questions`) + qs.map((x, i) => card(`<p class="tiny">Section ${esc(x.section)} · ${esc(x.type)} · ${esc(x.marks)} mark${x.marks === 1 ? '' : 's'} · ${esc(x.qid)}</p><p><b>${x.no}.</b> ${esc(x.question)}</p>` + (x.type === 'MCQ' ? `<p class="sub">${['a', 'b', 'c', 'd'].map(k => `${k.toUpperCase()}. ${esc(x[k])}`).join('<br>')}</p>` : '') +
+        kv('Topic', x.topic) + kv('Answer', x.answer) + (x.scheme ? kv('Marking', x.scheme) : '') + (isDraft ? actions(btn('Use another question', `cgPaperSwap(${i})`, 'secondary')) : ''))).join('');
+  });
+}
+window.cgPaperSwap = i => { const x = ui.paperQs[i]; if (x) write({ title: `Replace question ${x.no}?`, body: `Another approved ${x.type} of ${x.marks} mark${x.marks === 1 ? '' : 's'} takes its place.`, action: 'swapExamQuestion', keep: true, payload: { paperId: ui.paperId, no: x.no, qid: x.qid }, done: () => `Question ${x.no} replaced. Read it now.` }); };
+window.cgPaperSet = change => {
+  const say = { ISSUE: ['Issue this paper?', 'It cannot be changed after this. A correction becomes a new version.', 'Issued.'], CANCEL: ['Cancel this paper?', 'It stays in the list as cancelled.', 'Cancelled.'], REVISE: ['Make a new version?', 'A copy is made that you can change. The issued paper stays as it is.', 'This is the new version.'] }[change];
+  write({ title: say[0], body: `${ui.paper.title}. ${say[1]}`, action: 'setExamPaperStatus', keep: true, payload: { paperId: ui.paperId, change }, done: r => { if (change === 'REVISE') ui.paperId = r.paperId; return say[2]; } });
+};
+window.cgPaperPdf = kind => ownPdf(kind === 'KEY' ? 'The answer key' : 'The question paper', 'getExamPaperPdf', { paperId: ui.paperId, kind });
+
+/* Inside Test schedule: which paper a planned test uses, and where it is taken. */
+const givePaper = (open, papers, batch) => {
+  const fits = papers.filter(p => p.status === 'ISSUED' && p.classLevel === batch.classLevel), up = open.filter(x => x.state === 'UPCOMING'); ui.givePapers = fits;
+  return !up.length ? '' : sec('Give a paper to a test') + (fits.length ? form(choose('gpTest', 'Test', up.map(x => [x.testId, `${x.testType} · ${x.subject} · ${x.date}`])) + choose('gpPaper', 'Paper', fits.map(p => [p.id, `${p.title} · ${bankName(p.tab)} · ${p.totalMarks} marks`])) +
+    pick('gpHow', 'Where', [['no', 'On paper, in class'], ['yes', 'Online, in the student app (only MCQs)']]) + actions(btn('Give paper', 'cgGivePaper()', 'secondary'))) : note('No issued paper for this class. Make one under Test papers.'));
+};
+window.cgGivePaper = () => {
+  const x = (ui.tests || []).find(t => t.testId === val('gpTest')), p = (ui.givePapers || []).find(t => t.id === val('gpPaper')), online = val('gpHow') === 'yes';
+  if (!x || !p) return refuse('Choose the test and the paper.');
+  write({ title: 'Give this paper to the test?', body: `${p.title} for ${x.testType}, ${x.subject}, ${x.date}. ` + (online ? `Students take it in the app from ${x.startTime} to ${x.endTime}. Each has ${p.minutes} minutes, and it closes at ${x.endTime}.` : 'It is written in class.'), action: 'setTestPaper', keep: true, payload: { testId: x.testId, paperId: p.id, online }, done: () => { delete draft.gpTest; delete draft.gpPaper; return online ? 'The test is online now.' : 'Paper given.'; } });
+};
+window.cgOnlineOpen = testId => { ui.onlineTest = testId; openPage('O82'); render(false); };
+views.O82 = () => {
+  const head = heading('Online test', 'Marks and answers open only after you close the test');
+  if (!ui.onlineTest) return head + empty('Open an online test from Test schedule.') + actions(btn('Open test schedule', "openPage('O70')", 'secondary'));
+  return withData(head, [['getOnlineTestStatus', { testId: ui.onlineTest }]], r => { const gone = r.notOpened || [];
+    return grid(stat(r.working, 'Working'), stat(r.handedIn, 'Handed in'), stat(gone.length, 'Not opened'), stat(r.released, 'Marked')) + actions(btn('Check again', 'cgRefresh()', 'secondary'), btn('Mark and show results', 'cgOnlineClose()', 'primary', !r.canClose)) +
+      note(r.canClose ? 'Work that was not handed in is marked from the last saved answers.' : 'You can mark it a short time after the test ends.') + (gone.length ? sec('Not opened') + card(`<p>${esc(gone.join(', '))}</p><p class="sub">Record an absent student in Teacher, under test marks.</p>`) : ''); });
+};
+window.cgOnlineClose = () => write({ title: 'Mark this test and show the results?', body: 'Marks are saved, and each student then sees their own marks and the answers.', action: 'closeOnlineTest', keep: true, payload: { testId: ui.onlineTest },
+  done: r => `${r.marked} marked.` + (r.left ? ` ${r.left} left. Press the button again.` : '') + ((r.failed || []).length ? ' Not saved: ' + r.failed.map(f => `${f.rollNo} (${f.error})`).join('; ') + '.' : '') });
+
 views.O53 = () => heading('More', 'Support and system settings') + list(row('chat', 'Support', 'Issues, corrections and review requests', "openPage('O20')"),
   row('settings', 'System settings', 'Owner and admin configuration', "openPage('O23')"),
-  ...(CGNet.inTelegram() ? [row('users', 'Open Teacher', 'What you save there is real. To come back, close the app and open it again.', 'cgOpenTeacher()')] : []));
+  ...(CGNet.inTelegram() ? [row('users', 'Open Teacher', 'What you save there is real. To come back: More, then Open OPS.', 'cgOpenTeacher()')] : []));
 /* The entry page asks the server for the role again, then opens the current Teacher page. Teacher has no desktop sign-in. */
 window.cgOpenTeacher = () => location.replace('./?app=teacher');
 /* Phone bar: five items, Support and System Settings inside More. Desktop sidebar lists them directly. */
+/* ============ Failed messages and timers, year close, exam support, merging inquiries (S08-FR-004b, S08-FR-004c, S02-FR-003g, S09-FR-002f, S01-FR-001d) ============ */
+Object.assign(SCREENS, {
+  O83: [SCREENS.O23[0], 'Failed messages and timers', 'Messages that did not reach a student, and the automatic jobs', 'listFailedSends; retryFailedSend; dismissFailedSend; listInstalledTriggers', 'MASTER_ERP: Failed_Sends'],
+  O84: ['Admissions', 'Year close', 'Class 11 to 12, Class 12 to old students, once a year', 'previewYearClose; executeYearClose', 'MASTER_ERP: Students_Master; YEAR_LOCKS'],
+  O85: ['Academic operations', 'Exam support', 'Extra time, large text or a simple layout for one student', 'listAccommodations; grantAccommodation; revokeAccommodation', 'MASTER_ERP: EXAM_ACCOMMODATIONS']
+});
+const SEND_STATE = { PENDING: 'Will be tried again', RETRY: 'Will be tried again', NEEDS_REVIEW: 'Not sure if it arrived', GIVEN_UP: 'Stopped trying' };
+const TIMER_WORK = { closeStaleSessions: 'Closes a class the teacher forgot to end', sendMissedClassReminders: 'Reminds students about a missed class', retryFailedSendsTick: 'Tries failed messages again', fillDailyQuestions: 'Prepares daily questions',
+  sendDailyNotifications: 'Morning message', sendSubjectiveAnswerPDF: 'Written answers PDF', sendFeeReminders: 'Fee reminders', prewarmDailyPackage: 'Makes the daily practice sets', sendSubjectiveQuestionPDF: 'Written questions PDF',
+  notifyAdminForReview: 'Asks you to review questions', updateLeaderboard: 'Updates ranks', dailyBackup: 'Daily backup', sendWeeklySummaries: 'Weekly message', autoReconcileNotebookRegistry: 'Checks the notebook list' };
+let failed = [];
+views.O83 = () => withData(heading('Failed messages and timers', 'Messages that did not reach a student, and the automatic jobs'), [['listFailedSends', {}], ['listInstalledTriggers', {}]], (f, t) => {
+  failed = f.items || [];
+  const jobs = {}; (t.triggers || []).forEach(x => { jobs[x.handler] = (jobs[x.handler] || 0) + 1; });
+  return (failed.length ? failed.slice(0, 50).map((x, i) => card(kv(x.rollNo || 'No roll number', SEND_STATE[x.status] || words(x.status)) + kv('Kind', words(x.kind)) + kv('Why', x.reason || x.errorClass || 'Not known') + kv('Tries', x.attempts) + kv('First failed', x.firstFailedAt || '—') +
+      actions(btn('Send again', `cgSendAgain(${i})`, 'secondary'), btn('Do not send', `cgSendDrop(${i})`, 'secondary')))).join('') + (failed.length > 50 ? note(`Showing 50 of ${failed.length}.`) : '') : empty('No failed messages.')) +
+    sec('Automatic jobs') + (Object.keys(jobs).length ? card(Object.keys(jobs).sort().map(k => kv(TIMER_WORK[k] || k, jobs[k] > 1 ? `Running ${jobs[k]} times. It should run once.` : 'Running')).join('')) : notice('No automatic job is running.')) + note('Jobs are shown only. They cannot be changed here.');
+});
+window.cgSendAgain = i => { const x = failed[i]; if (!x) return;
+  const unsure = x.status === 'NEEDS_REVIEW' && /^(FEE|RESULT)$/.test(str(x.kind));
+  write({ title: 'Send this message again?', body: unsure ? `First ask ${x.rollNo || 'the student'} if the message arrived. Continue only if it did not.` : `The same message goes to ${x.rollNo || 'the student'} once.`, action: 'retryFailedSend', payload: { sendId: x.sendId, ...(unsure ? { confirmNotDelivered: true } : {}) },
+    done: r => r.status === 'SENT' ? 'Sent.' : 'It failed again. It stays in the list.' }); };
+window.cgSendDrop = i => { const x = failed[i]; if (x) write({ title: 'Stop sending this message?', body: 'It leaves this list. The student does not get it.', action: 'dismissFailedSend', payload: { sendId: x.sendId }, done: () => 'Removed from the list.' }); };
+
+const sessionNow = () => { const [y, m] = todayIST().split('-').map(Number), a = m >= 4 ? y : y - 1; return `${a}-${String((a + 1) % 100).padStart(2, '0')}`; };
+views.O84 = () => { const s = q('ycSession', sessionNow()), ok = /^\d{4}-\d{2}$/.test(s);
+  return heading('Year close', 'Do this once, after the last exam of the year') + form(input('ycSession', 'Session to close, such as 2026-27', 'text', 'maxlength="7" ' + redraw, s)) +
+    (ok ? withData('', [['previewYearClose', { session: s }]], p => { const c = p.counts || {}; ui.yearClose = p;
+      return card(kv('Class 11 students who move to Class 12', c.promote11to12) + kv('Class 12 students who become old students', c.graduate12) + kv('Students marked as leaving', c.markedLeavingToInactive) + kv('Not changed', c.untouched) + kv('Unpaid or unknown fees to check later', c.carryForwardForReview)) +
+        (p.alreadyClosed ? notice('This session is already closed. It cannot be closed twice.') : form(input('ycWord', `Type ${s} again to continue`, 'text', 'maxlength="7" autocomplete="off"') + actions(btn('Close this session', 'cgYearClose()'))) +
+          notice('A full backup is made first. After that, attendance and marks of the old year cannot be changed. There is no undo button.') + note('Unpaid fees are listed for you. Nothing is waived or added. New batches for Class 12 are set after this.')); }) : note('Write the session like 2026-27.')); };
+window.cgYearClose = () => { const p = ui.yearClose, s = q('ycSession', sessionNow());
+  if (!p || p.session !== s) return refuse('Wait for the numbers of this session.');
+  if (val('ycWord') !== s) return refuse(`Type ${s} to continue.`);
+  const c = p.counts;
+  write({ title: `Close session ${s}?`, body: `${c.promote11to12} students move to Class 12, ${c.graduate12} become old students and ${c.markedLeavingToInactive} are closed. This cannot be undone from the app.`, action: 'executeYearClose', payload: { session: s, confirmToken: p.confirmToken }, done: () => `Session ${s} is closed.` }); };
+
+const SUPPORT_KIND = [['EXTRA_TIME:25', 'Extra time, 25%'], ['EXTRA_TIME:50', 'Extra time, 50%'], ['LARGE_TEXT', 'Large text'], ['READER_LAYOUT', 'Simple layout']];
+const supportName = x => (SUPPORT_KIND.find(k => k[0] === x.type + (x.type === 'EXTRA_TIME' ? ':' + x.value : '')) || [, words(x.type)])[1];
+views.O85 = () => onStudent('Exam support', 'For timed practice and tests only. Marks never change.', [r => ['listAccommodations', { rollNo: r }]], (s, crm, r) => {
+  const all = ui.support = r.accommodations || [];
+  return form(choose('exKind', 'Support', SUPPORT_KIND) + input('exEnd', 'Until', 'date', `min="${todayIST()}"`) + input('exWhy', 'Reason', 'text', 'maxlength="200"') + actions(btn('Give support', 'cgSupport()'))) + note('Other students do not see it. The student does not see the reason.') +
+    sec('Given') + (all.length ? all.map((x, i) => card(kv(supportName(x), words(x.state)) + kv('Until', x.endDate || '—') + kv('Reason', x.reason || '—') + (x.state === 'ACTIVE' ? actions(btn('Stop', `cgSupportStop(${i})`, 'secondary')) : ''))).join('') : empty('No support was given to this student.'));
+});
+window.cgSupport = () => { if (!need([['exKind', 'Support'], ['exEnd', 'The last day'], ['exWhy', 'A reason']])) return;
+  const [type, value] = val('exKind').split(':');
+  send({ title: 'Give this support?', body: `${ui.roll}: ${supportName({ type, value })} until ${val('exEnd')}.`, action: 'grantAccommodation', payload: { rollNo: ui.roll, type, ...(value ? { value: Number(value) } : {}), endDate: val('exEnd'), reason: val('exWhy') }, done: () => 'Saved.' }); };
+window.cgSupportStop = i => { const x = (ui.support || [])[i]; if (x) write({ title: 'Stop this support?', body: `${ui.roll}: ${supportName(x)}. Tests from now use the normal rules.`, action: 'revokeAccommodation', payload: { accommodationId: x.accommodationId }, done: () => 'Stopped.' }); };
+
+/* ---- practice plan by weekday (S08-FR-001d, S08-FR-002f), subjects of a student (S02-FR-003b) ---- */
+Object.assign(SCREENS, {
+  O86: ['Academic operations', 'Practice plan', 'Subject and number of questions for each weekday', 'getConfigVersions; saveConfigDraft; approveConfigVersion', 'CONFIG_VERSIONS: dpp.weekdays'],
+  O87: ['Admissions', 'Subjects of a student', 'Change them from a date', 'getStudentSubjects; saveStudentSubjects', 'MASTER_ERP: Student_Subjects']
+});
+const WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+views.O86 = () => { const cls = q('ppClass', '11');
+  return withData(heading('Practice plan', 'What the 7 PM practice asks on each weekday'), [versions('dpp.weekdays'), versions('dpp.schedule'), versions('dpp.deadline'), ['getSyllabusTree', { classLevel: cls }]], (v, sv, dv, syl) => {
+    const days = x => (Array.isArray(x) ? x : []).filter(e => e && e.subject && WEEK[e.day - 1]), now = approved(v), plan = days(parsed(now)), waiting = (v.versions || []).filter(x => x.status === 'DRAFT').pop(), mix = parsed(approved(sv)), due = parsed(approved(dv)) || {}, subs = subjectsOf(syl); ui.planNow = plan; ui.planDraft = waiting;
+    plan.forEach(e => { if (e.classLevel === cls && !subs.includes(e.subject)) subs.push(e.subject); }); const of = (list_, d) => list_.find(e => e.classLevel === cls && e.day === d) || {};
+    const line = list_ => ['11', '12'].map(c => { const mine = list_.filter(e => e.classLevel === c).sort((a, b) => a.day - b.day); return kv('Class ' + c, mine.length ? mine.map(e => `${WEEK[e.day - 1].slice(0, 3)} ${e.subject} ${e.mcqs}`).join(' · ') : 'Follows the topic taught'); }).join('');
+    return card(line(plan) + (now ? kv('In force from', niceDate(now.effectiveFrom)) : '')) + (waiting ? sec('Waiting for your approval') + card(line(days(parsed(waiting))) + kv('Starts', niceDate(waiting.effectiveFrom)) + actions(btn('Approve this plan', 'cgPlanApprove()'))) : '') +
+      sec('Change the plan') + form(pick('ppClass', 'Class', [['11', 'Class 11'], ['12', 'Class 12']], cls, "cgPlanClass()") + WEEK.map((w, i) => pick('pp_s' + (i + 1), w, [['', 'Follow the topic taught'], ...subs.map(x => [x, x])], of(plan, i + 1).subject || '') + input('pp_n' + (i + 1), `${w}: number of questions`, 'number', 'min="1" max="30"', String(of(plan, i + 1).mcqs || 5))).join('') +
+        input('ppFrom', 'Starts on', 'date', `min="${dayBack(-1)}"`) + input('ppWhy', 'Reason') + actions(btn('Save for approval', 'cgPlanSave()'))) + note('On a day with a chosen subject, practice asks taught topics of that subject. If none has an approved question, it follows the topic taught and tells you. The other class keeps its present plan.') +
+      sec('Other practice rules') + card(kv('Mix', mix && mix.distribution ? mix.distribution.map(d => `${{ FRESH: 'Today’s topic', RETENTION: 'Revision', WEAK: 'Weak topics' }[d.band] || d.band} ${d.percent}%`).join(' · ') : 'Standard') + kv('Time to answer', due.hoursAfterIssue ? `${due.hoursAfterIssue} hours` : 'Standard')) + actions(goBtn('Change these rules', 'O37'));
+  }); };
+window.cgPlanClass = () => { WEEK.forEach((w, i) => { delete draft['pp_s' + (i + 1)]; delete draft['pp_n' + (i + 1)]; }); render(false); };
+window.cgPlanSave = () => { const cls = val('ppClass'), mine = [];
+  for (let d = 1; d <= 7; d++) { const subject = val('pp_s' + d), n = Number(val('pp_n' + d)); if (!subject) continue; if (!Number.isInteger(n) || n < 1 || n > 30) return refuse(`${WEEK[d - 1]}: choose 1 to 30 questions.`); mine.push({ classLevel: cls, day: d, subject, mcqs: n }); }
+  if (!need([['ppFrom', 'The start date'], ['ppWhy', 'A reason']])) return; if (val('ppFrom') <= todayIST()) return refuse('Choose a start date from tomorrow.');
+  write({ title: 'Save this practice plan?', body: `Class ${cls}: ${mine.length ? mine.map(e => `${WEEK[e.day - 1]} ${e.subject} ${e.mcqs}`).join(', ') : 'follow the topic taught every day'}. It starts only after you approve it.`, action: 'saveConfigDraft', payload: { key: 'dpp.weekdays', value: [...(ui.planNow || []).filter(e => e.classLevel !== cls), ...mine], effectiveFrom: val('ppFrom'), reason: val('ppWhy') }, done: () => 'Saved. Approve it above to use it.' }); };
+window.cgPlanApprove = () => { const d = ui.planDraft; if (d) write({ title: 'Approve this practice plan?', body: `It starts on ${niceDate(d.effectiveFrom)}.`, action: 'approveConfigVersion', payload: { versionId: d.versionId }, done: () => 'Practice plan approved.' }); };
+
+views.O87 = () => onStudent('Subjects of a student', 'From a date you choose', [r => ['getStudentSubjects', { rollNo: r }]], (s, crm, r) => { ui.subChoices = r.choices || [];
+  const on = r.now || r.choices || [];
+  return card(kv('Takes now', r.now ? r.now.join(', ') : 'Every subject of the class')) + form('<p class="sub">Subjects from the new date</p>' + ui.subChoices.map((x, i) => `<label class="checkboxline"><input type="checkbox" id="subj_${i}" ${on.includes(x) ? 'checked' : ''}> ${esc(x)}</label>`).join('') +
+    input('subFrom', 'From', 'date', '', r.today) + input('subWhy', 'Reason') + actions(btn('Save subjects', 'cgSubjects()'))) + note('From this date, a missed class of a subject the student does not take gives no recovery work. Work already given stays. The fee does not change here.') + actions(goBtn('Student fee account', 'O65')) +
+    sec('Changes') + ((r.changes || []).length ? card(r.changes.map(c => kv(niceDate(c.from), c.subjects.join(', '))).join('')) : empty('No change was made.'));
+});
+window.cgSubjects = () => { const subjects = (ui.subChoices || []).filter((x, i) => document.getElementById('subj_' + i)?.checked); if (!subjects.length) return refuse('Choose at least one subject.'); if (!need([['subFrom', 'The date'], ['subWhy', 'A reason']])) return;
+  send({ title: 'Change the subjects?', body: `${ui.roll}: ${subjects.join(', ')} from ${niceDate(val('subFrom'))}.`, action: 'saveStudentSubjects', payload: { rollNo: ui.roll, subjects, fromDate: val('subFrom'), reason: val('subWhy') }, done: () => 'Subjects saved.' }); };
+
+/* The open inquiry is kept. The other one is closed into it; nothing is deleted. */
+const mergeForm = l => { const others = leadsOf(load(LEADS[0], LEADS[1]).value || {}).filter(x => str(x.Enquiry_ID) !== str(l.Enquiry_ID) && !str(x.Merged_Into) && str(x.Conversion_Status) !== 'ADMITTED');
+  return !others.length ? '' : sec('Same person entered twice?') + form(choose('mgOther', 'The other inquiry', others.map(x => [str(x.Enquiry_ID), leadTitle(x)])) + input('mgWhy', 'How you know it is the same person') + actions(btn('Join into this inquiry', 'cgMergeLead()', 'secondary'))); };
+window.cgMergeLead = () => need([['mgOther', 'The other inquiry'], ['mgWhy', 'A reason']]) && send({ title: 'Join these two inquiries?', body: `${val('mgOther')} is closed and points to ${ui.lead}. Its history is kept.`, action: 'mergeInquiries', payload: { duplicateId: val('mgOther'), survivorId: ui.lead, reason: val('mgWhy') }, done: () => 'Joined.' });
+
 ROOT.splice(0, ROOT.length, 'O52', 'O01', 'O11', 'O15', 'O53');
 const SHELL = { side: ['O52', 'O01', 'O11', 'O15', 'O20', 'O23'], under: { O53: ['Support', 'System Settings'] },
   icons: { O52: 'home', O01: 'users', O11: 'wallet', O15: 'calendar', O20: 'chat', O23: 'settings', O53: 'more' } };

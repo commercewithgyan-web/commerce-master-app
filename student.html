@@ -878,7 +878,7 @@ const protoPages = Object.assign({}, pages);
 
 /* Reads that write nothing. getDailyQuestion is not here: it issues questions to the student. */
 const SAFE_READS = ['getStudentMiniAppBootstrap', 'getNotices', 'getStudentFeeLedger', 'getStudentRecoveryStatus', 'getMyFeeStatement', 'getMyFeeReceipt',
-  'getReferralStatus', 'getResourceCatalogue', 'getClassNoteFile', 'getClassRecordingLink', 'getMissedClasses', 'getSyllabusTree', 'getCapabilities', 'getMyAttendance', 'getMyAssessments',
+  'getReferralStatus', 'getResourceCatalogue', 'getClassNoteFile', 'getClassRecordingLink', 'getMissedClasses', 'getSyllabusTree', 'getCapabilities', 'getMyAttendance', 'getMyAssessments', 'getMyOnlineResult',
   'getMyAttempts', 'getMyPreferences', 'getMyAccommodations', 'getMySupportTickets', 'getMyTimetable', 'getMyDppArchive', 'getMyRank', 'getMyRevision', 'getMyEnrollments', 'getProgress', 'getHomeDashboard', 'getMyDoubts', 'getMyPrivacy', 'getNotebook', 'getExamReadiness', 'getMyWorkPlan', 'getMyPracticeDue', 'getMyClassCoverage', 'getMasteryTrend', 'getMyConceptCheck'];
 
 /* Network, timeouts, resend rules and typed, display-safe errors live in net.js (shared). */
@@ -1018,7 +1018,7 @@ const leafButtons = x => buttons(btn('All study resources', "openPage('resourceL
 
 const catalogue = r => [
   ...(r.classNotes || []).map(n => ({ head: n.Subject, subject: n.Subject, sub: [String(n.Date || '').slice(0, 10), n.Topic], kind: 'Class notes', url: n.Class_Notes_URL, ref: n.Note_Ref, id: n.Note_Ref })),
-  ...(r.plannerResources || []).map(p => ({ head: p.topic, subject: p.subject, sub: [p.subject, p.resourceType].concat(p.updated ? ['Updated link'] : []), kind: p.resourceType, url: p.url, ref: p.fileRef, id: p.resourceId }))
+  ...(r.plannerResources || []).map(p => ({ head: p.topic, subject: p.subject, sub: [p.subject, p.resourceType].concat(p.durationMin ? [p.durationMin + ' min'] : [], p.updated ? ['Updated link'] : []), first: p.studyFirst, kind: p.resourceType, url: p.url, ref: p.fileRef, id: p.resourceId }))
 ];
 const siteOf = url => { try { const u = new URL(url), on = d => u.hostname === d || u.hostname.endsWith('.' + d);
   return u.protocol !== 'https:' ? '' : on('youtube.com') || on('youtu.be') ? 'YouTube' : /(^|\.)classplus(app)?\./.test(u.hostname) ? 'Classplus' : on('drive.google.com') ? 'Google Drive' : 'Web page'; } catch (e) { return ''; } };
@@ -1546,7 +1546,7 @@ const wired = {
     const x = /^\d+$/.test(arg) && catalogue(r)[Number(arg)];
     if (!x) return missing();
     return title('RESOURCE', txt(x.head), x.sub.map(v => txt(v)).join(' · ')) +
-      card(kv('Type', txt(x.kind)) + (x.ref || !siteOf(x.url) ? '' : kv('Opens in', siteOf(x.url))) + (x.ref ? noteView(x) : `<p>${link(x.url, 'Open resource')}</p>`)) +
+      card(kv('Type', txt(x.kind)) + (x.first ? kv('Study this first', txt(x.first)) : '') + (x.ref || !siteOf(x.url) ? '' : kv('Opens in', siteOf(x.url))) + (x.ref ? noteView(x) : `<p>${link(x.url, 'Open resource')}</p>`)) +
       (x.id ? buttons(btn('Check your understanding', `openPage('conceptCheck','${Number(arg)}')`, 'secondary')) : '') +
       buttons(reportBtn('Report a problem', `Resource: ${[x.head].concat(x.sub).join(', ')}`));
   }),
@@ -1701,9 +1701,9 @@ Object.assign(wired, {
     buttons(btn('Revision plan', "openPage('revision')", 'secondary'))),
   examDetail: one('ASSESSMENT', 'Assessment', EXAMS, r => /^s\d+$/.test(arg) ? at(r.scheduled, arg.slice(1)) : at(r.records), x => x.state ? title('PLANNED TEST', `${txt(x.subject)} · ${txt(x.testType)}`, when(x.date)) +
     card(kv('State', testState(x)[0]) + kv('Time', `${txt(x.startTime)}–${txt(x.endTime)}`) + kv('Chapter', txt(x.chapter)) + kv('Full marks', txt(x.maxMarks))) +
-    (x.compulsory && x.state !== 'CANCELLED' ? note('Compulsory test. A missed test is recorded as absent and has no second sitting.') : '') + note('Held in class. Your teacher records the marks.') : title('ASSESSMENT', `${txt(x.subject)} · ${txt(x.testType)}`, when(x.date)) +
+    (x.compulsory && x.state !== 'CANCELLED' ? note('Compulsory test. A missed test is recorded as absent and has no second sitting.') : '') + (x.online && x.state !== 'CANCELLED' ? onlineEntry(x) : note('Held in class. Your teacher records the marks.')) : title('ASSESSMENT', `${txt(x.subject)} · ${txt(x.testType)}`, when(x.date)) +
     card(kv('Test reference', txt(x.testId)) + kv('Chapter', txt(x.chapter)) + kv('Marks', score(x)) + (x.corrected ? kv('First recorded', score({ ...x, marks: x.firstMarks, absent: x.firstMarks === null })) : '') +
-    kv('Class average', x.classAveragePct === null || x.classAveragePct === undefined ? 'Shown when enough students have marks' : `${txt(x.classAveragePct)}%`)) + (x.feedback ? sec('Teacher’s feedback') + card(`<p>${txt(x.feedback)}</p>`) : '') + buttons(reportBtn('Report a correction', `Test: ${x.testId}, ${x.date}`))),
+    kv('Class average', x.classAveragePct === null || x.classAveragePct === undefined ? 'Shown when enough students have marks' : `${txt(x.classAveragePct)}%`)) + (x.feedback ? sec('Teacher’s feedback') + card(`<p>${txt(x.feedback)}</p>`) : '') + buttons((x.online ? btn('See my answers', `openPage('onlineResult','${esc(x.testId)}')`) : '') + reportBtn('Report a correction', `Test: ${x.testId}, ${x.date}`))),
   mastery: screen(title('MASTERY', 'Chapter evidence', 'From your recorded attempts'), [PROG], p => ((p.chapters || []).length
     ? list(...p.chapters.map((c, i) => nav('folder', txt(c.chapterName), `${txt(c.subject)} · ${accuracy(c)}`, 'masteryChapter', i))) : none('Insufficient data', 'No chapter evidence is recorded.')) + improvement()),
   masteryChapter: one('CHAPTER PROGRESS', 'Chapter', PROG, p => at(p.chapters), c => title('CHAPTER PROGRESS', txt(c.chapterName), txt(c.subject)) +
@@ -1751,7 +1751,8 @@ Object.assign(wired, {
     return (s.length ? (r.days ? datedList : slotList)(s) : none('No class planned today', 'The timetable has no slot for today.')) + buttons(btn('View timetable', "openPage('timetable')", 'secondary'));
   }),
   timetable: screen(title('SCHEDULE', 'Class timetable', 'Planned weekly slots'), [TIMES], r => { const c = (r.days || []).filter(x => x.off || x.note);
-    return ((r.slots || []).length ? slotList(r.slots) : none('No timetable published', 'Ask the office.')) + (c.length ? sec('Changes to the usual week') + datedList(c) : ''); }),
+    return ((r.slots || []).length ? slotList(r.slots) : none('No timetable published', 'Ask the office.')) + (c.length ? sec('Changes to the usual week') + datedList(c) : '') +
+      ((r.calendar || []).length ? sec('Holidays and events') + list(...r.calendar.map(x => fact('calendar', txt(x.title), `${when(x.date)} · ${{ HOLIDAY: 'Holiday', EXAM: 'Exam', PTM: 'Parent meeting' }[x.type] || 'Event'}`))) : ''); }),
   search: () => syllabus(title('SEARCH', 'Find learning material', 'Your syllabus and released resources'), () => withData('', [RESOURCES], () => {
     setTimeout(window.cgSearch, 0);
     return `<label class="label" for="q">Search library</label><input id="q" class="search" type="search" value="${esc(found)}" oninput="cgSearch()" placeholder="e.g. National Income"><div id="results"></div>`;
@@ -1827,13 +1828,13 @@ Object.assign(wired, {
   homework: screen(title('ASSIGNMENTS', 'Homework', 'Written sets issued to you'), [ARCHIVE, EXAMS], (a, e) => {
     const rows = (a.packages || []).map((p, i) => [p, i]).filter(([p]) => p.kind === 'WRITTEN');
     return rows.length ? list(...rows.map(([p, i]) => row('file', `Written set · ${txt(p.date)}`, `${p.questions.length} question(s)`, `openPage('homeworkDetail','${i}')`,
-      markFor(e, p) ? chip(score(markFor(e, p)), 'good') : chip('Not marked', 'warn')))) : none('No homework issued', 'Written sets appear here when issued.');
+      markFor(e, p) ? chip(score(markFor(e, p)), 'good') : p.handedIn === true ? chip('Handed in', 'good') : p.handedIn === false ? chip('Not handed in', 'warn') : chip('Not marked', 'warn')))) : none('No homework issued', 'Written sets appear here when issued.');
   }),
   homeworkDetail: screen('', [ARCHIVE, EXAMS], (a, e) => {
     const p = at(a.packages);
     if (!p || p.kind !== 'WRITTEN') return missing();
     const m = markFor(e, p);
-    return title('HOMEWORK', `Written set · ${txt(p.date)}`, txt(p.packageId)) + card(kv('Marks', m ? score(m) : 'Not marked yet') + (m ? kv('Marked on', when(m.date)) : '')) +
+    return title('HOMEWORK', `Written set · ${txt(p.date)}`, txt(p.packageId)) + card((p.handedIn === undefined ? '' : kv('Your copy', p.handedIn ? 'Handed in' : 'Not handed in')) + kv('Marks', m ? score(m) : 'Not marked yet') + (m ? kv('Marked on', when(m.date)) : '')) +
       list(...p.questions.map((q, j) => nav('file', txt(q.question), `Question ${j + 1}`, 'dppQuestion', `${arg}|${j}`))) +
       note('Online submission is not recorded here. Hand your work to your teacher.') + buttons(btn('Ask about this assignment', "openPage('doubtCompose')", 'secondary'));
   }),
@@ -2059,6 +2060,68 @@ Object.assign(wired, {
   })
 });
 
+/* Online formal test (S09-FR-002a). The server keeps the time, the answer key and the marks; this screen only shows them.
+ * Answers are saved a few seconds after each tap, so a closed app or a lost connection loses at most the last taps. */
+const exam = { id: '', title: '', questions: null, picks: {}, end: 0, state: '', busy: false, error: '', unsaved: false, saving: false, due: 0, confirm: false, closing: false };
+const onlineEntry = x => note('Online test in this app. The time runs on the server and does not stop if you close the app. No hints, and no marks until your teacher closes the test.') +
+  (x.state === 'AWAITING_MARKS' ? note('The time is over. Your marks appear here after your teacher closes the test.') : '') +
+  (exam.error && exam.id === x.testId ? `<p class="note" role="alert">${esc(exam.error)}</p>` : '') +
+  buttons((x.state === 'AWAITING_MARKS' ? '' : btn(exam.busy ? 'Opening…' : 'Open the test', `cgExamOpen('${esc(x.testId)}')`, 'primary', exam.busy)) + btn('Check again', 'cgRefresh()', 'secondary'));
+const examLeft = () => Math.max(0, Math.round((exam.end - Date.now()) / 1000));
+const examClock = n => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
+window.cgExamOpen = async id => {
+  if (exam.busy) return;
+  Object.assign(exam, { id, busy: true, error: '' }); render(false);
+  try {
+    const r = await call('startOnlineTest', { testId: id });
+    Object.assign(exam, { state: r.state, title: r.title || '', questions: r.questions || [], picks: Object.assign({}, r.answers), end: Date.now() + (Number(r.secondsLeft) || 0) * 1000, unsaved: false, due: 0, confirm: false, closing: false });
+    if (exam.state === 'OPEN' && !examTimer) examTimer = setInterval(examTick, 1000);
+    exam.busy = false; openPage('onlineTest', id); return;
+  } catch (e) { exam.error = String(CGNet.asError(e).message); }
+  exam.busy = false; render(false);
+};
+window.cgExamPick = (no, k) => {
+  if (exam.state !== 'OPEN' || exam.busy || !examLeft()) return;
+  exam.picks[no] = exam.picks[no] === k ? '' : k; exam.unsaved = true; if (!exam.due) exam.due = Date.now() + 8000 + Math.random() * 7000; render(false);
+};
+async function examSave(handIn) {
+  if (exam.saving) { exam.handNext = exam.handNext || handIn; return; } // a save is on its way: hand in right after it
+  if (exam.state !== 'OPEN') return;
+  const id = exam.id, sent = JSON.stringify(exam.picks); Object.assign(exam, { saving: true, due: 0, busy: handIn }); if (handIn) render(false);
+  try {
+    const r = await call('saveOnlineTest', { testId: id, answers: JSON.parse(sent), handIn });
+    if (exam.id !== id) return;
+    exam.error = ''; exam.state = r.state === 'HANDED_IN' ? 'HANDED_IN' : 'OPEN'; exam.unsaved = JSON.stringify(exam.picks) !== sent; if (exam.unsaved) exam.due = Date.now() + 8000;
+  } catch (e) {
+    const over = /TEST_TIME_OVER/.test(((e && e.body) || {}).error || '');
+    if (over) exam.state = 'HANDED_IN'; else { exam.error = 'Not saved yet. Your answers are on this screen and are sent again. Keep the app open.'; exam.due = Date.now() + 5000; }
+  } finally { exam.saving = false; exam.busy = false; const again = exam.handNext; exam.handNext = false; if (again && exam.state === 'OPEN') examSave(true); else if (page === 'onlineTest') render(false); }
+}
+window.cgExamHand = sure => { if (exam.busy) return; exam.confirm = sure === 0 ? false : !sure; if (sure) { exam.confirm = false; examSave(true); } else render(false); };
+let examTimer = null;
+function examTick() {
+  if (exam.state !== 'OPEN') { clearInterval(examTimer); examTimer = null; return; }
+  const left = examLeft(), el = document.getElementById('cg-exam-clock'); if (el) el.textContent = examClock(left);
+  if (exam.saving) return;
+  if (!left) { if (!exam.due || Date.now() >= exam.due || !exam.closing) { exam.closing = true; examSave(true); } } else if (exam.due && Date.now() >= exam.due) examSave(false);
+}
+const examOption = (k, t, on, cls, tap) => `<button class="option ${cls}" aria-pressed="${on}" ${tap ? `onclick="${tap}"` : 'disabled'}><span class="chip">${k}</span>${txt(t)}</button>`;
+Object.assign(wired, {
+  onlineTest: () => {
+    if (!exam.questions || exam.id !== arg) return title('ONLINE TEST', 'Online test') + note('Open the test from the Exam centre.') + buttons(btn('Open Exam centre', "openPage('exams')"));
+    if (exam.state !== 'OPEN') return title('ONLINE TEST', txt(exam.title)) + card('<h2>Handed in</h2><p class="sub" role="status">Your answers are saved. Marks and answers appear in the Exam centre after your teacher closes the test.</p>') + buttons(btn('Open Exam centre', "cgRefresh();openPage('exams')"));
+    const stop = exam.busy || !examLeft(), open = exam.questions.filter(x => !exam.picks[x.no]).length;
+    return title('ONLINE TEST', txt(exam.title), 'No hints during the test') + card(`<div style="display:flex;justify-content:space-between;gap:12px"><b>Time left <span id="cg-exam-clock" role="timer">${examClock(examLeft())}</span></b><span class="sub">${exam.questions.length - open} of ${exam.questions.length} answered</span></div>`) +
+      exam.questions.map(x => card(`<p class="tiny">Question ${txt(x.no)} · ${txt(x.marks)} mark${x.marks === 1 ? '' : 's'}</p><h2>${txt(x.question)}</h2><div style="margin-top:14px">${['A', 'B', 'C', 'D'].map((k, i) => examOption(k, x.options[i], exam.picks[x.no] === k, exam.picks[x.no] === k ? 'selected' : '', stop ? '' : `cgExamPick(${Number(x.no)},'${k}')`)).join('')}</div>`)).join('') +
+      (exam.error ? `<p class="note" role="alert">${esc(exam.error)}</p>` : `<p class="sub" role="status">${exam.unsaved ? 'Saving soon…' : 'All answers are saved.'}</p>`) + (exam.confirm && !stop ? card(`<p role="alert">${open ? `${open} question${open > 1 ? 's are' : ' is'} not answered. ` : ''}You cannot change anything after you hand in.</p>`) + buttons(btn('Hand in now', 'cgExamHand(1)'), btn('Go on with the test', 'cgExamHand(0)', 'secondary'))
+        : buttons(btn(exam.busy ? 'Handing in…' : 'Hand in', 'cgExamHand()', 'primary', stop)));
+  },
+  onlineResult: () => !arg ? missing() : withData('', [['online|' + arg, 'getMyOnlineResult', { testId: arg }]], r => r.state !== 'RESULT'
+    ? title('ONLINE TEST', 'Result') + note('Your marks appear after your teacher closes the test.')
+    : title('ONLINE TEST', txt(r.title), 'Only you see this') + card(kv('Marks', `${txt(r.score)} / ${txt(r.maxMarks)}`)) + (r.questions || []).map(x => card(`<p class="tiny">Question ${txt(x.no)} · ${x.chosen ? (x.chosen === x.answer ? 'Right' : 'Wrong') : 'Not answered'}</p><h2>${txt(x.question)}</h2>` +
+      kv('Your answer', x.chosen ? `${txt(x.chosen)}. ${txt(x.options['ABCD'.indexOf(x.chosen)])}` : 'None') + kv('Right answer', `${txt(x.answer)}. ${txt(x.options['ABCD'.indexOf(x.answer)])}`) + (x.explanation ? `<p class="sub">${txt(x.explanation)}</p>` : ''))).join(''))
+});
+
 /* The code is held only while typing; it is never cached or shown after the server accepts it. */
 const claim = { draft: '', sending: false, error: '', roll: '' };
 window.cgClaimDraft = v => { claim.draft = v; };
@@ -2075,7 +2138,7 @@ window.cgClaim = async () => {
     const r = await call('bindStudentClaimCode', { claimCode });
     if (!r.bound || !r.rollNo) throw new Error('The server did not confirm the link.');
     Object.assign(claim, { draft: '', roll: String(r.rollNo) });
-    cache.clear(); forgetQuiz(); Object.assign(doubt, { topic: '', question: '', id: '', error: '', qid: '', about: '' }); // another identity: nothing from before is kept
+    cache.clear(); forgetQuiz(); Object.assign(exam, { id: '', questions: null, picks: {}, state: '', error: '' }); Object.assign(doubt, { topic: '', question: '', id: '', error: '', qid: '', about: '' }); // another identity: nothing from before is kept
   } catch (e) { claim.error = e.message; }
   claim.sending = false; render(false);
 };

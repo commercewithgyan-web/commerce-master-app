@@ -905,8 +905,9 @@ views.T01 = () => {
           row('book', 'Lesson & notes', 'Actual topic coverage', "go('T04')"),
           row('check', 'Assessments', 'Marks and question review', "go('T09')"),
           ...(hidden ? [] : [row('book', 'Academic doubts', `${open} waiting for a reply`, "openPage('T11')"),
-            row('file', 'Recovery tasks', `${toConfirm} waiting for evidence`, "openPage('T12')")])) +
-        menu(['book', 'Daily briefing', 'T20'], ['help', 'Doubts', 'T11'], ['check', 'Attendance correction', 'T21']);
+            row('file', 'Recovery tasks', `${toConfirm} waiting for evidence`, "openPage('T12')"),
+            row('alert', 'Who needs attention', 'Students who keep missing classes', "openPage('T20')")])) +
+        menu(['help', 'Doubts', 'T11'], ['check', 'Attendance correction', 'T21']);
     });
 };
 
@@ -1141,6 +1142,7 @@ window.cgSaveAttendance = () => {
 views.T04 = () => withData(heading('Teach', sess.cls ? label() : 'One daily class context'), [LIVE], live => {
   adopt(live);
   const items = list(row('book', 'Lesson coverage', 'Record what was actually taught', "openPage('T05')"),
+    row('calendar', 'Next class plan', 'Your own notes for the next topic', "openPage('T29')"),
     row('file', 'Class notes', 'Notes link for the class', "openPage('T06')"),
     row('file', 'Recording and replay', 'Replay link for the class', "openPage('T07')"),
     row('check', 'Daily practice review', 'Question-level QA', "openPage('T08')"));
@@ -1151,6 +1153,17 @@ views.T04 = () => withData(heading('Teach', sess.cls ? label() : 'One daily clas
       actions(goBtn('Choose class', 'T23')) + items;
   });
 });
+
+/* S05-FR-001h: one plan for each topic. It is the teacher's own note: nothing is marked taught and no student sees it. */
+Object.assign(SCREENS, { T29: ['Teach', 'Next class plan', 'Your own notes for the next topic', 'getLessonPlans; saveLessonPlan', 'Lesson_Plans'] });
+views.T29 = () => inClass(heading('Next class plan', sess.cls ? label() : ''), [tree(), ['getNextTopicForClass', { class: sess.cls, subject: sess.subject }], ['getLessonPlans', {}]], (live, r, syl, next, plans) => {
+  const t = leaves(syl.items).find(x => String(x.Canonical_Topic_ID) === String(next.topicId)); ui.planTopic = t || null;
+  if (!t) return blank('No topic is waiting', 'Every topic of this subject is marked taught.');
+  const old = (Array.isArray(plans) ? plans : plans.plans || []).find(p => p.lessonId === 'NEXT-' + t.Canonical_Topic_ID);
+  return card(kv('Next topic', `${t.ChapterName} › ${t.Subtopic || t.Topic}`) + (old ? kv('Last saved', old.updatedAt) : '')) + card(text('planBody', 'What you will do in this class', old ? old.body : '')) + actions(btn('Save plan', 'cgSavePlan()')) + note('Only for you. Coverage is recorded separately after the class.');
+});
+window.cgSavePlan = () => { const t = ui.planTopic, body = val('planBody'); if (!t || !body) return err('Write the plan first.'); if (body.length > 2000) return err('Keep the plan under 2,000 letters.');
+  write({ title: 'Save this plan?', body: `${t.Subtopic || t.Topic}, Class ${sess.cls}.`, action: 'saveLessonPlan', payload: { lessonId: 'NEXT-' + t.Canonical_Topic_ID, subject: sess.subject, topicId: String(t.Canonical_Topic_ID), title: t.Subtopic || t.Topic, unit: t.ChapterName, body }, done: () => 'Plan saved.' }); };
 
 views.T05 = () => inClass(heading('Lesson coverage', sess.cls ? label() : ''),
   [tree(), ['getNextTopicForClass', { class: sess.cls, subject: sess.subject }]], (live, r, syl, next) => {
@@ -1190,20 +1203,15 @@ views.T06 = () => inClass(heading('Class notes', sess.cls ? label() : ''),
     return card(heldPicker(live) + input('noteTitle', 'Topic taught', 'text', 'list="topicList"') + input('noteUrl', 'Google Drive or Docs link', 'url')) + topicList() +
       actions(btn('Save class notes', 'cgNotes()')) +
       note('Saving stores the link. Students open the file inside the app, so keep it private in Drive.') +
-      sec('Add a study resource') +
-      card(input('resTitle', 'Resource topic', 'text', 'list="topicList"') + pick('resType', 'Type', ['PDF', 'Notes', 'Video', 'Practice']) + pick('resBoard', 'Board', [['', 'Both boards'], ['CBSE', 'CBSE only'], ['BSEB', 'BSEB only']]) + input('resUntil', 'Last day for students (optional)', 'date') + input('resUrl', 'https link', 'url')) +
-      actions(btn('Save as draft', 'cgDraftResource()', 'secondary')) +
-      (ui.drafts.length ? sec('Drafts saved in this visit') + card(ui.drafts.map((d, i) => `<div class="kv"><span>${esc(d.topic)} · ${esc(d.id)}</span><b>${d.published ? 'Published' : ''}</b></div>` +
-        (d.published ? '' : actions(btn('Publish to students', `cgPublish(${i})`, 'secondary')))).join('')) : '') +
       sec('Published resources') + (ui.published.length
-        ? card(ui.published.map(x => `<div class="kv"><span>${esc([x.topic, x.resourceType, x.board && x.board + ' only', x.accessUntil && 'Until ' + x.accessUntil].filter(Boolean).join(' · '))}</span><b>${link(x.url, 'Open')}</b></div>`).join(''))
-        : blank('Nothing published yet', 'Published resources for this class appear here.')) +
+        ? card(ui.published.map(x => `<div class="kv"><span>${esc([x.topic, x.resourceType, x.board && x.board + ' only', x.durationMin && x.durationMin + ' min', x.studyFirst && 'After ' + x.studyFirst, x.accessUntil && 'Until ' + x.accessUntil].filter(Boolean).join(' · '))}</span><b>${link(x.url, 'Open')}</b></div>`).join(''))
+        : blank('Nothing published yet', 'Resources published in OPS for this class appear here.')) +
       conceptControls();
   });
 /* Q03: a short check per resource. A draft is hidden from students until it is activated. */
 function conceptControls() {
   const res = ui.published.filter(x => x.resourceId), id = q('ccResource', res[0] && res[0].resourceId), list = draft['concept_' + id];
-  return sec('Concept check') + (!res.length ? blank('No resource yet', 'Publish a resource first, then add its check.') :
+  return sec('Concept check') + (!res.length ? blank('No resource yet', 'A resource is published in OPS first. Then add its check here.') :
     card(pick('ccResource', 'Resource', res.map(x => [x.resourceId, `${x.topic} · ${x.resourceType}`]), id, 'cgShowConcept()') +
       actions(btn('Show questions', 'cgShowConcept()', 'secondary')) +
       (list === undefined ? '' : !list.length ? note('No questions yet for this resource.') :
@@ -1232,21 +1240,6 @@ window.cgNotes = () => {
   write({ title: 'Save class notes', body: `Save the notes link for ${label()}.`, action: 'saveDailyClassNote',
     payload: { classLevel: sess.cls, subject: sess.subject, topic, classNotesUrl: url, date: todayIST(), ...heldId() }, done: () => 'Class notes saved.' });
 };
-window.cgDraftResource = () => {
-  const topic = val('resTitle'), resourceType = val('resType'), url = val('resUrl');
-  if (!topic) return err('Enter the resource topic.');
-  if (!/^https:\/\//i.test(url)) return err('Use an https link.');
-  write({ title: 'Save resource draft', body: 'Students cannot see a draft.', action: 'addPlannerResource',
-    payload: { classLevel: sess.cls, subject: sess.subject, topic, resourceType, url, ...(val('resBoard') ? { board: val('resBoard') } : {}), ...(val('resUntil') ? { accessUntil: val('resUntil') } : {}) },
-    done: res => { if (!ui.drafts.some(d => d.id === res.resourceId)) ui.drafts.push({ id: res.resourceId, topic, published: res.state === 'PUBLISHED' }); return 'Draft saved.'; } });
-};
-window.cgPublish = i => {
-  const d = ui.drafts[i];
-  if (!d) return;
-  write({ title: 'Publish resource', body: `Students of this class will see “${d.topic}”.`, action: 'publishPlannerResource',
-    payload: { resourceId: d.id }, done: () => { d.published = true; return 'Resource published.'; } });
-};
-
 views.T07 = () => inClass(heading('Recording and replay', sess.cls ? label() : ''),
   [['getClassRecordingLink', { classLevel: sess.cls, subject: sess.subject }]], (live, r, rec) =>
     card(rec.found ? kv('Latest topic', rec.topic || '') + kv('Date', rec.date || '') + `<p>${link(rec.youtubeUrl, 'Open replay')}</p>`
@@ -1284,19 +1277,18 @@ views.T08 = () => inClass(heading('Daily practice review', sess.cls ? label() : 
         ? card(wk.subtopics.slice(0, 8).map(w => kv(`${w.topic}${w.subtopic ? ' · ' + w.subtopic : ''}`, `${w.wrongPct}% wrong · ${w.studentsWrong} of ${w.students} students${w.lowSample ? ' · few answers so far' : ''}`)).join(''))
         : blank('No answers yet', 'The weak-topic list appears once students answer practice questions.')) +
       note('First attempts only, using corrected answer keys. A topic with few answers is marked, not hidden.') +
-      sec('Correct a question') + card(input('fixQid', 'Question ID') +
-        pick('fixType', 'Correction', [['KEY_CHANGE', 'Change the answer key'], ['GRACE', 'Give everyone the mark'], ['CANCEL', 'Cancel the question']]) +
+      sec('Report a wrong question') + card(input('fixQid', 'Question ID') +
+        pick('fixType', 'What is needed', [['KEY_CHANGE', 'Change the answer key'], ['GRACE', 'Give everyone the mark'], ['CANCEL', 'Cancel the question']]) +
         choose('fixAnswer', 'New answer (key change only)', ['A', 'B', 'C', 'D']) + text('fixReason', 'Reason')) +
-      actions(btn('Correct question', 'cgCorrect()')) +
-      note('Past answers are re-marked and the old result is kept in history. Coins already given are not changed.');
+      actions(btn('Send for approval', 'cgCorrect()')) +
+      note('No answer is re-marked until the report is approved in OPS.');
   });
 window.cgCorrect = () => {
   const qid = val('fixQid'), correction = val('fixType'), newAnswer = correction === 'KEY_CHANGE' ? val('fixAnswer') : '', reason = val('fixReason');
   if (!qid) return err('Enter the question ID.');
   if (correction === 'KEY_CHANGE' && !newAnswer) return err('Choose the new answer.');
   if (!reason) return err('Write the reason.');
-  write({ title: 'Correct question', body: `${qid}: ${correction === 'KEY_CHANGE' ? 'new answer ' + newAnswer : correction.toLowerCase()}. Past answers are re-marked.`,
-    action: 'correctQuestion', payload: { qid, correction, newAnswer, reason }, done: () => 'Correction saved.' });
+  submit({ type: 'QUESTION_CORRECTION', qid, correction, newAnswer, reason }, `${qid}: ${correction === 'KEY_CHANGE' ? 'new answer ' + newAnswer : correction === 'GRACE' ? 'give everyone the mark' : 'cancel the question'}. Nothing is re-marked until it is approved in OPS.`);
 };
 window.cgPreview = () => {
   const cls = sess.cls;
@@ -1319,10 +1311,11 @@ window.cgReview = () => {
 views.T09 = () => withData(heading('Assess', 'Daily review queue'),
   [['getQuestionBankSummary', {}], ['getDoubtQueue', {}], ['listStaffRequests', {}]], (bank, doubts, reqs) => {
     const open = (doubts.doubts || []).filter(d => !d.teacherReply).length;
-    return grid(stat('Open doubts', open), stat('Questions in bank', bank.totalQuestionsAvailable ?? '—'),
+    return grid(stat('Open doubts', open), stat('Approved questions', bank.vaultQuestionCount ?? '—'),
       stat('Corrections in review', (reqs.requests || []).filter(x => x.status === 'PendingReview' && /CORRECTION/.test(x.type)).length)) +
-      list(row('calendar', 'Test schedule', 'Plan a class test or cancel one', "openPage('T26')"),
-        row('file', 'Marks & feedback', 'Record a test score', "openPage('T10')"),
+      list(row('calendar', 'Planned tests', 'See them and enter marks', "openPage('T26')"),
+        row('file', 'Marks & feedback', 'One student, with feedback', "openPage('T10')"),
+        row('check', 'Homework', 'Who handed in the written work', "openPage('T28')"),
         row('book', 'Academic doubts', `${open} waiting`, "openPage('T11')"),
         row('check', 'Recovery intervention', 'Missed classes and tasks', "openPage('T12')"),
         row('file', 'Daily practice review', 'Question-level QA', "openPage('T08')"),
@@ -1333,38 +1326,63 @@ const TEST_TYPES = ['Unit Test', 'Weekly Test', 'Chapter Test', 'Cumulative Test
 /* The planned test whose marks are being entered, for this batch only. */
 const plannedTest = () => ui.markTest && ui.markTest.batchId === sess.batch ? ui.markTest : null;
 const TEST_STATES = { UPCOMING: 'Upcoming', ACTIVE: 'In progress', AWAITING_MARKS: 'Awaiting marks', CANCELLED: 'Cancelled' };
-Object.assign(SCREENS, { T26: ['Assess', 'Test schedule', 'Plan a class test or cancel one', 'listScheduledTests; saveScheduledTest; cancelScheduledTest', 'MASTER_ERP: Test_Schedule'] });
-views.T26 = () => inClass(heading('Test schedule', sess.cls ? label() : ''), sess.batch ? [['listScheduledTests', { batchId: sess.batch }]] : [], (live, r, res) => {
+Object.assign(SCREENS, { T26: ['Assess', 'Planned tests', 'Tests planned by the office', 'listScheduledTests', 'MASTER_ERP: Test_Schedule'] });
+views.T26 = () => inClass(heading('Planned tests', sess.cls ? label() : ''), sess.batch ? [['listScheduledTests', { batchId: sess.batch }]] : [], (live, r, res) => {
   if (!sess.batch) return needBatch();
-  const all = ui.tests = (res && res.tests || []).slice(-40), open = all.filter(x => x.state === 'UPCOMING' || x.state === 'ACTIVE');
-  return card(pick('schedType', 'Test type', TEST_TYPES) + input('schedDate', 'Date', 'date', `min="${todayIST()}"`) + input('schedStart', 'Starts', 'time') + input('schedEnd', 'Ends', 'time') +
-      input('schedChapter', 'Chapter') + input('schedMax', 'Full marks', 'number', 'min="1" step="0.5"') + pick('schedMust', 'Compulsory', [['yes', 'Yes'], ['no', 'No']], 'yes')) +
-    actions(btn('Review & schedule', 'cgSchedule()')) + note('Students of this batch see it in their Exam centre. No message is sent.') + sec('Planned tests') +
-    (all.length ? all.map((x, i) => card(`<div class="split"><h2>${esc(x.testType)} · ${esc(x.subject)}</h2>${pill(TEST_STATES[x.state] || x.state)}</div><p class="sub">${esc(x.date)} · ${esc(x.startTime)}–${esc(x.endTime)}${x.chapter ? ' · ' + esc(x.chapter) : ''}</p>` +
-      kv('Marks', `${x.marksSaved} saved`) + (x.cancelReason ? kv('Reason', x.cancelReason) : '') + (x.state === 'AWAITING_MARKS' || x.state === 'ACTIVE' ? actions(btn('Enter marks', `cgMarkTest(${i})`, 'secondary')) : ''))).join('') : blank('No test planned', 'Tests you schedule appear here.')) +
-    (open.length ? sec('Cancel a test') + card(choose('cancelTest', 'Test', open.map(x => [x.testId, `${x.testType} · ${x.subject} · ${x.date}`])) + input('cancelWhy', 'Reason')) + actions(btn('Cancel test', 'cgCancelTest()', 'secondary')) : '');
+  const all = ui.tests = (res && res.tests || []).slice(-40);
+  return (all.length ? all.map((x, i) => card(`<div class="split"><h2>${esc(x.testType)} · ${esc(x.subject)}</h2>${pill(TEST_STATES[x.state] || x.state)}</div><p class="sub">${esc(x.date)} · ${esc(x.startTime)}–${esc(x.endTime)}${x.chapter ? ' · ' + esc(x.chapter) : ''}</p>` +
+      kv('Marks', `${x.marksSaved} saved`) + (x.cancelReason ? kv('Reason', x.cancelReason) : '') + (x.state === 'AWAITING_MARKS' || x.state === 'ACTIVE' ? actions(btn('Enter marks', `cgBatchMarks(${i})`, 'secondary')) : ''))).join('') : blank('No test planned', 'Tests planned in OPS for this batch appear here.')) +
+    note('Tests are planned and cancelled in OPS.');
 });
-window.cgSchedule = () => {
-  const date = val('schedDate'), startTime = val('schedStart'), endTime = val('schedEnd'), testType = val('schedType'), maxMarks = Number(val('schedMax')), compulsory = val('schedMust') === 'yes';
-  if (!sess.cls || !sess.subject || !sess.batch) return err('Choose the class, subject and batch first.');
-  if (!date || !startTime || !endTime) return err('Enter the date, start time and end time.');
-  if (endTime <= startTime) return err('The end time must be after the start time.');
-  if (!(maxMarks > 0)) return err('Full marks must be above zero.');
-  ui.schedReq = ui.schedReq || 'TS-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8); // a resend after a lost reply is stored once
-  write({ title: 'Schedule this test?', body: `${testType}, ${sess.subject}, ${sess.batch}: ${date}, ${startTime} to ${endTime}, ${maxMarks} marks${compulsory ? ', compulsory' : ''}. No message is sent.`, action: 'saveScheduledTest',
-    payload: { classLevel: sess.cls, batchId: sess.batch, subject: sess.subject, chapter: val('schedChapter'), testType, date, startTime, endTime, maxMarks, compulsory, requestId: ui.schedReq },
-    done: () => { ui.schedReq = ''; return 'Test scheduled.'; } });
-};
-window.cgCancelTest = () => {
-  const testId = val('cancelTest'), reason = val('cancelWhy'), x = (ui.tests || []).find(t => t.testId === testId);
-  if (!x || !reason) return err('Choose the test and write the reason.');
-  write({ title: 'Cancel this test?', body: `${x.testType} · ${x.subject} on ${x.date}. Students see it as cancelled, with no message sent. It cannot be brought back; schedule a new one instead.`, action: 'cancelScheduledTest', payload: { testId, reason }, done: () => 'Test cancelled.' });
-};
-window.cgMarkTest = i => { const t = (ui.tests || [])[i]; openPage('T10'); ui.markTest = t || null; render(false); };
 /* Any other way into a screen starts without a planned test, so old details are never saved by accident. */
 { const goRaw = go, openRaw = openPage;
-  go = id => { ui.markTest = null; goRaw(id); };
-  openPage = id => { ui.markTest = null; openRaw(id); }; }
+  go = id => { ui.markTest = ui.listTest = null; ui.hwSet = ''; goRaw(id); };
+  openPage = id => { ui.markTest = ui.listTest = null; ui.hwSet = ''; openRaw(id); }; }
+
+/* ---- whole-class lists: marks of a planned test, homework handed in (S09-FR-002c, S08-FR-002e) ---- */
+Object.assign(SCREENS, {
+  T27: ['Assess', 'Marks for the batch', 'One list, saved together', 'getTestMarkList; saveBatchMarks', 'MASTER_ERP: Marks_Log'],
+  T28: ['Assess', 'Homework', 'Who handed in the written work', 'getHomeworkList; saveHomeworkList', 'MASTER_ERP: Homework_Handed_In']
+});
+ui.listTest = null; ui.hwSet = ''; ui.listRows = [];
+/* What was typed stays on the screen until it is saved or another list is opened. */
+const typed = (id, v) => { draft[id] = v; };
+window.cgTyped = typed;
+window.cgBatchMarks = i => { const x = (ui.tests || [])[i]; if (!x) return; openPage('T27'); ui.listTest = x; render(false); };
+views.T27 = () => { const x = ui.listTest;
+  if (!x) return heading('Marks for the batch', '') + blank('Choose a test', 'Open a planned test and choose Enter marks.') + actions(goBtn('Planned tests', 'T26'));
+  return withData(heading('Marks for the batch', `${x.testType} · ${x.subject} · ${x.date}`), [['getTestMarkList', { testId: x.testId }]], r => {
+    const rows = ui.listRows = r.students || [], left = rows.filter(s => !s.saved).length;
+    if (r.online) return notice('This is an online test. Its marks come by themselves when it is closed in OPS.');
+    return kv('Full marks', r.maxMarks) + card(rows.map((s, i) => { const v = draft['bm_' + i] ?? '';
+      return `<div class="kv"><span>${esc(s.name || 'Student')} · ${esc(s.rollNo)}</span>` + (s.saved ? `<b>${s.saved.absent ? 'Absent' : esc(s.saved.marks)}</b>`
+        : `<input id="bm_${i}" type="text" inputmode="decimal" maxlength="6" style="width:90px" aria-label="${esc('Marks of ' + (s.name || s.rollNo))}" value="${esc(v)}" oninput="cgTyped(this.id,this.value)">`) + '</div>'; }).join('')) +
+      (left ? note('Write A for a student who was absent. A row left empty is not saved, so you can finish later.') + actions(btn('Review and save', 'cgSaveBatchMarks()')) : note('Every student has a mark. To change one, send a marks correction.')) + actions(btn('One student, with feedback', 'cgOneMark()', 'secondary'));
+  }); };
+window.cgOneMark = () => { const t = ui.listTest; openPage('T10'); ui.markTest = t; render(false); };
+window.cgSaveBatchMarks = () => { const x = ui.listTest, entries = [], max = Number(x.maxMarks);
+  for (const [i, s] of ui.listRows.entries()) { const v = String(draft['bm_' + i] ?? '').trim();
+    if (s.saved || !v) continue;
+    if (/^a(b(sent)?)?$/i.test(v)) { entries.push({ rollNo: s.rollNo, absent: true }); continue; }
+    if (!/^\d{1,4}(\.\d{1,2})?$/.test(v) || (max > 0 && Number(v) > max)) return err(`${s.name || s.rollNo}: write marks from 0 to ${max}, or A for absent.`);
+    entries.push({ rollNo: s.rollNo, marks: Number(v) }); }
+  if (!entries.length) return err('Write the marks of at least one student.');
+  const away = entries.filter(e => e.absent).length;
+  write({ title: 'Save these marks?', body: `${entries.length - away} with marks, ${away} absent. Saved marks can only be changed by a correction request.`, action: 'saveBatchMarks', payload: { testId: x.testId, entries }, keep: true,
+    done: r => { Object.keys(draft).filter(k => /^bm_/.test(k)).forEach(k => delete draft[k]); return `${r.saved} saved.` + ((r.notChanged || []).length ? ` Already had another mark, so not changed: ${r.notChanged.join(', ')}.` : ''); } }); };
+
+views.T28 = () => inClass(heading('Homework', sess.cls ? label() : ''), sess.cls ? [['getHomeworkList', { classLevel: sess.cls, ...(ui.hwSet ? { packageId: ui.hwSet, batchId: sess.batch || '' } : {}) }]] : [], (live, r, res) => {
+  if (!ui.hwSet) { const sets = ui.hwSets = (res && res.sets) || [];
+    return sets.length ? list(...sets.map((s, i) => row('file', `Written work · ${niceDate(s.date)}`, s.checked ? `${s.handedIn} of ${s.checked} handed in` : 'Not checked yet', `cgHomework(${i})`))) + note('Homework is the written practice sent to the whole class.') : blank('No homework yet', 'Written practice for this class appears here after it is sent.'); }
+  const rows = ui.listRows = (res && res.students) || [];
+  return card(kv('Sent on', niceDate(res.set.date)) + `<p class="sub">${esc(res.set.question)}</p>`) + (rows.length ? card(rows.map((s, i) => { const on = 'hw_' + i in draft ? draft['hw_' + i] : s.handedIn === true;
+      return `<label class="kv" for="hw_${i}"><span>${esc(s.name || 'Student')} · ${esc(s.rollNo)}</span><input id="hw_${i}" type="checkbox" ${on ? 'checked' : ''} onchange="cgTyped(this.id,this.checked)"></label>`; }).join('')) + actions(btn('Save list', 'cgSaveHomework()'), btn('All homework', 'cgHomework(-1)', 'secondary')) +
+    note('Tick who handed in. The others are saved as not handed in, and each student sees only their own. You can change it later. It gives no marks.') : blank('No active students', 'This class has no active students.'));
+});
+window.cgHomework = i => { const s = (ui.hwSets || [])[i]; Object.keys(draft).filter(k => /^hw_/.test(k)).forEach(k => delete draft[k]); ui.hwSet = s ? s.packageId : ''; render(false); };
+window.cgSaveHomework = () => { const list_ = ui.listRows.map((s, i) => ({ rollNo: s.rollNo, handedIn: !!('hw_' + i in draft ? draft['hw_' + i] : s.handedIn === true) })), n = list_.filter(x => x.handedIn).length;
+  write({ title: 'Save this homework list?', body: `${n} handed in, ${list_.length - n} not handed in.`, action: 'saveHomeworkList', payload: { classLevel: sess.cls, packageId: ui.hwSet, list: list_ }, keep: true, done: () => { Object.keys(draft).filter(k => /^hw_/.test(k)).forEach(k => delete draft[k]); return 'Homework list saved.'; } }); };
+
 
 views.T10 = () => inClass(heading('Marks & feedback', sess.cls ? label() : ''), [], (live, r) => {
   const roll = q('markRoll'), t = plannedTest() || {};
@@ -1444,7 +1462,7 @@ views.T13 = () => withData(heading('Students', sess.cls ? `Class ${sess.cls} aca
   found = activeOf(r);
   const marks = todaysMarks(r), chipOf = s => { const m = marks[String(s.Roll_No)]; return m ? pill(MARK_WORDS[m] || m, m === 'P' ? 'good' : 'warn') : ''; };
   if (!found.length) return blank('No active students', 'Choose another class.') + actions(goBtn('Choose class', 'T23'));
-  return `<div class="toolbar"><input id="studentSearch" aria-label="Search students" placeholder="Name or roll number" oninput="searchRows('studentSearch')"></div>` +
+  return `<div class="toolbar"><input id="studentSearch" aria-label="Search students" placeholder="Name or roll number" oninput="searchRows('studentSearch')"></div>` + list(row('alert', 'Who needs attention', 'Students who keep missing classes', "openPage('T20')")) +
     card(found.map((s, i) => `<div data-search="${esc((nameOf(s) + ' ' + s.Roll_No).toLowerCase())}">` +
       row('users', nameOf(s), `${s.Roll_No} · Class ${classOf(s.Class)} · ${s.Board || 'Board not recorded'}`, `cgStudent(${i})`, chipOf(s)) + '</div>').join('') +
       '<div id="noMatches" class="hide empty">No matching students</div>', 'flush');
@@ -1465,13 +1483,21 @@ views.T14 = () => {
   const here = att.filter(a => /^[PL]$/i.test(a.Status)).length;
   return card(chooser) + card(kv('Roll number', s.Roll_No || roll) + kv('Class', classOf(s.Class) || '—') + kv('Board', s.Board || 'Not recorded') +
         kv('Batch', s.Batch_ID || '—') + kv('Status', s.Status || '—') + kv('Attendance in recent records', att.length ? `${here} of ${att.length}` : 'No recent records') +
-        kv('Mastery', 'Not computed') + kv('Parent contact', parent || 'Not recorded')) +
+        kv('Parent contact', parent || 'Not recorded')) +
       list(row('check', 'Recovery intervention', 'Missed classes and tasks', "openPage('T12')"), row('book', 'Academic doubts', 'Teacher queue', "openPage('T11')")) +
-      goodWork() + revisionControls(roll) + midSessionBacklog() + answerFlags(roll) + monthlyReport(roll) + note('Teacher does not modify finance, enrollment or role policies.');
+      strength(roll) + goodWork() + revisionControls(roll) + answerFlags(roll) + note('Teacher does not modify finance, enrollment or role policies.');
   });
 };
+/* Read when asked: the same figures the student sees, from recorded practice answers. */
+function strength(roll) {
+  const got = draft['strength_' + roll];
+  return sec('Strength by topic') + card(actions(btn('Show strength', 'cgStrength()', 'secondary')) + (got === undefined ? '' : !got.length ? note('No practice answers yet.')
+    : got.slice(0, 12).map(x => kv([x.topic, x.subtopic].filter(Boolean).join(' · ') || x.chapter, x.text)).join(''))) + note('From practice answers only, weakest first. A topic with few answers says so.');
+}
+window.cgStrength = () => { const rollNo = q('studentRoll', sess.student); ask('getStudentStrength', { rollNo }, r => { draft['strength_' + rollNo] = r.topics || []; }); };
 /* Coins for good work in class. The server decides the amount and the monthly limit. */
 function goodWork() {
+  const c = load('getCapabilities', {}).value; if (!c || !c.coinAwardsEnabled) return '';
   return sec('Good work in class') + card(pick('workReason', 'For', GOOD_WORK.map(x => [x, x]), q('workReason', GOOD_WORK[0])) + actions(btn('Give coins', 'cgGoodWork()'))) + note('The amount and the monthly limit are the ones set by the owner.');
 }
 const GOOD_WORK = ['Good answer in class', 'Solved on the board', 'Helped another student', 'Good homework'];
@@ -1482,19 +1508,6 @@ window.cgGoodWork = () => {
   if (!ui.work || ui.work.key !== key) ui.work = { key, id: 'GW-' + crypto.randomUUID() };
   write({ title: 'Give coins', body: `${rollNo}: ${reason}.`, action: 'awardSmartboardCoins', keep: true, payload: { rollNo, reason, requestId: ui.work.id },
     done: r => { ui.work = null; return `${r.coinsAdded} coins given to ${r.rollNo}.`; } });
-};
-/* Topics taught before a mid-session admission become recovery tasks (Q04). The server checks paid access. */
-function midSessionBacklog() {
-  return sec('Joined mid-session') + card(input('backStart', 'Session start date', 'date') + input('backSubjects', 'Paid subjects, separated by commas', 'text') +
-    input('backJoined', 'Admission date (only if no enrollment record)', 'date') + actions(btn('Make backlog plan', 'cgMakeBacklog()', 'secondary')));
-}
-window.cgMakeBacklog = () => {
-  const rollNo = q('studentRoll', sess.student), sessionStartDate = val('backStart'), admissionDate = val('backJoined');
-  const subjects = val('backSubjects').split(',').map(v => v.trim()).filter(Boolean);
-  if (!sessionStartDate || !subjects.length) return err('Give the session start date and the paid subjects.');
-  write({ title: 'Make backlog plan', body: `${rollNo}: recovery tasks for ${subjects.join(', ')} topics taught before admission.`, action: 'generateMidSessionDiagnosticBacklog', keep: true,
-    payload: { rollNo, sessionStartDate, subjects, admissionDate },
-    done: r => `${r.created} task(s) added, ${r.skipped} already issued or without a topic. Joined ${r.admissionDate}.` + (r.unconfirmedSessions ? ` ${r.unconfirmedSessions} class(es) have no recorded outcome.` : '') });
 };
 /* Teacher controls over one student's spaced revision (DEC-04J). */
 function revisionControls(roll) {
@@ -1533,27 +1546,6 @@ window.cgReviewFlag = () => {
     action: 'reviewAnswerFlag', keep: true, payload: { rollNo, date, verdict, reason },
     done: () => { delete draft['flags_' + rollNo]; return 'Result saved.'; } });
 };
-/* The box is named after the student and month, so one student's draft can never be approved for another. */
-function monthlyReport(roll) {
-  const month = q('reportMonth', todayIST().slice(0, 7)), id = 'report_' + roll + '_' + month;
-  return sec('Monthly report') + card(input('reportMonth', 'Month', 'month', 'onchange="render(false)"', month) +
-    actions(btn('Make draft', 'cgDraftReport()', 'secondary')) +
-    (draft[id] === undefined ? '' : text(id, 'Report text (edit before approving)') + actions(btn('Approve report', 'cgApproveReport()')))) +
-    note('Approving only saves the report. Nothing is sent to the parent.');
-}
-const reportTarget = () => ({ rollNo: q('studentRoll', sess.student), month: val('reportMonth') });
-window.cgDraftReport = () => {
-  const t = reportTarget();
-  if (!t.month) return err('Choose the month.');
-  ask('draftMonthlyReport', t, res => { draft['report_' + t.rollNo + '_' + t.month] = res.text; });
-};
-window.cgApproveReport = () => {
-  const t = reportTarget(), body = val('report_' + t.rollNo + '_' + t.month);
-  if (!body) return err('Make a draft and check the text first.');
-  if (body.length > 4000) return err('A report is limited to 4000 characters.');
-  write({ title: 'Approve report', body: `Save the ${t.month} report for ${t.rollNo}. Nothing is sent.`, action: 'approveMonthlyReport', keep: true,
-    payload: { rollNo: t.rollNo, month: t.month, text: body }, done: () => 'Report approved and saved. Nothing was sent.' });
-};
 window.cgPickStudent = v => { sess.student = v; render(false); };
 
 /* ---- More ---- */
@@ -1562,9 +1554,12 @@ views.T15 = () => CGPrefs.tip('T15') + heading('More', 'Secondary daily tasks') 
     row('file', 'Class change', 'No-class, postponed and replacement requests', "openPage('T16')"),
     row('file', 'Notice preparation', 'In-app class notice', "openPage('T17')"),
     row('book', 'Feature availability', 'What is switched on', "openPage('T18')"),
-    row('book', 'Daily briefing', 'Open items in one place', "openPage('T20')")) +
+    ...((load('getCapabilities', {}).value || {}).isAdmin && CGNet.inTelegram() ? [row('settings', 'Open OPS', 'Admissions, fees, timetable and settings', 'cgOpenOps()')] : [])) +
   card('<h3>Appearance</h3>' + filters(['light', 'dark', 'system'], theme, 'setThemeAndRender')) + sec('Your settings') + CGPrefs.settingsCard() +
   note('Fee, coin, annual planner, integration and backup controls are intentionally absent.');
+
+/* The entry page asks the server for the role again, then opens OPS. Only the owner sees this. */
+window.cgOpenOps = () => location.replace('./?app=ops');
 
 const markWord = (x, v) => x.type === 'ATTENDANCE_CORRECTION' && MARK_WORDS[v] || niceDate(v);
 function requestList(res) {
@@ -1627,10 +1622,15 @@ views.T18 = () => withData(heading('Feature availability', 'Reported by the serv
   notice('Typed questions go to a teacher. AI answers, Red Pen and voice doubts stay off until their approvals are complete.') +
   actions(goBtn('Manual marking', 'T10')));
 
-views.T20 = () => withData(heading('Daily briefing', 'Open items in one place'), [['getDailyBriefing', {}]], b =>
-  card((b.items || []).map(i => kv(i.label, i.available ? String(i.count) : 'Not available')).join('')) +
-  (b.items || []).filter(i => (i.students || []).length).map(i => card(`<h3>${esc(i.label)}</h3>` +
-    i.students.map(s => kv(`${s.name} (${s.rollNo}${s.classLevel ? ', Class ' + s.classLevel : ''})`, `${s.missed} missed`)).join(''))).join('') + note('Generated ' + (b.generatedAt || '')));
+/* Only what Today does not already show: students who keep missing classes. */
+Object.assign(SCREENS, { T20: ['Students', 'Who needs attention', 'Students who keep missing classes', 'getDailyBriefing', 'Attendance_Logs; Class_Sessions'] });
+views.T20 = () => withData(heading('Who needs attention', 'Students who keep missing classes'), [['getDailyBriefing', {}]], b => {
+  const items = (b.items || []).filter(i => ['missedClasses', 'repeatAbsences'].includes(i.key));
+  return card(items.map(i => kv(i.label, i.available ? String(i.count) : 'Not available')).join('')) +
+    items.filter(i => (i.students || []).length).map(i => card(`<h3>${esc(i.label)}</h3>` +
+      i.students.map(s => kv(`${s.name} (${s.rollNo}${s.classLevel ? ', Class ' + s.classLevel : ''})`, `${s.missed} missed`)).join(''))).join('') +
+    list(row('check', 'Recovery intervention', 'Missed classes and tasks', "openPage('T12')")) + note('Generated ' + (b.generatedAt || ''));
+});
 
 views.T21 = () => inClass(heading('Attendance correction', sess.cls ? label() : 'Original record retained'), [REQUESTS('ATTENDANCE_CORRECTION')], (live, r, reqs) =>
   card(choose('corrRoll', 'Student', rollPairs(activeOf(r))) + input('corrDate', 'Class date', 'date') +

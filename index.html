@@ -60,7 +60,8 @@ if(/PILOT_NOT_ENROLLED/.test(err))return show('Not in the pilot group yet','The 
 if(/SERVER_BUSY|TOO_MANY_REQUESTS|Service .*failed/.test(err))return show('The server is busy','Many people are using the app right now. Please try again shortly.',{retry:true,ref:ref()});
 // Role is decided by the server from signed initData. This redirect is only a convenience: every page re-checks on every call.
 let page;
-if(r&&r.role==='ADMIN')page='ops'; else if(r&&r.role==='SUB_ADMIN')page='teacher'; else if(r&&(r.role==='STUDENT'||r.requiresClaimCode))page='student';
+// The owner teaches from the phone and runs the office on a computer. Each page has a button to the other one.
+if(r&&r.role==='ADMIN')page=/^(ios|android)/.test(String(tg.platform||''))?'teacher':'ops'; else if(r&&r.role==='SUB_ADMIN')page='teacher'; else if(r&&(r.role==='STUDENT'||r.requiresClaimCode))page='student';
 else if(r&&r.role==='FORMER_STUDENT')return show('Your course has ended','This account no longer has access to the app. Contact the institute if this is a mistake.');
 else if(/STUDENT_NOT_FOUND|NOT_REGISTERED|UNREGISTERED/.test(err)||(r&&r.ok!==false&&!r.role))return show('This account is not registered','Your Telegram account is not linked to an enrolled student or staff member. Ask the institute for a link code.');
 else return show('Something went wrong','The server could not open the app for this account.',{retry:true,ref:ref()});
