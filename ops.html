@@ -831,11 +831,18 @@ function withData(head, wants, draw) {
   if (got.some(e => !('value' in e))) return head + CGNet.skeleton(slow);
   return head + draw(...got.map(e => e.value));
 }
+/* For a menu page: the rows are drawn at once and only the numbers wait. draw gets {} for a read still on its way, and `waiting` last. */
+function withCounts(head, wants, draw) {
+  const got = wants.map(w => load(w[0], w[1]));
+  if (got.some(e => e.error)) return withData(head, wants, draw);
+  return head + draw(...got.map(e => 'value' in e ? e.value : {}), got.some(e => !('value' in e)));
+}
 
 /* ---- form helpers ---- */
 const q = (id, def = '') => draft[id] === undefined ? def : draft[id];
 const val = id => { const e = document.getElementById(id); return e ? String(e.value).trim() : ''; };
-const input = (id, label, type = 'text', extra = '', def = '') => field(id, label, q(id, def), type, extra);
+/* Some browsers draw today's date in an empty date box. `required` lets the style below mark it as empty; nothing is sent by it. */
+const input = (id, label, type = 'text', extra = '', def = '') => field(id, label, q(id, def), type, /^(date|time|datetime-local|month)$/.test(type) ? extra + ' required' : extra);
 const text = (id, label, def = '') => area(id, label, q(id, def));
 /* pairs: [[value,label], …] or plain strings. after() runs on change, for screens that depend on it. */
 function pick(id, label, pairs, def = '', after = '') {
@@ -955,13 +962,19 @@ function install(roleText, shell) {
     $('roletext').textContent = roleText();
   };
   const goWas = go, openWas = openPage;
-  go = function (id) { if (id === REVIEW) return; flash = ''; goWas(id); };
+  go = function (id) { if (id === REVIEW) return; flash = ''; if (typeof ui === 'object' && ui.find) ui.find = ''; goWas(id); }; // a search belongs to the list it was typed in
+  /* A missing field takes the focus and moves the page, so the message is also shown over the page. */
+  const errWas = err;
+  err = function (s) { errWas(s); toast(s); };
   openPage = function (id) { if (id === REVIEW) return; flash = ''; openWas(id); };
   document.querySelector('.ribbon')?.remove();
   for (const b of document.querySelectorAll('.top button')) if (/REVIEW/.test(b.getAttribute('onclick') || '')) b.remove();
   document.getElementById('confirm').textContent = 'Confirm';
   /* Only the Teacher design has a toast helper to reset. */
   if (typeof clearTeacherToast === 'function') clearTeacherToast();
+  const dateStyle = document.createElement('style');
+  dateStyle.textContent = '.field:has(input:is([type=date],[type=time],[type=datetime-local],[type=month]):invalid) label::after{content:" · not chosen";font-weight:400;opacity:.7}';
+  document.head.appendChild(dateStyle);
   /* The staff theme choice is kept on this device (the design did not keep it). */
   const setThemeWas = setTheme;
   setTheme = function (t) { setThemeWas(t); CGNet.local.set('cg-staff-theme', t); };
@@ -974,7 +987,7 @@ function install(roleText, shell) {
   CGNet.lifecycle({ clear: () => cache.clear(), redraw: () => render(false) });
 }
 
-return { call, load, withData, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, install, DAYS, weekSlots, slotsToday, slotNow, taskState, taskChange,
+return { call, load, withData, withCounts, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, install, DAYS, weekSlots, slotsToday, slotNow, taskState, taskChange,
   clearCache: () => cache.clear(), setFlash: m => { flash = m; } };
 })();
 </script><script>
@@ -984,7 +997,7 @@ return { call, load, withData, write, ask, q, val, input, text, pick, choose, li
  * grant) is a review proposal or a disabled control. Nothing here sends a message. */
 (() => {
 'use strict';
-const { load, withData, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, DAYS, weekSlots, taskState, taskChange } = CG;
+const { load, withData, withCounts, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, DAYS, weekSlots, taskState, taskChange } = CG;
 CGPrefs.init({ role: 'admin', call: CG.call, rerender: () => render(false) });
 CGPrefs.load();
 const ui = { lead: '', roll: '', feeRoll: '', issue: '', cfgKey: '', adm: {}, dup: null, preview: null, quote: {}, resume: {},
@@ -1192,7 +1205,7 @@ window.cgSaveEdit = separate => {
     payload.duplicateDecision = { action: 'CREATE_SEPARATE', reason: val('edDupReason'), reviewedIds: ui.dup.candidates.map(c => c.id) };
   }
   send({ title: 'Save these changes?', body: `${Object.keys(changes).length} field(s) on ${ui.editLead}. The old values stay in history. No message is sent.`, action: 'updateInquiry', payload,
-    refused: b => b.candidates && b.candidates.length ? (ui.dup = { candidates: b.candidates }, true) : false,
+    refused: showDuplicates,
     done: r => { const id = ui.editLead; ui.editLead = null; ui.dup = null; ui.lead = id; current = 'O03'; return `Saved ${r.fields.length} change(s) to ${id}.`; } });
 };
 views.O02 = () => ui.editLead ? editView() : withData(heading('New inquiry', 'Essential fields first. Possible duplicates are shown before saving.'), [['getIntakeOptions', {}]], o => {
@@ -1207,9 +1220,11 @@ views.O02 = () => ui.editLead ? editView() : withData(heading('New inquiry', 'Es
     input('followUpAt', 'Next follow-up (IST)', 'datetime-local') + pick('demoRequested', 'Demo requested', [['no', 'No'], ['yes', 'Yes']]) +
     text('leadNotes', 'Notes') + (ui.dup ? '' : actions(btn('Check & save', 'cgCreate(false)'))));
 });
+/* The duplicate card is drawn above the form, so the page goes to the top to show it. */
+const showDuplicates = b => { if (!(b.candidates && b.candidates.length)) return false; ui.dup = { candidates: b.candidates }; setTimeout(() => { $('content').scrollTop = 0; }, 0); return true; };
 const utc = id => val(id) ? new Date(val(id) + ':00+05:30').toISOString() : '';
 window.cgCreate = separate => {
-  if (!need([['leadName', 'Student name'], ['parentName', 'Parent name'], ['contactNumber', 'Contact number'], ['leadClass', 'Class'], ['leadBoard', 'Board'], ['leadSession', 'Session']])) return;
+  if (!need([['leadName', 'Student name'], ['parentName', 'Parent name'], ['contactNumber', 'Contact number'], ['leadClass', 'Class'], ['leadBoard', 'Board'], ['leadSession', 'Session'], ['leadCourse', 'Course'], ['contactPref', 'Contact preference']])) return;
   const payload = { studentName: val('leadName'), parentName: val('parentName'), contactNumber: val('contactNumber'), parentMobile: val('parentMobile'),
     classLevel: val('leadClass'), board: val('leadBoard'), session: val('leadSession'), courseInterest: val('leadCourse'), contactPreference: val('contactPref'),
     schoolCollege: val('schoolCollege'), locality: val('locality'), preferredBatch: val('preferredBatch'), leadSource: val('leadSource'),
@@ -1219,7 +1234,7 @@ window.cgCreate = separate => {
     payload.duplicateDecision = { action: 'CREATE_SEPARATE', reason: val('dupReason'), reviewedIds: ui.dup.candidates.map(c => c.id) };
   }
   send({ title: 'Save this inquiry?', body: `${payload.studentName} · Class ${payload.classLevel} ${payload.board}. No message is sent.`, action: 'createInquiry', payload,
-    refused: b => b.candidates && b.candidates.length ? (ui.dup = { candidates: b.candidates }, true) : false,
+    refused: showDuplicates,
     done: r => { ui.dup = null; ui.lead = r.enquiryId; return `Inquiry ${r.enquiryId} saved.` + (r.referral && r.referral !== 'NONE' ? ' Referral: ' + r.referral + (r.referralError ? ' (' + r.referralError + ')' : '') : ''); } });
 };
 
@@ -1646,8 +1661,8 @@ views.O36 = () => withData(heading('Referral reconciliation', 'Read only'), [['g
 window.cgDiff = i => { ui.claim = differences[i].referralId; openPage('O34'); };
 
 /* ============ Academic operations ============ */
-views.O15 = () => withData(heading('Academic operations', 'Long-term setup lives here'), [['getWeeklyTimetable', {}]], tt =>
-  cols(sec('Classes') + list(row('calendar', 'Calendar and batch schedules', `${(tt.timetable || []).length} timetable slots`, "openPage('O16')"), row('calendar', 'Academic calendar', 'Holidays, exams and events', "openPage('O77')"), row('clock', 'Forgotten class', 'Record a class or attendance from an earlier day', "openPage('O60')"),
+views.O15 = () => withCounts(heading('Academic operations', 'Long-term setup lives here'), [['getWeeklyTimetable', {}]], (tt, waiting) =>
+  cols(sec('Classes') + list(row('calendar', 'Calendar and batch schedules', waiting ? 'Weekly timetable' : `${(tt.timetable || []).length} timetable slots`, "openPage('O16')"), row('calendar', 'Academic calendar', 'Holidays, exams and events', "openPage('O77')"), row('clock', 'Forgotten class', 'Record a class or attendance from an earlier day', "openPage('O60')"),
       row('check', 'Classplus tasks', 'Manual confirmation', "openPage('O19')")) +
     sec('Syllabus and material') + list(row('book', 'Syllabus list', 'Add, remove or rename topics', "openPage('O62')"), row('check', 'Compare with the board', 'Find chapters that differ', "openPage('O88')"), row('book', 'Curriculum review', 'Topic IDs and earlier records', "openPage('O17')"),
       row('book', 'Curriculum versions', 'Earlier syllabus versions and rollback', "openPage('O59')"), row('file', 'Resource catalogue', 'Draft and publish', "openPage('O18')")),
@@ -2408,7 +2423,7 @@ ui.pay = null; ui.receiptId = ''; ui.receipt = null; ui.report = null;
 views.O11 = () => withData(heading('Finance', 'Server ledger totals'), [['getFeeStatement', {}], DASH], (all, d) => {
   const t = all.totals || {}, f = d.flags || {};
   const chosen = ui.feeRoll ? withData(sec('Selected · ' + ui.feeRoll), [statement(ui.feeRoll), ['getStudentFeeLedger', { rollNo: ui.feeRoll }]], (s, led) =>
-    chainNote(s.ledgerChain) + heldNote(s) + grid(stat('Billed', s.billing.known ? money(s.billing.billedINR) : 'Unknown', s.billing.source), stat('Settled', money(s.settledINR)), stat('Outstanding', money(s.outstandingINR)), stat('Advance', money(s.advanceINR))) +
+    chainNote(s.ledgerChain) + heldNote(s) + grid(stat('Billed', s.billing.known ? money(s.billing.billedINR) : 'Unknown', s.billing.source ? 'From ' + words(s.billing.source).toLowerCase() : ''), stat('Settled', money(s.settledINR)), stat('Outstanding', money(s.outstandingINR)), stat('Advance', money(s.advanceINR))) +
     table(['Date', 'Type', 'Amount'], (led.ledger || []).map(e => [dayIST(e.Date || e.Timestamp), e.Integrity ? `${words(e.Type)} · ${words(e.Integrity)}` : words(e.Type), money(e.Amount_Rs)]))) : '';
   return chainNote(all.ledgerChain || d.ledgerChain) + heldNote(all) +
     grid(stat('Billed (billing-known students only)', money(t.billedINR), t.billingUnknown ? `${t.billingUnknown} without known billing` : ''), stat('Settled (all students)', money(t.settledAllINR != null ? t.settledAllINR : t.settledINR)), stat('Outstanding (billing-known students only)', money(t.outstandingINR))) +
@@ -2416,7 +2431,7 @@ views.O11 = () => withData(heading('Finance', 'Server ledger totals'), [['getFee
       kv('Duplicate cash rule', f.cashDuplicatePolicy || 'CONFIRM') + kv('Not approved (refused by the server)', (d.unapprovedTypes || []).map(words).join(', '))) +
     ((d.syncQueue || []).length || (d.discrepancies || []).length || (d.duplicateReferences || []).length
       ? notice(`${(d.syncQueue || []).length} pending sheet updates · ${(d.discrepancies || []).length} mismatches · ${(d.duplicateReferences || []).length} duplicate references. Open recovery.`) : note('No pending sheet updates, mismatches or duplicate references.')) +
-    chosen + cols(sec('Ledger and receipts') + list(row('wallet', 'Record fee payment', f.opsRecording ? 'Ledger entry with receipt' : 'Off (owner switch)', "openPage('O47')"),
+    cols(sec('Ledger and receipts') + list(row('wallet', 'Record fee payment', f.opsRecording ? 'Ledger entry with receipt' : 'Off (owner switch)', "openPage('O47')"),
       row('file', 'Fee receipt', 'Preview, print, resend', "openPage('O48')"),
       row('wallet', 'Add charge or concession', (d.concessions || {}).enabled ? 'Registration, material, discount, late fee' : 'Off (owner switch)', "openPage('O54')"),
       row('calendar', 'Record a payment promise', 'Holds late fees until the date', "openPage('O55')"),
@@ -2433,7 +2448,7 @@ views.O11 = () => withData(heading('Finance', 'Server ledger totals'), [['getFee
       row('users', 'Student fee account', 'Plan, charges, discounts and corrections', "openPage('O65')"),
       row('file', 'Make fee bills', 'Look first, then make', "openPage('O66')"),
       row('clock', 'Late fees', 'Suggested; you approve', "openPage('O67')")) +
-    sec('Students') + feeList(all);
+    chosen + sec('Students') + feeList(all); // below the menu: it loads later and must not move the rows
 });
 
 /* ---- record a payment ---- */
@@ -2779,11 +2794,11 @@ const ITEM_WORD = { FEE_BILL: 'Fee', FEE_CHARGE: 'Charge', LATE_FEE: 'Late fee',
 const chargeLabel = i => (/\[([^\]]+)\]/.exec(str(i.reason)) || [])[1];
 views.O65 = () => onFee('Student fee account', 'Plan, bills, charges and discounts', [r => ['getStudentFeeAccount', { rollNo: r }], () => versions(PRICE_KEY)], (a, pv) => {
   const items = parsed(approved(pv)) || [], nameOf = c => (items.find(p => p.code === c) || {}).name || words(c), plans = items.filter(p => p.kind === 'TUITION' && p.active), once_ = items.filter(p => p.kind === 'ONE_TIME' && p.active);
-  const p = a.plan, running = p && !p.stopped, title = i => i.type === 'DISCOUNT' && /\[Referral coins\]/.test(str(i.reason)) ? 'Discount from Referral coins' : i.type === 'FEE_BILL' ? nameOf(i.code) : i.type === 'FEE_CHARGE' ? chargeLabel(i) || nameOf(i.code) : ITEM_WORD[i.type] || words(i.type);
+  const p = a.plan, none = !p && !a.items.length, running = p && !p.stopped, title = i => i.type === 'DISCOUNT' && /\[Referral coins\]/.test(str(i.reason)) ? 'Discount from Referral coins' : i.type === 'FEE_BILL' ? nameOf(i.code) : i.type === 'FEE_CHARGE' ? chargeLabel(i) || nameOf(i.code) : ITEM_WORD[i.type] || words(i.type);
   ui.feeItems = a.items; ui.feeCoins = a.referralCoins; ui.coinWorth = a.coinValueINR;
   const open_ = a.items.find(i => i.entryId === ui.feeItem), coins = i => /\[Referral coins\]/.test(str(i.reason)), over = p && p.stopped && str(p.lastDate) <= str(a.today);
   return cols(card(kv('Student', a.name) + (a.left ? kv('Status', 'Has left') : '') + (ui.code && ui.code.roll === ui.feeRoll ? kv('Claim code (shown once)', `${ui.code.code} until ${ui.code.expires || '—'}`) : '') + kv('Plan', !p ? 'No plan yet' : nameOf(p.code) + (p.manualINR === null ? '' : ` · ${money(p.manualINR)} set by hand`)) + (p ? kv(p.stopped ? 'Stopped, last day' : 'Started', feeDay(p.stopped ? p.lastDate : p.from)) : '') +
-      (a.billedThrough ? kv('Billed up to', feeDay(a.billedThrough)) : '')) + grid(stat('Billed', money(a.billedINR)), stat('Paid', money(a.settledINR)), stat('Outstanding', money(a.outstandingINR)), stat('Advance', money(a.advanceINR))) +
+      (a.billedThrough ? kv('Billed up to', feeDay(a.billedThrough)) : '')) + grid(stat('Billed', none ? 'No plan yet' : money(a.billedINR)), stat('Paid', money(a.settledINR)), stat('Outstanding', none ? 'No plan yet' : money(a.outstandingINR)), stat('Advance', none && a.advanceINR == null ? 'No plan yet' : money(a.advanceINR))) +
     sec('Bills, charges and discounts') + (a.items.length ? list(...a.items.map((i, n) => row('wallet', `${title(i)} · ${signed(i.amountINR)}`,
       [feeDay(i.dueDate), i.changed ? `first ${signed(i.firstINR)}` : '', i.unpaidINR > 0 ? `unpaid ${money(i.unpaidINR)}` : '', i.billReduced ? 'CHECK: its bill was reduced later' : ''].filter(Boolean).join(' · '), `cgFeeItem(${n})`))) + note('Choose an item to correct or cancel it.') : empty('Nothing billed yet.')) +
     (open_ ? form(`<h2>Correct: ${esc(title(open_))}</h2>` + kv('Now', money(Math.abs(open_.amountINR))) + input('ciAmount', 'Correct amount (₹). 0 cancels it.', 'text', 'inputmode="decimal"') + input('ciReason', 'Reason') + (coins(open_) ? note('This discount came from coins, so it can only be cancelled with 0. The coins go back to the student.') : '') +

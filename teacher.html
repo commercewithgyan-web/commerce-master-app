@@ -647,11 +647,18 @@ function withData(head, wants, draw) {
   if (got.some(e => !('value' in e))) return head + CGNet.skeleton(slow);
   return head + draw(...got.map(e => e.value));
 }
+/* For a menu page: the rows are drawn at once and only the numbers wait. draw gets {} for a read still on its way, and `waiting` last. */
+function withCounts(head, wants, draw) {
+  const got = wants.map(w => load(w[0], w[1]));
+  if (got.some(e => e.error)) return withData(head, wants, draw);
+  return head + draw(...got.map(e => 'value' in e ? e.value : {}), got.some(e => !('value' in e)));
+}
 
 /* ---- form helpers ---- */
 const q = (id, def = '') => draft[id] === undefined ? def : draft[id];
 const val = id => { const e = document.getElementById(id); return e ? String(e.value).trim() : ''; };
-const input = (id, label, type = 'text', extra = '', def = '') => field(id, label, q(id, def), type, extra);
+/* Some browsers draw today's date in an empty date box. `required` lets the style below mark it as empty; nothing is sent by it. */
+const input = (id, label, type = 'text', extra = '', def = '') => field(id, label, q(id, def), type, /^(date|time|datetime-local|month)$/.test(type) ? extra + ' required' : extra);
 const text = (id, label, def = '') => area(id, label, q(id, def));
 /* pairs: [[value,label], …] or plain strings. after() runs on change, for screens that depend on it. */
 function pick(id, label, pairs, def = '', after = '') {
@@ -771,13 +778,19 @@ function install(roleText, shell) {
     $('roletext').textContent = roleText();
   };
   const goWas = go, openWas = openPage;
-  go = function (id) { if (id === REVIEW) return; flash = ''; goWas(id); };
+  go = function (id) { if (id === REVIEW) return; flash = ''; if (typeof ui === 'object' && ui.find) ui.find = ''; goWas(id); }; // a search belongs to the list it was typed in
+  /* A missing field takes the focus and moves the page, so the message is also shown over the page. */
+  const errWas = err;
+  err = function (s) { errWas(s); toast(s); };
   openPage = function (id) { if (id === REVIEW) return; flash = ''; openWas(id); };
   document.querySelector('.ribbon')?.remove();
   for (const b of document.querySelectorAll('.top button')) if (/REVIEW/.test(b.getAttribute('onclick') || '')) b.remove();
   document.getElementById('confirm').textContent = 'Confirm';
   /* Only the Teacher design has a toast helper to reset. */
   if (typeof clearTeacherToast === 'function') clearTeacherToast();
+  const dateStyle = document.createElement('style');
+  dateStyle.textContent = '.field:has(input:is([type=date],[type=time],[type=datetime-local],[type=month]):invalid) label::after{content:" · not chosen";font-weight:400;opacity:.7}';
+  document.head.appendChild(dateStyle);
   /* The staff theme choice is kept on this device (the design did not keep it). */
   const setThemeWas = setTheme;
   setTheme = function (t) { setThemeWas(t); CGNet.local.set('cg-staff-theme', t); };
@@ -790,7 +803,7 @@ function install(roleText, shell) {
   CGNet.lifecycle({ clear: () => cache.clear(), redraw: () => render(false) });
 }
 
-return { call, load, withData, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, install, DAYS, weekSlots, slotsToday, slotNow, taskState, taskChange,
+return { call, load, withData, withCounts, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, install, DAYS, weekSlots, slotsToday, slotNow, taskState, taskChange,
   clearCache: () => cache.clear(), setFlash: m => { flash = m; } };
 })();
 </script><script>
@@ -799,7 +812,7 @@ return { call, load, withData, write, ask, q, val, input, text, pick, choose, li
  * handlers; rows are addressed by list index. */
 (() => {
 'use strict';
-const { load, withData, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, weekSlots, slotsToday, slotNow, taskState, taskChange } = CG;
+const { load, withData, withCounts, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, weekSlots, slotsToday, slotNow, taskState, taskChange } = CG;
 CGPrefs.init({ role: 'teacher', call: CG.call, rerender: () => render(false) });
 CGPrefs.load();
 const sess = { cls: '', subject: '', batch: '', student: '' };
@@ -877,6 +890,7 @@ window.cgClass = (key) => {
 /* ---- Today ---- */
 views.T01 = () => {
   const weekday = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Kolkata', weekday: 'long' }).format(new Date());
+  load('getCapabilities', {}); // Read early, so the owner's way back to OPS is ready when More opens.
   // Doubts, requests and manual tasks are admin-only. A refusal hides them instead of blanking the screen.
   const mine = [['getDoubtQueue', {}], ['listStaffRequests', {}], ['listManualTasks', {}]];
   const hidden = mine.map(w => load(w[0], w[1])).some(e => e.err && e.err.kind === 'FORBIDDEN');
@@ -895,6 +909,7 @@ views.T01 = () => {
         : `<span class="eyebrow">Class in session</span><h2>Class ${esc(classOf(shown.class))} · ${esc(shown.subject)}</h2><p class="sub">Started ${esc(timeText(shown.startedAt))}</p>`
         : today.length
           ? now ? `<span class="eyebrow">Timetable today</span><h2>Class ${esc(classOf(now.Class_Level))} · ${esc(now.Subject)}</h2><p class="sub">${esc([now.Time_Window, now.Batch_ID, now.Topic].filter(Boolean).join(' · '))}</p>`
+            : today.every(s => s.Off) ? `<span class="eyebrow">Timetable today</span><h2>${esc(((tt.changes || []).find(c => c.holiday && c.date === todayIST()) || { change: 'Today’s classes are off' }).change)}</h2><p class="sub">No class today</p>`
             : `<span class="eyebrow">Timetable today</span><h2>Today’s classes are over</h2><p class="sub">${today.length} on the timetable</p>`
           : '<span class="eyebrow">Timetable today</span><h2>No class on the timetable</h2><p class="sub">Choose a class to start a session.</p>';
       guardClose();
@@ -969,8 +984,9 @@ window.cgTellAbsent = () => {
 };
 window.cgStart = () => {
   const id = val('topic'), startTime = val('startTime');
+  const pickedTopic = document.getElementById('topic'), topicName = pickedTopic && pickedTopic.selectedIndex >= 0 ? pickedTopic.options[pickedTopic.selectedIndex].text : id;
   if (!id) return err('Choose the topic to teach.');
-  write({ title: 'Start class', body: `Start ${label()}${sess.batch ? '' : ' for all batches together'} on ${id}.`, action: 'startClassSession',
+  write({ title: 'Start class', body: `Start ${label()}${sess.batch ? '' : ' for all batches together'} on ${topicName}.`, action: 'startClassSession',
     payload: { subtopicId: id, deliveryMode: 'Offline', batchId: sess.batch, ...(startTime ? { startTime } : {}) }, done: () => 'Class started.',
     refused: b => (b.sameSessionId || (b.data || {}).sameSessionId) ? 'This class is already started.' : false });
 };
@@ -1308,15 +1324,15 @@ window.cgReview = () => {
 };
 
 /* ---- Assess ---- */
-views.T09 = () => withData(heading('Assess', 'Daily review queue'),
-  [['getQuestionBankSummary', {}], ['getDoubtQueue', {}], ['listStaffRequests', {}]], (bank, doubts, reqs) => {
+views.T09 = () => withCounts(heading('Assess', 'Daily review queue'),
+  [['getQuestionBankSummary', {}], ['getDoubtQueue', {}], ['listStaffRequests', {}]], (bank, doubts, reqs, waiting) => {
     const open = (doubts.doubts || []).filter(d => !d.teacherReply).length;
-    return grid(stat('Open doubts', open), stat('Approved questions', bank.vaultQuestionCount ?? '—'),
-      stat('Corrections in review', (reqs.requests || []).filter(x => x.status === 'PendingReview' && /CORRECTION/.test(x.type)).length)) +
+    return grid(stat('Open doubts', waiting ? '…' : open), stat('Approved questions', waiting ? '…' : bank.vaultQuestionCount ?? '—'),
+      stat('Corrections in review', waiting ? '…' : (reqs.requests || []).filter(x => x.status === 'PendingReview' && /CORRECTION/.test(x.type)).length)) +
       list(row('calendar', 'Planned tests', 'See them and enter marks', "openPage('T26')"),
         row('file', 'Marks & feedback', 'One student, with feedback', "openPage('T10')"),
         row('check', 'Homework', 'Who handed in the written work', "openPage('T28')"),
-        row('book', 'Academic doubts', `${open} waiting`, "openPage('T11')"),
+        row('book', 'Academic doubts', waiting ? 'Counting…' : `${open} waiting`, "openPage('T11')"),
         row('check', 'Recovery intervention', 'Missed classes and tasks', "openPage('T12')"),
         row('file', 'Daily practice review', 'Question-level QA', "openPage('T08')"),
         row('file', 'Marks correction', 'Change a saved score by review', "openPage('T22')"));
