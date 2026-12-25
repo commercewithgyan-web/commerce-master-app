@@ -898,6 +898,8 @@ function install(roleText, shell) {
   /* A missing field takes the focus and moves the page, so the message is also shown over the page. */
   const errWas = err;
   err = function (s) { errWas(s); toast(s); };
+  /* Once the person changes something, the old message no longer holds. */
+  for (const kind of ['input', 'change']) document.getElementById('content').addEventListener(kind, () => { const box = document.getElementById('error'); if (box && box.textContent) box.textContent = ''; });
   openPage = function (id) { if (id === REVIEW) return; flash = ''; openWas(id); };
   document.querySelector('.ribbon')?.remove();
   for (const b of document.querySelectorAll('.top button')) if (/REVIEW/.test(b.getAttribute('onclick') || '')) b.remove();
@@ -1857,8 +1859,7 @@ views.T25 = () => CGPrefs.tip('T25') + inClass(heading('Offline test marks', ses
     text('offQs', 'One line per question: question ID, marks got, full marks (for example Q12, 3, 4)')) +
     actions(btn('Review and save marks', 'cgOfflineSave()'), btn('Show this student\'s results', 'cgOfflineResults()', 'secondary')) +
     note('A mark can be changed for 7 days after it was first saved. After that it needs a marks correction request.') +
-    (res ? sec(`Results for ${esc(res.rollNo)}`) + (res.rows.length ? list(...res.rows.map(x =>
-      row('check', `${dayIST(x.date)} · ${x.name}`, x.text, ''))) : blank('No results', 'No online or offline result is recorded for this student.')) : '');
+    (res ? sec(`Results for ${esc(res.rollNo)}`) + (res.rows.length ? card(res.rows.map(x => kv(`${dayIST(x.date)} · ${x.name}`, x.text)).join('')) : blank('No results', 'No online or offline result is recorded for this student.')) : '');
 });
 window.cgOfflineResults = () => {
   const rollNo = val('offRoll');

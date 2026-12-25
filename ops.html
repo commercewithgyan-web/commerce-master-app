@@ -1082,6 +1082,8 @@ function install(roleText, shell) {
   /* A missing field takes the focus and moves the page, so the message is also shown over the page. */
   const errWas = err;
   err = function (s) { errWas(s); toast(s); };
+  /* Once the person changes something, the old message no longer holds. */
+  for (const kind of ['input', 'change']) document.getElementById('content').addEventListener(kind, () => { const box = document.getElementById('error'); if (box && box.textContent) box.textContent = ''; });
   openPage = function (id) { if (id === REVIEW) return; flash = ''; openWas(id); };
   document.querySelector('.ribbon')?.remove();
   for (const b of document.querySelectorAll('.top button')) if (/REVIEW/.test(b.getAttribute('onclick') || '')) b.remove();
@@ -2277,6 +2279,11 @@ window.cgBackup = () => write({ title: 'Create a backup copy?', body: 'Copies th
  * Every screen reads the server; every change goes through a confirmed server write that the
  * server validates and audit-logs. Admin-only on the server: a non-admin sees the refusal. */
 const GROUP = SCREENS.O23[0];
+/* What each switch is, in plain words. The id stays beside it, because the records use it. */
+const FEATURE_NAME = { 'core.learning': 'Student app', dpp: 'Daily practice', mcq: 'Answering questions', private_solutions: 'Solutions', resources: 'Notes and recordings', attendance_recovery: 'Missed-class work', progress: 'Progress and leaderboard page', teacher: 'Teacher app', ops: 'OPS app',
+  'privacy.consent_capture': 'Parent consent form', 'privacy.retention_enforcement': 'Data keeping times', 'fees.statements': 'Fee statement for students', 'fees.collections': 'Recording fee payments', 'fees.receipts': 'Receipts by Telegram', 'fees.refunds': 'Refunds',
+  'coins.awards': 'Study coins', 'referral.payout': 'Referral reward', 'ai.doubt': 'AI doubt helper', 'ai.redpen': 'Red Pen answer checking', 'ai.recommendations': 'AI study advice', 'ai.voice': 'Voice doubts', 'coins.redemption': 'Coin shop', 'admissions.online': 'Online admission', 'membership.paid': 'Paid membership' };
+const featureName = id => FEATURE_NAME[id] || id;
 Object.assign(SCREENS, {
   O41: [GROUP, 'Feature control centre', 'Phase acceptance, activation and emergency disable', 'getFeatureMatrix; changeFeatureGate', 'FEATURE_ACTIVATIONS'],
   O42: ['Finance', 'Financial reconciliation and disputes', 'Open cases block finance actions for that student', 'listReconCases; openReconCase; resolveReconCase', 'FIN_RECON_CASES'],
@@ -2294,8 +2301,8 @@ views.O41 = () => withData(heading('Feature control centre', 'Restricted feature
   const phases = m.phasesAccepted || [];
   return card(kv('Phases accepted', phases.length ? phases.join(', ') : 'None') + kv('Features on', matrixRows.filter(f => f.on).length + ' of ' + matrixRows.length)) +
     sec('Features') + table(['Feature', 'Phase', 'State', 'Restricted', 'Needs', 'Consent', 'Last change'], matrixRows.map(f =>
-      [f.id, f.phase, f.on ? 'ON' : 'OFF', f.restricted ? 'Yes' : 'No', (f.requires || []).join(', ') || '—', f.consent || '—', f.lastAction ? `${f.lastAction} · ${str(f.lastAt).slice(0, 16)}` : 'Default'])) +
-    sec('Change a feature') + form(choose('gfFeature', 'Feature', matrixRows.map(f => [f.id, `${f.id} · ${f.on ? 'ON' : 'OFF'}`])) +
+      [`${featureName(f.id)} (${f.id})`, f.phase, f.on ? 'ON' : 'OFF', f.restricted ? 'Yes' : 'No', (f.requires || []).join(', ') || '—', f.consent || '—', f.lastAction ? `${f.lastAction} · ${str(f.lastAt).slice(0, 16)}` : 'Default'])) +
+    sec('Change a feature') + form(choose('gfFeature', 'Feature', matrixRows.map(f => [f.id, `${featureName(f.id)} · ${f.on ? 'ON' : 'OFF'}`])) +
       pick('gfAction', 'Change', [['ACTIVATE', 'Activate'], ['DISABLE', 'Disable'], ['EMERGENCY_DISABLE', 'Emergency disable']]) +
       input('gfAcceptance', 'Acceptance reference (needed to activate)') + input('gfAuth', 'Authorization reference (needed to activate)') + text('gfReason', 'Reason') +
       actions(btn('Apply change', 'cgGate()'), btn('Emergency disable now', 'cgEmergency()', 'secondary'))) +
@@ -2537,23 +2544,26 @@ Object.assign(SCREENS, {
 });
 const DASH = ['getFeeOpsDashboard', {}];
 const flagPill = (label, on) => pill(label + (on ? ': on' : ': off'), on ? 'ok' : 'warn');
-const gateNote = (flag, what) => notice(`${what} is off. It is switched on only by the owner (script property ${flag}). Nothing can be recorded here.`);
+const FLAG_SWITCH = { FEE_REFUND_ENABLED: 'fees.refunds', FEE_RECEIPT_TELEGRAM_ENABLED: 'fees.receipts' };
+const gateNote = (flag, what) => notice(`${what}: off. ${FLAG_SWITCH[flag] ? `The owner turns it on in Feature control centre: ${featureName(FLAG_SWITCH[flag])}.` : `It is switched on only by the owner (script property ${flag}).`} Nothing can be recorded here.`);
 ui.pay = null; ui.receiptId = ''; ui.receipt = null; ui.report = null;
 
 views.O11 = () => withData(heading('Finance', 'Server ledger totals'), [['getFeeStatement', {}], DASH], (all, d) => {
   const t = all.totals || {}, f = d.flags || {};
-  const chosen = ui.feeRoll ? `<div id="chosen">` + withData(sec('Selected · ' + ui.feeRoll), [statement(ui.feeRoll), ['getStudentFeeLedger', { rollNo: ui.feeRoll }]], (s, led) =>
-    chainNote(s.ledgerChain) + heldNote(s) + grid(stat('Billed', s.billing.known ? money(s.billing.billedINR) : 'Unknown', s.billing.source ? 'From ' + words(s.billing.source).toLowerCase() : ''), stat('Settled', money(s.settledINR)), stat('Outstanding', money(s.outstandingINR)), stat('Advance', money(s.advanceINR))) +
-    table(['Date', 'Type', 'Amount'], (led.ledger || []).map(e => [dayIST(e.Date || e.Timestamp), e.Integrity ? `${words(e.Type)} · ${words(e.Integrity)}` : words(e.Type), money(e.Amount_Rs)]))) + '</div>' : '';
+  // The figures of every student are already on this page, so only the entries are read again.
+  const mine = (all.students || []).find(s => str(s.rollNo) === ui.feeRoll) || {}, held = mine.integrity || {};
+  const chosen = ui.feeRoll ? `<div id="chosen">` + sec('Selected · ' + ui.feeRoll) + chainNote(all.ledgerChain) + heldNote({ integrity: { verified: held.verified, reason: held.reason } }) +
+    grid(stat('Billed', mine.billedINR == null ? 'Unknown' : money(mine.billedINR), mine.source ? 'From ' + words(mine.source).toLowerCase() : ''), stat('Settled', money(mine.settledINR)), stat('Outstanding', money(mine.outstandingINR)), stat('Advance', money(mine.advanceINR))) +
+    withData('', [['getStudentFeeLedger', { rollNo: ui.feeRoll }]], led => table(['Date', 'Type', 'Amount'], (led.ledger || []).map(e => [dayIST(e.Date || e.Timestamp), e.Integrity ? `${words(e.Type)} · ${words(e.Integrity)}` : words(e.Type), money(e.Amount_Rs)]))) + '</div>' : '';
   return chainNote(all.ledgerChain || d.ledgerChain) + heldNote(all) +
     grid(stat('Billed (billing-known students only)', money(t.billedINR), t.billingUnknown ? `${t.billingUnknown} without known billing` : ''), stat('Settled (all students)', money(t.settledAllINR != null ? t.settledAllINR : t.settledINR)), stat('Outstanding (billing-known students only)', money(t.outstandingINR))) +
-    card(`<p class="sub">Owner switches</p>` + [flagPill('Record payment', f.opsRecording), flagPill('Reversal', f.reversal), flagPill('Refund', f.refund), flagPill('Telegram receipt', f.receiptTelegram), flagPill('Charges and concessions', (d.concessions || {}).enabled)].join(' ') +
+    card(`<p class="sub">Owner switches</p>` + [flagPill('Record payment', f.opsRecording), flagPill('Reversal', f.reversal), flagPill('Refund', f.refund), flagPill('Telegram receipt', f.receiptTelegram), flagPill('Discounts, charges and late fees', f.feeAccount || (d.concessions || {}).enabled)].join(' ') +
       kv('Duplicate cash rule', f.cashDuplicatePolicy || 'CONFIRM') + kv('Not approved (refused by the server)', (d.unapprovedTypes || []).map(words).join(', '))) +
     ((d.syncQueue || []).length || (d.discrepancies || []).length || (d.duplicateReferences || []).length
       ? notice(`${(d.syncQueue || []).length} pending sheet updates · ${(d.discrepancies || []).length} mismatches · ${(d.duplicateReferences || []).length} duplicate references. Open recovery.`) : note('No pending sheet updates, mismatches or duplicate references.')) +
     cols(sec('Ledger and receipts') + list(row('wallet', 'Record fee payment', f.opsRecording ? 'Ledger entry with receipt' : 'Off (owner switch)', "openPage('O47')"),
       row('file', 'Fee receipt', 'Preview, print, resend', "openPage('O48')"),
-      row('wallet', 'Add charge or concession', (d.concessions || {}).enabled ? 'Registration, material, discount, late fee' : 'Off (owner switch)', "openPage('O54')"),
+      f.feeAccount ? row('wallet', 'Discount, charge or student leaving', 'In the student fee account', "openPage('O65')") : row('wallet', 'Add charge or concession', (d.concessions || {}).enabled ? 'Registration, material, discount, late fee' : 'Off (owner switch)', "openPage('O54')"),
       row('calendar', 'Record a payment promise', 'Holds late fees until the date', "openPage('O55')"),
       row('alert', 'Reconciliation and disputes', 'Cases that block finance actions', "openPage('O42')"), row('users', 'Coins and referral', 'Rewards, claims and checks', "openPage('O14')"),
       row('calendar', 'Grace overrides', 'A dated Grace for one student', "openPage('O56')"),
