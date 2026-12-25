@@ -1367,7 +1367,7 @@ window.cgCreate = separate => {
 
 views.O03 = () => onLead(l => l ? [str(l.Student_Name) || 'Inquiry detail', `${str(l.Enquiry_ID)} · Class ${l.Class || '—'} ${l.Board || ''}`]
   : ['Inquiry detail', 'Timeline, demo, quote and conversion'], '', ['getInquiryTimeline', 'getDemoHistory', 'getAdmissionOptions'], (l, tl, demo, adm) =>
-  `<div class="deskgrid"><div>${card(kv('Server stage', adm.status) + kv('Next follow-up', tl.inquiry.followUpAt || 'Not set') + kv('Demo', demo.status || 'None') + kv('Class / board', `${l.Class || ''} ${l.Board || ''}`) +
+  `<div class="deskgrid"><div>${card(kv('Server stage', adm.status) + kv('Next follow-up', tl.inquiry.followUpAt ? dayIST(tl.inquiry.followUpAt) : 'Not set') + kv('Demo', demo.status || 'None') + kv('Class / board', `${l.Class || ''} ${l.Board || ''}`) +
     actions(goBtn(adm.status === 'ADMITTED' ? 'View activation' : 'Admission wizard', adm.status === 'ADMITTED' ? 'O08' : 'O07', 'primary'), goBtn('Review app trial', 'O30')))}` +
   sec('Next action') + list(row('file', 'Edit details', 'Correct contact or preferences; history kept', 'cgEditLead()'), row('clock', 'Follow-up', 'Append note and next date', "openPage('O04')"), row('calendar', 'Demo', 'Schedule, attendance, feedback', "openPage('O05')"),
     row('chat', 'WhatsApp preview', 'Copy only. Nothing is sent.', "openPage('O06')")) + '</div><div>' + sec('Timeline') +
@@ -2945,7 +2945,7 @@ views.O65 = () => onFee('Student fee account', 'Plan, bills, charges and discoun
       (q('chType') === 'OTHER' ? input('chLabel', 'Name of the charge', 'text', 'maxlength="60"') : '') + input('chAmount', 'Amount (₹). Blank = price list.', 'text', 'inputmode="decimal"') + input('chReason', 'Reason') + actions(btn('Add to account', 'cgFeeCharge()', 'secondary'))) +
     (a.referralCoins > 0 ? sec('Referral coins') + form(kv('Coins to use', a.referralCoins) + kv('Can still come off this month', money(a.coinMonthLeftINR)) + input('rcCoins', 'Coins to give as a discount', 'number', 'min="1" step="1"') + input('rcReason', 'Reason') +
       actions(btn('Give as fee discount', 'cgFeeCoins()', 'secondary')) + note(`One coin takes ${money(a.coinValueINR)} off the fee and leaves the student's coins.`)) : '') +
-    (over && !a.left ? sec('Student has left') + form(note('This ends the enrolment and the student\'s access. The fee record and anything still owed stay.') + actions(btn('Mark as left', 'cgFeeLeft()', 'secondary'))) : '') +
+    ((over || !p) && !a.left ? sec('Student has left') + form((p ? '' : input('lvLast', 'Last day', 'date', `max="${todayIST()}"`)) + note('This ends the enrolment and the student\'s access. The fee record and anything still owed stay.') + actions(btn('Mark as left', 'cgFeeLeft()', 'secondary'))) : '') +
     (p && p.stopped ? sec('Correct the last day') + form(input('clLast', 'Last day', 'date', '', str(p.lastDate)) + input('clReason', 'Reason') + actions(btn('Correct last day', 'cgFeeLastDay()', 'secondary')) + note('Use this if the wrong day was entered. Monthly bills go down or up to the new day. If the student came back, choose a new plan instead.')) : '') +
     (running ? sec('Stop the plan') + form(input('stLast', 'Last day', 'date') + input('stReason', 'Reason') + actions(btn('Stop billing', 'cgFeeStop()', 'secondary')) + note('A monthly fee is charged only up to this day, even if the bill is already made. A 3, 6 or 12 month bill stays as it is until you correct it.')) : ''));
 });
@@ -2986,7 +2986,7 @@ window.cgFeeCoins = () => {
   send({ title: 'Give these coins as a discount?', body: `${ui.feeRoll} · ${coins} coins become ${money(coins * ui.coinWorth)} off the fee.`, action: 'giveReferralDiscount', payload: { rollNo: ui.feeRoll, coins, reason: val('rcReason') },
     done: r => `${money(r.amountINR)} off. Outstanding now ${money(r.outstandingINR)}.` });
 };
-window.cgFeeLeft = () => write({ title: 'Mark this student as left?', body: `${ui.feeRoll}: the enrolment and the student's access end. Nothing in the fee record changes.`, action: 'completeFeeWithdrawal', payload: { rollNo: ui.feeRoll },
+window.cgFeeLeft = () => (!document.getElementById('lvLast') || need([['lvLast', 'The last day']])) && write({ title: 'Mark this student as left?', body: `${ui.feeRoll}: the enrolment and the student's access end. Nothing in the fee record changes.`, action: 'completeFeeWithdrawal', payload: Object.assign({ rollNo: ui.feeRoll }, val('lvLast') ? { lastDate: val('lvLast') } : {}),
   done: () => 'Marked as left.' });
 window.cgFeeCorrect = () => {
   const i = ui.feeItems.find(x => x.entryId === ui.feeItem), amount = optionalRupees('ciAmount');
