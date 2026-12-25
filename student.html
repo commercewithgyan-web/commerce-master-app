@@ -270,12 +270,14 @@ const KINDS = {
   IDENTITY_CONFLICT: ['This account needs the institute', 'More than one record matches this Telegram account. The institute must fix it before you continue.', false],
   FORBIDDEN:       ['Not available for this account', 'Your role does not include this screen or action.', false],
   PILOT_EXCLUDED:  ['Not in the pilot group yet', 'This part of the app is being tried with a small group first. Nothing is needed from you.', false],
+  ACCESS_PAUSED:   ['Your access is paused', 'No current fee payment is recorded for you, so practice, timetable and class records are paused. Please contact the institute. Your earlier work is safe.', false],
   FEATURE_OFF:     ['Not switched on yet', 'The institute has not switched this part of the app on. Nothing is needed from you.', false],
   MAINTENANCE:     ['Under maintenance', 'The app is being updated. Please try again in a few minutes.', true],
   OFFLINE:         ['You are offline', 'Check your internet connection, then try again.', true],
   TIMEOUT:         ['The server is taking too long', 'Nothing was shown from this request. Please try again.', true],
   UNCONFIRMED:     ['No reply yet', 'The server did not answer in time. This may already be saved: check before sending again.', false],
-  BUSY:            ['The server is busy', 'Many people are using the app right now. Please try again shortly.', true],
+  BUSY:            ['The server is busy', 'It could not take this request right now. Please try again shortly.', true],
+  NO_ANSWER:       ['No data came back', 'The server sent a reply the app could not read. Please try again.', true],
   UNKNOWN:         ['Something went wrong', 'The server could not complete this request.', true],
   REFUSED:         ['Not accepted', '', false]
 };
@@ -285,6 +287,7 @@ const RULES = [
   [/IDENTITY_CONFLICT/, 'IDENTITY_CONFLICT'],
   [/STUDENT_NOT_FOUND|NOT_REGISTERED|TRIAL_EXPIRED|UNREGISTERED/, 'NOT_REGISTERED'],
   [/Canonical student enrollment not found/, 'NOT_LINKED'],
+  [/ACCESS_PAUSED/, 'ACCESS_PAUSED'],
   [/PILOT_NOT_ENROLLED/, 'PILOT_EXCLUDED'],
   [/FEATURE_NOT_ACTIVE|FEATURE_DISABLED_IN_PILOT/, 'FEATURE_OFF'],
   [/MAINTENANCE_MODE/, 'MAINTENANCE'],
@@ -317,13 +320,13 @@ function worded(detail, body) {
 class CGError extends Error {
   constructor(kind, detail, body) {
     const k = KINDS[kind] || KINDS.UNKNOWN;
-    const msg = kind === 'REFUSED' ? worded(detail, body) || 'The server did not accept this request.' : k[1];
+    const msg = kind === 'ACCESS_PAUSED' && /overdue/i.test(detail) ? clean(detail).replace(/^ACCESS_PAUSED:\s*/, '') : kind === 'REFUSED' ? worded(detail, body) || 'The server did not accept this request.' : k[1];
     super(msg);
     this.kind = kind; this.title = k[0]; this.retry = k[2]; this.body = body || null;
     this.ref = body && typeof body.ref === 'string' && /^[A-Z]-[A-Z0-9]{4,10}$/.test(body.ref) ? body.ref : null;
     this.auth = ['AUTH_INVALID', 'SESSION_EXPIRED', 'NOT_REGISTERED', 'IDENTITY_CONFLICT', 'NO_TELEGRAM'].includes(kind);
     this.gated = kind === 'FEATURE_OFF' || kind === 'PILOT_EXCLUDED';
-    if (['UNKNOWN', 'BUSY', 'MAINTENANCE', 'TIMEOUT', 'UNCONFIRMED'].includes(kind)) this.ref = this.ref || newRef();
+    if (['UNKNOWN', 'BUSY', 'NO_ANSWER', 'MAINTENANCE', 'TIMEOUT', 'UNCONFIRMED'].includes(kind)) this.ref = this.ref || newRef();
     if (this.ref) console.warn('[CG]', this.ref, kind, clean(detail)); // redacted: safe to share in a report
   }
 }
@@ -360,6 +363,8 @@ let onAuthFail = () => {};
 /* Apps Script answers a burst over its per-account limit with an HTML page (HTTP 200) before doPost
  * runs (Phase D, 6 Dec 2026: 23 of 100 simultaneous calls). */
 const PLATFORM_REFUSAL = /too many scripts running simultaneously/i;
+/* What kind of page came instead of data, for the support reference only: its status and title, never its text. */
+const pageTitle = (t, status) => `${status || ''} ${(/<title[^>]*>([^<]{0,80})/i.exec(t) || [, t ? 'no title' : 'empty'])[1]}`.trim();
 /* ---- UI responsiveness (UI-RESP-01): feedback the user sees before any server answer ----
  * Press state and Telegram haptic on touch (no wait for click), a thin bar while any request is
  * really in flight, skeleton placeholders for loading screens. Visual only: no data, no auth. */
@@ -387,7 +392,7 @@ function feedback() {
 }
 if (document.body) feedback(); else document.addEventListener('DOMContentLoaded', feedback);
 /* Placeholder for a screen that is waiting for the server. Wording kept from the approved build. */
-const skeleton = slow => `<div class="card cg-skel" data-cg-wait role="status" aria-busy="true"><p class="sub">${slow ? 'Still loading. The server is busy; please wait.' : 'Loading from the server…'}</p><i></i><i></i><i></i></div>`;
+const skeleton = slow => `<div class="card cg-skel" data-cg-wait role="status" aria-busy="true"><p class="sub">${slow ? 'Still loading. Please wait.' : 'Loading from the server…'}</p><i></i><i></i><i></i></div>`;
 
 /* ---- shared read-cache policy (UI-RESP-02) ----
  * A read is reused for TTL_MS. After that the last value is still drawn at once and a refresh runs
@@ -405,7 +410,23 @@ const typing = () => { const a = document.activeElement; return !!a && /^(INPUT|
 const waiting = () => !!document.querySelector('[data-cg-wait]');
 const shows = key => (pass && pass.has(key)) || lastPass.has(key);
 const stale = entry => 'value' in entry && entry.at && Date.now() - entry.at > TTL_MS;
-function needsRedraw(key, background) { return background ? shows(key) && !typing() : waiting() || shows(key); }
+/* before/after: the value on screen and the one now held. A refresh that changed nothing redraws nothing. */
+function needsRedraw(key, background, before, after) {
+  if (!background) return waiting() || shows(key);
+  return shows(key) && !typing() && !(after !== undefined && JSON.stringify(after) === JSON.stringify(before));
+}
+
+/* Replacing the screen while a finger is down loses the tap, so a redraw for a late answer waits for the lift.
+ * The click is delivered after the lift; holdMs also frees the screen if a lift is never reported. */
+const HOLD_MS = cfg.holdMs || 3000, queued = new Set();
+let finger = null;
+const release = () => { clearTimeout(finger); finger = null; const run = [...queued]; queued.clear(); run.forEach(f => f()); };
+const hold = () => { clearTimeout(finger); finger = setTimeout(release, HOLD_MS); };
+const lift = () => { if (finger === null) return; clearTimeout(finger); finger = setTimeout(release, 50); };
+function whenFree(draw) { if (finger === null) draw(); else queued.add(draw); }
+document.addEventListener('pointerdown', hold, { passive: true, capture: true });
+document.addEventListener('pointerup', lift, { passive: true, capture: true });
+document.addEventListener('pointercancel', lift, { passive: true, capture: true });
 
 function create(safeReads) {
   const isRead = a => (typeof safeReads === 'function' ? safeReads(a) : safeReads.has ? safeReads.has(a) : safeReads.includes(a));
@@ -448,14 +469,14 @@ function trade(data) {
 async function send(action, payload, auth, read) {
   for (let attempt = 0, timeouts = 0; ; attempt++) {
     const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), read ? READ_MS : SLOW_WRITES.includes(action) ? WRITE_MS * 3 : WRITE_MS);
-    let body, unusable = false, refused = false, slow = false;
+    let body, unusable = false, refused = false, slow = false, page = '';
     try {
       // text/plain keeps the request "simple": Apps Script cannot answer a CORS preflight.
       netBusy(1);
       const res = await fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({ action, payload, initData: auth }), signal: ctl.signal });
       const text = await res.text();
-      try { body = JSON.parse(text); } catch (e) { unusable = true; refused = PLATFORM_REFUSAL.test(text); throw e; }
+      try { body = JSON.parse(text); } catch (e) { unusable = true; refused = PLATFORM_REFUSAL.test(text); page = pageTitle(text, res.status); throw e; }
     } catch (e) {
       // Apps Script sometimes answers far later than usual; a read changes nothing, so ask once more.
       slow = read && e && e.name === 'AbortError' && timeouts++ < TIMEOUT_RETRIES;
@@ -464,7 +485,7 @@ async function send(action, payload, auth, read) {
         if (navigator.onLine === false) throw new CGError('OFFLINE', String(e));
         if (e && e.name === 'AbortError') throw new CGError(read ? 'TIMEOUT' : 'UNCONFIRMED', action + ' timed out');
         // An unreadable reply to a write says nothing about whether it was saved.
-        throw new CGError(unusable ? (read || refused ? 'BUSY' : 'UNCONFIRMED') : 'OFFLINE', unusable ? 'unusable reply to ' + action : String(e));
+        throw new CGError(unusable ? (refused ? 'BUSY' : read ? 'NO_ANSWER' : 'UNCONFIRMED') : 'OFFLINE', unusable ? `unusable reply to ${action}: ${page}` : String(e));
       }
     } finally { clearTimeout(timer); netBusy(-1); }
     if (slow) continue;
@@ -477,7 +498,7 @@ async function send(action, payload, auth, read) {
 function unwrap(body) {
   const refusal = b => b && typeof b === 'object' && !Array.isArray(b) && (b.ok === false || typeof b.error === 'string' && b.error);
   const fail = b => { throw classify(b.error || b.message || '', b); };
-  if (body === null || typeof body !== 'object') throw new CGError('BUSY', 'non-object reply');
+  if (body === null || typeof body !== 'object') throw new CGError('NO_ANSWER', 'non-object reply');
   if (refusal(body)) fail(body);
   const data = !Array.isArray(body) && 'data' in body ? body.data : body;
   if (refusal(data)) fail(data);
@@ -539,7 +560,7 @@ const pending = {
   put: (key, items) => items.length ? session.set(mine('cg-pending-' + key), JSON.stringify(items)) : session.del(mine('cg-pending-' + key))
 };
 
-return { skeleton, used, stale, needsRedraw, TTL_MS, CGError, classify, create, unwrap, asError, clean, redact, lifecycle, telegram, pending, mine, session, local, proof, inTelegram, DESKTOP_KEY, tg, cfg,
+return { skeleton, used, stale, needsRedraw, whenFree, TTL_MS, CGError, classify, create, unwrap, asError, clean, redact, lifecycle, telegram, pending, mine, session, local, proof, inTelegram, DESKTOP_KEY, tg, cfg,
   allowDesktop: () => { desktopOk = true; }, desktop: () => desktopOk && !inTelegram() && !!session.get(DESKTOP_KEY) };
 })();
 /* Item 13 (11 Dec): headings receive programmatic focus on every route change so screen readers
@@ -889,18 +910,19 @@ const unwrap = CGNet.unwrap;
 
 /* Returns the cached value, or null after starting the load and drawing loading/error states.
  * UI-RESP-02: a value older than CGNet.TTL_MS is still returned at once and refreshed in the background. */
+const lateDraw = () => render(false);
 function fetchInto(key, action, payload, background) {
   const entry = { t0: Date.now() }, prev = cache.get(key);
   if (background && prev) { entry.value = prev.value; entry.at = prev.at; entry.refreshing = true; }
   cache.set(key, entry);
-  if (!background) setTimeout(() => { if (cache.get(key) === entry && !('value' in entry) && !entry.error) render(false); }, 6500);
+  if (!background) setTimeout(() => { if (cache.get(key) === entry && !('value' in entry) && !entry.error) CGNet.whenFree(lateDraw); }, 6500);
   call(action, payload).then(v => { entry.value = v; entry.at = Date.now(); entry.refreshing = false; if (key === 'boot') warm(v); },
     e => {
       entry.refreshing = false;
       if (background && !CGNet.asError(e).auth) return; // keep the last good value; the next expiry tries again
       delete entry.value; entry.err = CGNet.asError(e); entry.error = entry.err.message; if (entry.err.auth) cache.set(key, entry); /* data was dropped; only the error stays */
     })
-    .finally(() => { if (cache.get(key) === entry && CGNet.needsRedraw(key, background)) render(false); });
+    .finally(() => { if (cache.get(key) === entry && CGNet.needsRedraw(key, background, prev && prev.value, entry.value)) CGNet.whenFree(lateDraw); });
   return entry;
 }
 function load(key, action, payload) {
@@ -1170,6 +1192,7 @@ window.addEventListener('online', () => flushAnswers());
 window.cgStartQuiz = () => openQuiz(issued((cache.get('daily') || {}).value));
 /* DEC-03F/03H: a check on one missed topic. Asked for only on the tap, because the server issues the questions. */
 const indiaToday = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+const REC_WORDS = { PENDING: 'To do', RETEST_ASSIGNED: 'Retest given', MASTERED: 'Cleared', ABSENT: 'You were absent', LATE: 'You came late' };
 const recoveryTest = { key: '', busy: false, error: '' };
 const RECOVERY_REFUSED = { NOT_ENOUGH_QUESTIONS: 'The test for this topic is not ready yet. Your teacher has been told.',
   RETEST_NOT_OPEN: 'This retest is not open yet.', NO_OPEN_RECOVERY_TASK: 'This topic has no open recovery task.' };
@@ -1276,7 +1299,7 @@ const gridMenu = (...items) => `<div class="menuGrid">${items.map(([ic, label, a
 /* A tab draws as soon as the verified record is known; other figures fill in when their read returns. */
 /* Not named `tab`: that is the page's own current main tab, which the Telegram Back button check reads. */
 const tabScreen = (kicker, head, draw) => { const b = (load(...BOOT) || {}).value; return b && b.bound && b.student ? draw(b.student) : asStudent(title(kicker, head), () => ''); };
-const later = (key, action) => { const v = (load(key, action) || {}).value; return { v, wait: v ? '' : (cache.get(key) || {}).error ? 'Unavailable' : 'Loading…' }; };
+const later = (key, action) => { const v = (load(key, action) || {}).value; return { v, wait: v ? '' : (cache.get(key) || {}).error ? ((cache.get(key).err || {}).kind === 'ACCESS_PAUSED' ? 'Access paused' : 'Unavailable') : 'Loading…' }; };
 /* The timetable stores days as 'Mon'..'Sun'; the first three letters also match a full name. */
 const WEEK = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 const dayKey = v => String(v || '').trim().slice(0, 3).toLowerCase();
@@ -1493,7 +1516,7 @@ const wired = {
           chip(x.watched ? 'Recording marked watched' : x.recordingAvailable ? 'Recording available' + (x.recordingOn ? ' · ' + txt(x.recordingOn) : '') : 'No recording yet', x.watched ? 'good' : 'warn') +
           (x.recordingAvailable ? buttons(btn('Watch recording', `cgRecording(${i})`) + (x.watched ? '' : btn('Mark recording watched', `cgWatched(${i})`, 'secondary'))) : x.topic ? buttons(btn('Notes for this topic', `openPage('resourceList','missed:${i}')`, 'secondary')) : ''))).join('')
           : none('No missed classes', 'No absence is waiting for recovery.')) +
-        sec('Recovery status') + (v.length ? v.map((x, i) => card(`<h2>${txt(x.topic || x.subtopicKey)}</h2>${kv('Status', txt(x.status))}${kv('Next retest', when(x.nextRetestDue))}` +
+        sec('Recovery status') + (v.length ? v.map((x, i) => card(`<h2>${txt(x.topic || x.subtopicKey)}</h2>${kv('Status', REC_WORDS[x.status] || txt(x.status))}${kv('Next retest', when(x.nextRetestDue))}` +
           buttons(btn('View recovery detail', `openPage('recoveryDetail','${i}')`, 'secondary')))).join('')
           : none('No recovery items', 'Nothing is open.')) +
         buttons(btn('Plan my study time', "openPage('workPlan','30')", 'secondary'));
@@ -1514,10 +1537,10 @@ const wired = {
     if (!x) return missing();
     const val = v => v === '' || v === null || v === undefined ? 'Not recorded' : txt(String(v));
     return title('RECOVERY TOPIC', txt(x.topic || x.subtopicKey), 'Academic recovery · attendance is unchanged') +
-      card(kv('Status', val(x.status)) + kv('Topic reference', val(x.topicKey)) + kv('Opened on', when(x.date)) +
-        kv('Reason', val(x.reason)) + kv('Source', val(x.source)) +
+      card(kv('Status', REC_WORDS[x.status] || val(x.status)) + kv('Opened on', when(x.date)) +
+        kv('Reason', REC_WORDS[x.reason] || val(x.reason)) +
         kv('Evidence score', x.evidencePct === '' || x.evidencePct === undefined ? 'Not recorded' : txt(String(x.evidencePct)) + '%') +
-        kv('Enough evidence', val(x.adequateCoverage)) + kv('Unsuccessful retests', val(x.failCount)) + kv('Next retest', when(x.nextRetestDue))) +
+        kv('Enough evidence', /^(true|yes)$/i.test(String(x.adequateCoverage)) ? 'Yes' : 'Not yet') + kv('Unsuccessful retests', val(x.failCount)) + kv('Next retest', when(x.nextRetestDue))) +
       sec('What to revise') + withData('', [RESOURCES], r => reviseList(x.topic, r)) +
       (/^(PENDING|RETEST_ASSIGNED)$/.test(x.status) && x.subtopicKey && x.subtopicKey !== 'ACTIVE_SUBTOPIC'
         ? sec('Check this topic') + (x.status === 'RETEST_ASSIGNED' && String(x.nextRetestDue || '') > indiaToday()
@@ -1729,7 +1752,7 @@ Object.assign(wired, {
     buttons(btn('View recovery', "openPage('recovery')"), reportBtn('Request attendance correction', `Attendance: ${[x.date, x.subject].filter(Boolean).join(', ')}`))),
   diagnostic: screen(title('ONBOARDING', 'Diagnostic & backlog', 'Mid-session backlog assigned to you'), [RECOVERY], v => {
     const rows = (Array.isArray(v) ? v : []).map((x, i) => [x, i]).filter(([x]) => x.source === 'MID_SESSION_BACKLOG');
-    return rows.length ? list(...rows.map(([x, i]) => nav('target', txt(x.topic || x.subtopicKey), txt(x.status), 'recoveryDetail', i))) : none('No backlog assigned', 'No mid-session backlog is recorded for you.');
+    return rows.length ? list(...rows.map(([x, i]) => nav('target', txt(x.topic || x.subtopicKey), REC_WORDS[x.status] || txt(x.status), 'recoveryDetail', i))) : none('No backlog assigned', 'No mid-session backlog is recorded for you.');
   }),
   dppArchive: screen(title('ISSUED PRACTICE', 'DPP archive', 'Exact paired question and solution package'), [ARCHIVE], r => (r.packages || []).length
     ? list(...r.packages.map((p, i) => nav('file', `${txt(p.date)} · ${p.kind === 'WRITTEN' ? 'Written' : 'MCQ'}`, `${p.questions.length} question(s)`, 'dpp', i))) : none('Nothing issued yet', 'Issued papers appear here.')),
