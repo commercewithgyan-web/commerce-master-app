@@ -813,6 +813,7 @@ async function load() {
   apply(); S.rerender();
 }
 
+/* Pages put the tip last: it arrives late, and above the buttons it would move them under a finger. */
 /* A tip is asked for once per screen. It returns '' until the answer is in, then the tip while it is unseen. */
 function tip(screen) {
   const name = hintScreen(S.role, screen);

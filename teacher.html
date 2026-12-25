@@ -629,6 +629,7 @@ async function load() {
   apply(); S.rerender();
 }
 
+/* Pages put the tip last: it arrives late, and above the buttons it would move them under a finger. */
 /* A tip is asked for once per screen. It returns '' until the answer is in, then the tip while it is unseen. */
 function tip(screen) {
   const name = hintScreen(S.role, screen);
@@ -1721,14 +1722,14 @@ window.cgReviewFlag = () => {
 window.cgPickStudent = v => { sess.student = v; render(false); };
 
 /* ---- More ---- */
-views.T15 = () => CGPrefs.tip('T15') + heading('More', 'Secondary daily tasks') +
+views.T15 = () => heading('More', 'Secondary daily tasks') +
   list(row('check', 'Offline test marks', 'Marks from a paper test, and each student\'s results', "openPage('T25')"),
     row('file', 'Class change', 'No-class, postponed and replacement requests', "openPage('T16')"),
     row('file', 'Notice preparation', 'In-app class notice', "openPage('T17')"),
     row('book', 'Feature availability', 'What is switched on', "openPage('T18')"),
     ...((load('getCapabilities', {}).value || {}).isAdmin && CGNet.inTelegram() ? [row('settings', 'Open OPS', 'Admissions, fees, timetable and settings', 'cgOpenOps()')] : [])) +
   card('<h3>Appearance</h3>' + filters(['light', 'dark', 'system'], theme, 'setThemeAndRender')) + sec('Your settings') + CGPrefs.settingsCard() +
-  note('Fee, coin, annual planner, integration and backup controls are intentionally absent.');
+  note('Fee, coin, annual planner, integration and backup controls are intentionally absent.') + CGPrefs.tip('T15');
 
 /* The entry page asks the server for the role again, then opens OPS. Only the owner sees this. */
 window.cgOpenOps = () => location.replace('./?app=ops');
@@ -1856,7 +1857,7 @@ Object.assign(SCREENS, {
   T25: ['Assess', 'Offline test marks', 'Paper test marks and each student\'s combined results', 'saveOfflineMarks; listTestResults', 'SHEET_QB: Submissions']
 });
 ui.results = null;
-views.T25 = () => CGPrefs.tip('T25') + inClass(heading('Offline test marks', sess.cls ? label() : ''), [], (live, r) => {
+views.T25 = () => inClass(heading('Offline test marks', sess.cls ? label() : ''), [], (live, r) => {
   const res = ui.results;
   return card(choose('offRoll', 'Student', rollPairs(activeOf(r))) + input('offTest', 'Test ID') +
     input('offDate', 'Test date', 'date', `max="${todayIST()}"`) +
@@ -1864,7 +1865,7 @@ views.T25 = () => CGPrefs.tip('T25') + inClass(heading('Offline test marks', ses
     actions(btn('Review and save marks', 'cgOfflineSave()'), btn('Show this student\'s results', 'cgOfflineResults()', 'secondary')) +
     note('A mark can be changed for 7 days after it was first saved. After that it needs a marks correction request.') +
     (res ? sec(`Results for ${esc(res.rollNo)}`) + (res.rows.length ? card(res.rows.map(x => kv(`${dayIST(x.date)} · ${x.name}`, x.text)).join('')) : blank('No results', 'No online or offline result is recorded for this student.')) : '');
-});
+}) + CGPrefs.tip('T25');
 window.cgOfflineResults = () => {
   const rollNo = val('offRoll');
   if (!rollNo) return err('Choose a student.');
