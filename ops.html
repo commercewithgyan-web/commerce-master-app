@@ -1175,7 +1175,7 @@ const choosePerson = (k, v) => { set(k, v); const at = $('chosen'); if (at) at.s
 /* ---- inquiry context ---- */
 const leadsOf = crm => (crm.inquiries || []).filter(l => !str(l.Merged_Into));
 const leadTitle = l => `${str(l.Student_Name)} · ${str(l.Enquiry_ID)}`;
-const leadSub = l => [l.Class && 'Class ' + l.Class, l.Board, l.Session, l.Conversion_Status].filter(Boolean).join(' · ');
+const leadSub = l => [l.Class && 'Class ' + l.Class, l.Board, l.Session, l.Conversion_Status && words(l.Conversion_Status)].filter(Boolean).join(' · ');
 function leadList(items, fn) {
   ui.leads = items;
   return rows(items, (l, i) => row('users', leadTitle(l), leadSub(l), `${fn}(${i})`));
@@ -1193,7 +1193,7 @@ function onLead(title, sub, wants, draw) {
   return withData(head, [LEADS], crm => {
     const all = leadsOf(crm), l = all.find(x => str(x.Enquiry_ID) === ui.lead);
     if (!l) return sec('Choose an inquiry') + leadList(all, 'cgLead');
-    return card(kv('Inquiry', leadTitle(l)) + kv('Stage', l.Conversion_Status) + actions(btn('Choose another inquiry', "cgClear('lead')", 'secondary'))) +
+    return card(kv('Inquiry', leadTitle(l)) + kv('Stage', words(l.Conversion_Status)) + actions(btn('Choose another inquiry', "cgClear('lead')", 'secondary'))) +
       withData('', wants.map(w => [w, { enquiryId: ui.lead }]), (...got) => draw(l, ...got));
   });
 }
@@ -1202,7 +1202,7 @@ function onLead(title, sub, wants, draw) {
 const studentTitle = s => `${str(s.Student_Name || s.Name)} · ${str(s.Roll_No)}`;
 function studentList(items, fn) {
   ui.students = items;
-  return rows(items, (s, i) => row('users', studentTitle(s), [s.Class && 'Class ' + s.Class, s.Board, s.Batch_ID, s.Status].filter(Boolean).join(' · '), `${fn}(${i})`));
+  return rows(items, (s, i) => row('users', studentTitle(s), [s.Class && 'Class ' + s.Class, s.Board, s.Batch_ID, s.Status && words(s.Status)].filter(Boolean).join(' · '), `${fn}(${i})`));
 }
 window.cgRoll = i => { const s = ui.students[i]; if (s) { ui.code = null; choosePerson('roll', str(s.Roll_No)); } };
 function onStudent(title, sub, wants, draw) {
@@ -1235,7 +1235,7 @@ const chainNote = c => c === 'VERIFIED' ? note('Ledger chain: VERIFIED.') : noti
 /* 'CLASS_CHANGE' or 'codeDefault' style keys, as words. */
 const plain = v => { const s = str(v).replace(/_/g, ' ').toLowerCase(); return s.charAt(0).toUpperCase() + s.slice(1); };
 /* Server codes and field names as staff read them. Labels only: the value sent stays the code. */
-const WORD = { lateFeeBp: 'Late fee (basis points)', maxTotalBp: 'Max total (basis points)', CG_ANDROID_APP: 'CG Android app', YOUTUBE_UNLISTED: 'YouTube unlisted' };
+const WORD = { DROPPED: 'Left', GRADUATED: 'Course completed', lateFeeBp: 'Late fee (basis points)', maxTotalBp: 'Max total (basis points)', CG_ANDROID_APP: 'CG Android app', YOUTUBE_UNLISTED: 'YouTube unlisted' };
 const words = v => WORD[str(v)] || plain(str(v).replace(/([a-z0-9])([A-Z])/g, '$1 $2'));
 /* The same for codes sitting inside a longer text. */
 const inWords = v => str(v).replace(/\b[A-Z][A-Z0-9]*(_[A-Z0-9]+)+\b/g, words);
@@ -1277,7 +1277,7 @@ views.O01 = () => withData(heading('Admissions', 'Inquiry → demo → enrollmen
     Lost: l => ['LOST', 'NOT_INTERESTED'].includes(l.Conversion_Status), Future: l => ['FUTURE_SESSION', 'POSTPONED'].includes(l.Conversion_Status) };
   const chosen = F[ui.leadFilter] ? ui.leadFilter : 'All';
   const items = ui.leads = all.filter(F[chosen]);
-  const chip = l => pill(str(l.Conversion_Status) || 'No stage', F.Ready(l) || F.Admitted(l) ? 'good' : '');
+  const chip = l => pill(l.Conversion_Status ? words(l.Conversion_Status) : 'No stage', F.Ready(l) || F.Admitted(l) ? 'good' : '');
   return `<div class="summary">${grid(stat('Open inquiries', all.filter(open).length), stat('Ready', all.filter(F.Ready).length), stat('Admitted', all.filter(F.Admitted).length))}</div>` +
     cols(sec('Inquiry pipeline') + `<div class="toolbar"><input aria-label="Search inquiries" placeholder="Search name, class or inquiry ID" value="${esc(ui.find)}" oninput="cgFind(this.value)">${goBtn('+ New inquiry', 'O02', 'primary')}</div>` +
     filters(Object.keys(F), chosen, 'cgLeadFilter') +
@@ -1307,7 +1307,7 @@ const editView = () => withData(heading('Edit inquiry', 'Changes are checked aga
   const v = ui.editOrig, pairs = list_ => (list_ || []).map(x => [str(x), x === 'UNDECIDED' ? 'Undecided' : str(x)]);
   const dup = ui.dup ? card(`<h2>Possible duplicates</h2>` + ui.dup.candidates.map(c => kv(`${c.type} · ${c.id}`, `${c.name} · ${sameWhy(c)}`)).join('') +
     input('edDupReason', 'Why this is a different person') + actions(btn('Save as a separate person', 'cgSaveEdit(true)'), btn('Discard duplicate check', "cgClear('dup')", 'secondary')), 'hero') : '';
-  return dup + card(kv('Inquiry', leadTitle(l)) + kv('Stage', l.Conversion_Status)) +
+  return dup + card(kv('Inquiry', leadTitle(l)) + kv('Stage', words(l.Conversion_Status))) +
     form(`<div class="pay-fields">` + input('edName', 'Student name', 'text', '', v.studentName) + input('edParent', 'Parent / guardian', 'text', '', v.parentName) +
     input('edContact', 'Contact number', 'tel', '', v.contactNumber) + input('edParentMobile', 'Parent mobile (optional)', 'tel', '', v.parentMobile) +
     choose('edClass', 'Class', pairs(o.classes), v.classLevel) + choose('edBoard', 'Board', pairs(o.boards), v.board) +
@@ -1367,18 +1367,18 @@ window.cgCreate = separate => {
 
 views.O03 = () => onLead(l => l ? [str(l.Student_Name) || 'Inquiry detail', `${str(l.Enquiry_ID)} · Class ${l.Class || '—'} ${l.Board || ''}`]
   : ['Inquiry detail', 'Timeline, demo, quote and conversion'], '', ['getInquiryTimeline', 'getDemoHistory', 'getAdmissionOptions'], (l, tl, demo, adm) =>
-  `<div class="deskgrid"><div>${card(kv('Server stage', adm.status) + kv('Next follow-up', tl.inquiry.followUpAt ? dayIST(tl.inquiry.followUpAt) : 'Not set') + kv('Demo', demo.status || 'None') + kv('Class / board', `${l.Class || ''} ${l.Board || ''}`) +
+  `<div class="deskgrid"><div>${card(kv('Stage', words(adm.status)) + kv('Next follow-up', tl.inquiry.followUpAt ? dayIST(tl.inquiry.followUpAt) : 'Not set') + kv('Demo', demo.status || 'None') + kv('Class / board', `${l.Class || ''} ${l.Board || ''}`) +
     actions(goBtn(adm.status === 'ADMITTED' ? 'View activation' : 'Admission wizard', adm.status === 'ADMITTED' ? 'O08' : 'O07', 'primary'), goBtn('Review app trial', 'O30')))}` +
   sec('Next action') + list(row('file', 'Edit details', 'Correct contact or preferences; history kept', 'cgEditLead()'), row('clock', 'Follow-up', 'Append note and next date', "openPage('O04')"), row('calendar', 'Demo', 'Schedule, attendance, feedback', "openPage('O05')"),
     row('chat', 'WhatsApp preview', 'Copy only. Nothing is sent.', "openPage('O06')")) + '</div><div>' + sec('Timeline') +
-  ((tl.events || []).length ? card(tl.events.slice().reverse().map(e => kv(`${dayIST(e.at)} · ${e.type}`, [e.to, e.channel, e.reason, e.summary].filter(Boolean).join(' · ') || '—')).join('')) : empty('No events yet.')) + mergeForm(l) + '</div></div>');
+  ((tl.events || []).length ? card(tl.events.slice().reverse().map(e => kv(`${dayIST(e.at)} · ${words(e.type)}`, [e.to && words(e.to), e.channel, e.reason, e.summary].filter(Boolean).join(' · ') || '—')).join('')) : empty('No events yet.')) + mergeForm(l) + '</div></div>');
 
 views.O04 = () => onLead('Follow-up', 'Appends to history. Earlier entries are never replaced.', ['getAdmissionOptions', 'getInquiryTimeline'], (l, adm, tl) =>
-  form(kv('Current server stage', adm.status) + pick('followStatus', 'New stage', [['', 'Keep stage'], ...(adm.nextStatuses || []).map(s => [s.status, s.status + (s.reasonRequired ? ' (reason needed)' : '') + (s.followUpRequired ? ' (date needed)' : '')])]) +
+  form(kv('Stage now', words(adm.status)) + pick('followStatus', 'New stage', [['', 'Keep stage'], ...(adm.nextStatuses || []).map(s => [s.status, words(s.status) + (s.reasonRequired ? ' (reason needed)' : '') + (s.followUpRequired ? ' (date needed)' : '')])]) +
     input('followDate', 'Next follow-up (IST)', 'datetime-local') + choose('followChannel', 'Channel', ['CALL', 'WHATSAPP', 'VISIT', 'OTHER']) +
     input('followReason', 'Reason (when required)') + text('followNote', 'Communication summary') +
     actions(btn('Review & save', `cgFollow()`), btn('Cancel', 'back()', 'secondary'))) +
-  sec('Recent history') + card((tl.events || []).slice(-5).reverse().map(e => kv(dayIST(e.at), [e.type, e.to, e.summary].filter(Boolean).join(' · '))).join('') || '<p class="sub">No events yet.</p>'));
+  sec('Recent history') + card((tl.events || []).slice(-5).reverse().map(e => kv(dayIST(e.at), [words(e.type), e.to && words(e.to), e.summary].filter(Boolean).join(' · '))).join('') || '<p class="sub">No events yet.</p>'));
 const loaded = action => { const e = CG.load(action, { enquiryId: ui.lead }); return e.value; };
 window.cgFollow = () => {
   const adm = loaded('getAdmissionOptions'); if (!adm) return;
@@ -1389,7 +1389,7 @@ window.cgFollow = () => {
   if (val('followNote') && !need([['followChannel', 'A channel']])) return;
   send({ title: 'Save this follow-up?', body: 'It is appended to the inquiry history. No message is sent.', action: 'logInquiryActivity',
     payload: { enquiryId: ui.lead, toStatus: to, expectedStatus: adm.status, reason: val('followReason'), followUpAt: utc('followDate'), channel: val('followChannel'), summary: val('followNote') },
-    done: r => 'Saved. Server stage: ' + r.status });
+    done: r => 'Saved. Stage: ' + words(r.status) });
 };
 
 const DEMO_ACTIONS = ['REQUEST', 'SCHEDULE', 'RESCHEDULE', 'ATTENDED', 'MISSED', 'COMPLETE', 'FEEDBACK', 'NOT_REQUIRED', 'DECLINE'];
@@ -1600,21 +1600,24 @@ window.cgTransfer = () => {
 };
 
 views.O10 = () => onStudent('Student lifecycle', 'Promotion, re-enrolment, completion and withdrawal',
-  [r => ['getStudentRecord', { rollNo: r }], r => ['getAlumniStatus', { rollNo: r }], () => REQUESTS('WITHDRAWAL_REVIEW')], (s, crm, rec, alumni, reqs) => {
+  [r => ['getStudentRecord', { rollNo: r }], r => ['getAlumniStatus', { rollNo: r }], () => REQUESTS('WITHDRAWAL_REVIEW'), () => BATCHES, () => versions('fees.start')], (s, crm, rec, alumni, reqs, tt, fs) => {
     openRequests = [];
     const st = rec.student, active = /^(active|grace|trial_active)?$/i.test(str(st.Status)), cls = classOf(st.Class);
-    const move = form(kv('Permanent ID', st.Student_ID || '—') + kv('Roll', st.Roll_No) + kv('Status', st.Status || '—') + kv('Board / class', `${st.Board || ''} ${st.Class || ''}`) +
-      kv('Batch', st.Batch_ID || '—') + kv('Alumni', alumni.isAlumni ? 'Yes' : 'No') + kv('Financial balance', 'Read the fee ledger; not assumed') +
-      input('lifeBatch', active && cls === '11' ? 'New Class XII batch' : 'New batch') +
-      (active && cls === '11' ? actions(btn('Promote', "cgPromote('12')"))
+    const known = tt.batches || [], batch = (label, to) => known.length ? choose('lifeBatch', label, known.filter(b => !to || classOf(b.classLevel) === to).map(b => [b.id, `${b.id} · Class ${b.classLevel}`])) : input('lifeBatch', label);
+    const started = parsed(approved(fs)), leaving = started && started.countEntriesFrom <= todayIST()
+      ? sec('Leaving') + card('<p class="sub">Enter the last day in the student fee account. The enrolment and the student\'s access end; the fee record stays.</p>' + actions(btn('Open student fee account', 'cgLeaveHere()', 'secondary'))) : '';
+    const move = form(kv('Permanent ID', st.Student_ID || '—') + kv('Roll', st.Roll_No) + kv('Status', st.Status ? words(st.Status) : '—') + kv('Board / class', `${st.Board || ''} ${st.Class || ''}`) +
+      kv('Batch', st.Batch_ID || '—') + kv('Alumni', alumni.academicStatus === 'COMPLETED' ? 'Yes' : 'No') + kv('Financial balance', 'Read the fee ledger; not assumed') +
+      (active && cls === '11' ? batch('New Class XII batch', '12') + actions(btn('Promote', "cgPromote('12')"))
         : active && cls === '12' ? actions(btn('Complete course', 'cgComplete()'))
-          : choose('lifeClass', 'Class for re-enrolment', ['11', '12']) + actions(btn('Re-enroll', "cgPromote('')"))));
-    return cols(move + (alumni.academicStatus === 'COMPLETED' && alumni.claimWindowOpen ? actions(btn('Give completion coins', 'cgDoneCoins()', 'secondary')) + note(`Can be given within ${alumni.claimWindowDays} days of completion, once. Coins only, never cash.`) : '') + note('Graduated and withdrawn are distinct. Academic completion does not clear fees or release cash.') + history(reqs), sec('Withdrawal settlement review') +
+          : choose('lifeClass', 'Class for re-enrolment', ['11', '12'], '', 'render(false)') + batch('New batch', q('lifeClass')) + actions(btn('Re-enroll', "cgPromote('')"))));
+    return cols(move + (alumni.academicStatus === 'COMPLETED' && alumni.claimWindowOpen ? actions(btn('Give completion coins', 'cgDoneCoins()', 'secondary')) + note(`Can be given within ${alumni.claimWindowDays} days of completion, once. Coins only, never cash.`) : '') + note('Graduated and withdrawn are distinct. Academic completion does not clear fees or release cash.') + history(reqs), leaving || sec('Withdrawal settlement review') +
       form(input('wdEnrollment', 'Enrollment ID') + input('wdDue', 'Assessed outstanding payable (₹)', 'number', 'min="0" step="0.01"') + input('wdAdvance', 'Unapplied advance (₹)', 'number', 'min="0" step="0.01"') +
         choose('wdMode', 'Advance disposition', ['No unused advance', 'Refund review', 'Credit review']) + input('wdRef', 'Unique evidence reference') + text('wdReason', 'Reason') +
         actions(btn('Review settlement', 'cgWithdraw()'), gated('Activate settlement (gated)'))) +
       note('No automatic cash settlement. Original entries and paid access are preserved.'));
   });
+window.cgLeaveHere = () => { ui.feeRoll = ui.roll; openPage('O65'); };
 window.cgDoneCoins = () => write({ title: 'Give completion coins?', body: `${ui.roll} gets the coins you set for finishing Class 12, once.`, action: 'giveCompletionReward', payload: { rollNo: ui.roll }, done: r => r.already ? `Already given: ${r.coins} coins.` : `${r.coins} coins given.` });
 window.cgPromote = to => {
   const newClass = to || val('lifeClass');
