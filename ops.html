@@ -541,9 +541,11 @@ function create(safeReads) {
     const data = /^cg_/.test(given) ? '' : given; // Telegram data, as opposed to a session token
     const kept = data && sessionFor(data);
     const auth = (kept && kept.token) || given;
+    /* Sent with raw Telegram data only: a server that wants a session trades it in this same request (one trip, not three). */
+    const first = data && auth === data ? tradeRecord(data) : null;
     const read = isRead(action);
     try {
-      try { return await send(action, payload, auth, read); } catch (e) {
+      try { return await send(action, payload, auth, read, first); } catch (e) {
         // Refused before anything ran, so sending the same request again is safe, writes included.
         if (!(e.exchange && data && auth === data)) throw e;
         return await send(action, payload, await trade(data), read);
@@ -554,6 +556,12 @@ function create(safeReads) {
     }
   }
   return call;
+}
+/* The key is stored before it is used, see the note above. A browser without random numbers signs in the older way. */
+function tradeRecord(data) {
+  const kept = sessionFor(data);
+  if (kept) return kept;
+  try { const record = { launch: launchOf(data), key: randomKey() }; keep(record); return record; } catch (e) { return null; }
 }
 let trading = null; // calls made together share one trade
 function trade(data) {
@@ -568,15 +576,16 @@ function trade(data) {
   }
   return trading;
 }
-async function send(action, payload, auth, read) {
+async function send(action, payload, auth, read, first) {
+  const quiet = action === 'readMany'; // loading ahead is not something the user waits for
   for (let attempt = 0, timeouts = 0; ; attempt++) {
     const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), read ? READ_MS : SLOW_WRITES.includes(action) ? WRITE_MS * 3 : WRITE_MS);
     let body, unusable = false, refused = false, slow = false, page = '';
     try {
       // text/plain keeps the request "simple": Apps Script cannot answer a CORS preflight.
-      netBusy(1);
+      if (!quiet) netBusy(1);
       const res = await fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action, payload, initData: auth }), signal: ctl.signal });
+        body: JSON.stringify({ action, payload, initData: auth, ...(first ? { clientKey: first.key } : {}) }), signal: ctl.signal });
       const text = await res.text();
       try { body = JSON.parse(text); } catch (e) { unusable = true; refused = PLATFORM_REFUSAL.test(text); page = pageTitle(text, res.status); throw e; }
     } catch (e) {
@@ -589,8 +598,9 @@ async function send(action, payload, auth, read) {
         // An unreadable reply to a write says nothing about whether it was saved.
         throw new CGError(unusable ? (refused ? 'BUSY' : read ? 'NO_ANSWER' : 'UNCONFIRMED') : 'OFFLINE', unusable ? `unusable reply to ${action}: ${page}` : String(e));
       }
-    } finally { clearTimeout(timer); netBusy(-1); }
+    } finally { clearTimeout(timer); if (!quiet) netBusy(-1); }
     if (slow) continue;
+    if (first && body && typeof body.tgSession === 'string') keep({ launch: first.launch, key: first.key, token: body.tgSession });
     const busy = body && body.code === 'SERVER_BUSY' && body.retryable === true;
     if (!unusable && !(busy && attempt < RETRIES)) return unwrap(body);
     await new Promise(r => setTimeout(r, RETRY_MS * (attempt + 1) * (1 + Math.random())));
@@ -607,6 +617,37 @@ function unwrap(body) {
   return data;
 }
 const asError = e => e instanceof CGError ? e : new CGError('UNKNOWN', e && e.message);
+
+/* ---- loading ahead ----
+ * Every request costs about 3 seconds before the server starts, so once the open screen has its data the
+ * other main tabs are read ahead, a few to a request, in `lanes` requests side by side. More lanes are quicker but
+ * use up more of the 30 runs Apps Script allows at once. Kept in memory only, like every other read.
+ * wants(): [[cache key, action, payload], …]. Each is asked once until the cache is dropped, and an answer that
+ * started before a drop (a save, a sign-out) is thrown away. A failure is silent: the tab then loads on its own. */
+function ahead({ cache, call, wants, lanes = 1 }) {
+  let version = 0;
+  const asked = new Set();
+  for (const name of ['clear', 'delete']) {
+    const real = cache[name].bind(cache);
+    cache[name] = (...a) => { version++; asked.clear(); return real(...a); };
+  }
+  return async () => {
+    if (document.hidden || [...cache.values()].some(e => !('value' in e) && !e.error)) return;
+    const list = wants().filter(w => !cache.has(w[0]) && !asked.has(w[0])).slice(0, 8), started = version;
+    if (!list.length) return;
+    list.forEach(w => asked.add(w[0]));
+    await Promise.all(Array.from({ length: Math.min(lanes, list.length) }, (_, n) => lane(list.filter((w, i) => i % lanes === n), started)));
+  };
+  async function lane(list, started) {
+    let got;
+    try { got = (await call('readMany', { reads: list.map(w => ({ action: w[1], payload: w[2] || {} })) })).results || []; } catch (e) { return; }
+    if (started !== version) return;
+    list.forEach((w, i) => {
+      if (!got[i] || cache.has(w[0])) return;
+      try { cache.set(w[0], { t0: Date.now(), at: Date.now(), value: unwrap(got[i]) }); } catch (e) { /* refused: the tab asks and explains */ }
+    });
+  }
+}
 
 /* ---- lifecycle: drop sensitive data after an auth failure or a long time hidden ---- */
 const HIDDEN_MS = 10 * 60 * 1000;
@@ -662,7 +703,7 @@ const pending = {
   put: (key, items) => items.length ? session.set(mine('cg-pending-' + key), JSON.stringify(items)) : session.del(mine('cg-pending-' + key))
 };
 
-return { skeleton, used, stale, needsRedraw, whenFree, TTL_MS, CGError, classify, create, unwrap, asError, clean, redact, lifecycle, telegram, pending, mine, session, local, proof, inTelegram, DESKTOP_KEY, tg, cfg,
+return { ahead, skeleton, used, stale, needsRedraw, whenFree, TTL_MS, CGError, classify, create, unwrap, asError, clean, redact, lifecycle, telegram, pending, mine, session, local, proof, inTelegram, DESKTOP_KEY, tg, cfg,
   allowDesktop: () => { desktopOk = true; }, desktop: () => desktopOk && !inTelegram() && !!session.get(DESKTOP_KEY) };
 })();
 /* Item 13 (11 Dec): headings receive programmatic focus on every route change so screen readers
@@ -802,11 +843,13 @@ const CG = (() => {
 'use strict';
 const cfg = window.CG_CONNECT || {};
 const cache = new Map();
-const safeReads = new Set();
+const safeReads = new Set(['readMany']);
 
 /* Network, timeouts, resend rules and typed, display-safe errors live in net.js (shared, CG-19). */
 const call = CGNet.create(safeReads);
 const unwrap = CGNet.unwrap;
+let mainTabs = () => []; // each app names the reads of its main tabs
+const loadAhead = CGNet.ahead({ cache, call, lanes: 4, wants: () => mainTabs().map(([action, payload]) => [action + JSON.stringify(payload), action, payload]) });
 
 /* Returns the cached entry, starting the load when there is none.
  * UI-RESP-02: an entry older than CGNet.TTL_MS keeps its value on screen while it is refreshed in the background. */
@@ -822,7 +865,7 @@ function fetchInto(key, action, payload, background) {
       if (background && !CGNet.asError(e).auth) return; // keep the last good value; the next expiry tries again
       delete entry.value; entry.err = CGNet.asError(e); entry.error = entry.err.message; if (entry.err.auth) cache.set(key, entry); /* data was dropped; only the error stays */
     })
-    .finally(() => { if (cache.get(key) === entry && CGNet.needsRedraw(key, background, prev && prev.value, entry.value)) CGNet.whenFree(lateDraw); });
+    .finally(() => { if (cache.get(key) === entry && CGNet.needsRedraw(key, background, prev && prev.value, entry.value)) CGNet.whenFree(lateDraw); setTimeout(loadAhead, 0); });
   return entry;
 }
 function load(action, payload = {}) {
@@ -874,6 +917,11 @@ function pick(id, label, pairs, def = '', after = '') {
       `<option value="${esc(v)}" ${String(v) === cur ? 'selected' : ''}>${esc(l)}</option>`).join('') + '</select></div>';
 }
 const choose = (id, label, pairs, def = '', after = '') => pick(id, label, [['', 'Choose…'], ...pairs], def, after);
+/* One student's results: class tests saved as a total, then question-by-question work. Newest first. */
+const resultRows = res => [
+  ...(res.marks || []).map(m => ({ date: m.date, name: [m.testId || 'Class test', m.subject].filter(Boolean).join(' · '), text: m.absent ? 'Absent' : `${m.marks} of ${m.maxMarks} marks` })),
+  ...(res.results || []).map(x => ({ date: x.date, name: x.testId || 'Daily practice', text: `${x.correct} of ${x.total} correct · ${x.source === 'offline' ? 'Offline test' : 'Online'}` }))
+].sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
 const link = (url, label) => /^https:\/\//i.test(String(url || ''))
   ? `<a class="link" style="display:inline-flex;align-items:center;min-height:44px" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>` : '<span class="sub">No usable link</span>';
 const blank = (head, sub) => card(`<div class="empty"><h2>${esc(head)}</h2><p class="sub">${esc(sub)}</p></div>`);
@@ -1009,8 +1057,8 @@ function install(roleText, shell) {
   CGNet.lifecycle({ clear: () => cache.clear(), redraw: () => render(false) });
 }
 
-return { call, load, withData, withCounts, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, install, DAYS, weekSlots, slotsToday, slotNow, taskState, taskChange,
-  clearCache: () => cache.clear(), setFlash: m => { flash = m; } };
+return { call, load, withData, withCounts, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, resultRows, install, DAYS, weekSlots, slotsToday, slotNow, taskState, taskChange,
+  setMainTabs: f => { mainTabs = f; }, clearCache: () => cache.clear(), setFlash: m => { flash = m; } };
 })();
 </script><script>
 /* CG ERP T80: the approved OPS / Admin workspace on the existing ERP backend. Every view here replaces
@@ -1019,13 +1067,13 @@ return { call, load, withData, withCounts, write, ask, q, val, input, text, pick
  * grant) is a review proposal or a disabled control. Nothing here sends a message. */
 (() => {
 'use strict';
-const { load, withData, withCounts, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, DAYS, weekSlots, taskState, taskChange } = CG;
+const { load, withData, withCounts, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, resultRows, DAYS, weekSlots, taskState, taskChange } = CG;
 CGPrefs.init({ role: 'admin', call: CG.call, rerender: () => render(false) });
 CGPrefs.load();
 const ui = { lead: '', roll: '', feeRoll: '', issue: '', cfgKey: '', adm: {}, dup: null, preview: null, quote: {}, resume: {},
   leads: [], students: [], feeRolls: [], issues: [], refFilter: 'Missing map', refPage: 0, claim: '', code: null, find: '' };
 
-const CRM = ['getCrmData', {}];
+const CRM = ['getCrmData', { lean: true }];
 // Stage 01 C1: inquiry screens read INQUIRY_CRM only; student and finance screens keep CRM.
 const LEADS = ['getInquiryList', {}];
 const REQUESTS = type => ['listStaffRequests', { type }];
@@ -2975,8 +3023,8 @@ views.O52 = () => {
   const crm = load(CRM[0], CRM[1]);
   /* A role that cannot read the dashboard gets the landing page it had before. */
   if (forbidden(crm)) setTimeout(() => { if (current === 'O52') go('O01'); });
-  /* The other reads start after the first one has answered, so the first figures are not slowed. */
-  const first = 'value' in crm || !!crm.error;
+  /* The first read is small now, so the others start with it: waiting for it cost a whole extra round trip. */
+  const first = !forbidden(crm);
   const counts = withData('', [CRM], c => {
     const students = (c.students || []).filter(s => /^(active)?$/i.test(str(s.Status))).length;
     return stat('Active students', students) + stat('Open inquiries', leadsOf(c).filter(isOpen).length);
@@ -3005,7 +3053,7 @@ views.O52 = () => {
 /* DEC-04B / DEC-04M / LC-10 (owner approved 19 Dec 2026). These screens only read what the server lists; the
  * rollback is the one write and it goes through the confirmation dialog with the server's ROLLBACK token. */
 Object.assign(SCREENS, {
-  O57: ['Academic operations', 'Student test results', 'Online and offline results in one list', 'listTestResults', 'SHEET_QB: Submissions'],
+  O57: ['Academic operations', 'Student test results', 'Online and offline results in one list', 'listTestResults', 'SHEET_QB: Submissions; MASTER_ERP: Marks_Log'],
   O58: ['Academic operations', 'Inactive students', 'Students who have stopped using the app', 'getInactiveStudents', 'MASTER_ERP: Students_Master'],
   O59: ['Academic operations', 'Curriculum versions', 'Earlier syllabus versions. Rollback is admin only.', 'listCurriculumVersions; getCurriculumVersion; rollbackCurriculum', 'Syllabus tab']
 });
@@ -3013,11 +3061,11 @@ ui.results = null; ui.cvOpen = null; ui.cvVersions = [];
 views.O57 = () => heading('Student test results', 'Online and offline results in one list') +
   form(input('resRoll', 'Roll number', 'text', 'autocapitalize="characters"') + actions(btn('Show results', 'cgResults()'))) +
   (ui.results ? sec(`Results for ${esc(ui.results.rollNo)}`) + (ui.results.rows.length ? list(...ui.results.rows.map(x =>
-    row('check', `${str(dayIST(x.date))} · ${str(x.testId) || 'Daily practice'}`, `${x.correct} of ${x.total} correct · ${x.source === 'offline' ? 'Offline test' : 'Online'}`, ''))) : empty('No result is recorded for this student.')) : '');
+    row('check', `${dayIST(x.date)} · ${x.name}`, x.text, ''))) : empty('No result is recorded for this student.')) : '');
 window.cgResults = () => {
   if (!need([['resRoll', 'A roll number']])) return;
   const rollNo = val('resRoll').toUpperCase();
-  ask('listTestResults', { rollNo }, r => { ui.results = { rollNo, rows: r.results || [] }; });
+  ask('listTestResults', { rollNo }, r => { ui.results = { rollNo, rows: resultRows(r) }; });
 };
 views.O58 = () => withData(heading('Inactive students', 'Students who have stopped using the app'), [['getInactiveStudents', {}]], r => {
   const rows = r.students || [];
@@ -3286,7 +3334,7 @@ function bankCard(x, i) {
   const label = (BANK_STATES.find(s => s[0] === x.state) || ['', x.state])[1], can = x.state === 'DRAFT' || x.state === 'HOLD';
   return card(`<label class="checkboxline"><input type="checkbox" id="bankTick_${i}"> <b>${esc(x.qid)}</b></label><p class="tiny">${esc(label)} · ${esc(x.type)} · ${esc(x.marks)} mark${x.marks === '1' ? '' : 's'} · ${esc(x.difficulty)}</p><p>${esc(x.question)}</p>` +
     (x.type.toUpperCase().includes('MCQ') ? `<p class="sub">${['a', 'b', 'c', 'd'].map(k => `${k.toUpperCase()}. ${esc(x[k])}`).join('<br>')}</p>` : '') +
-    `<details><summary style="min-height:44px;display:flex;align-items:center;cursor:pointer">Answer and details</summary>${kv('Answer', x.answer)}${kv('Marking', x.scheme)}${kv('Explanation', x.explanation)}${kv('Chapter', x.chapter)}${kv('Topic', x.topic + (x.topicKnown ? '' : ' (not in the present syllabus)'))}${kv('Quality check', x.quality || 'No result')}</details>` +
+    `<details><summary style="min-height:44px;display:flex;align-items:center;cursor:pointer">Answer and details</summary>${kv('Answer', x.answer)}${kv('Marking', x.scheme)}${kv('Explanation', x.explanation)}${kv('Trap alert', x.trap)}${kv('Chapter', x.chapter)}${kv('Topic', x.topic + (x.topicKnown ? '' : ' (not in the present syllabus)'))}${kv('Quality check', x.quality || 'No result')}</details>` +
     (can ? actions(btn('Change text', `cgBankEdit(${i})`, 'secondary')) : ''));
 }
 window.cgBankFind = () => { ui.bank = { page: 0, search: val('bankSearch'), state: val('bankState'), topic: val('bankTopic') }; render(false); };
@@ -3299,7 +3347,7 @@ window.cgBankSet = () => {
   write({ title: `${what[0]}: ${qids.length} question${qids.length === 1 ? '' : 's'}?`, body: `${qids.join(', ')}. ${what[1]}`, action: 'setBankStatus', keep: true, payload: { tab: q('bankTab'), qids, status, reason },
     done: r => { delete draft.bankDo; delete draft.bankWhy; return `${r.changed.length} changed.` + (r.same.length ? ` ${r.same.length} already so.` : '') + (r.refused.length ? ' Not changed: ' + r.refused.map(x => `${x.qid} (${x.why})`).join('; ') + '.' : ''); } });
 };
-const BANK_KEYS = ['topicId', 'type', 'marks', 'difficulty', 'question', 'a', 'b', 'c', 'd', 'answer', 'scheme', 'explanation'];
+const BANK_KEYS = ['topicId', 'type', 'marks', 'difficulty', 'question', 'a', 'b', 'c', 'd', 'answer', 'scheme', 'explanation', 'trap'];
 const bankFill = x => BANK_KEYS.forEach(k => { if (x) draft['bq_' + k] = str(x[k]); else delete draft['bq_' + k]; });
 /* A new screen starts with empty fields, so the chosen subject is carried over. */
 const openWith = (id, keep) => { const kept = Object.fromEntries(keep.map(k => [k, q(k)])); openPage(id); Object.assign(draft, kept); };
@@ -3315,20 +3363,20 @@ views.O74 = () => {
     return form(choose('bq_topicId', 'Topic', (r.topics || []).map(x => [x.id, `${x.chapterNo}. ${x.topic}`])) + pick('bq_type', 'Type', types, 'MCQ', 'render(false)') + input('bq_marks', 'Marks', 'number', 'min="1" max="20" step="0.5"', '1') +
       pick('bq_difficulty', 'Difficulty', ['Easy', 'Medium', 'Hard'], 'Medium') + text('bq_question', 'Question') +
       (mcq ? ['a', 'b', 'c', 'd'].map(k => input('bq_' + k, 'Option ' + k.toUpperCase())).join('') + choose('bq_answer', 'Right option', ['A', 'B', 'C', 'D']) : text('bq_answer', 'Model answer')) +
-      text('bq_scheme', mcq ? 'Marking (optional)' : 'Marking steps') + text('bq_explanation', 'Explanation') + actions(btn('Review and save', 'cgBankSave()'))) +
+      text('bq_scheme', mcq ? 'Marking (optional)' : 'Marking steps') + text('bq_explanation', 'Explanation') + text('bq_trap', 'Trap alert: the common mistake') + actions(btn('Review and save', 'cgBankSave()'))) +
       note('A new question is always a draft. Approve it in the question bank after reading it again.');
   });
 };
 window.cgBankSave = () => {
   const question = {}, edit = ui.bankEdit && ui.bankEdit.tab === q('bankTab') ? ui.bankEdit : null; BANK_KEYS.forEach(k => { question[k] = val('bq_' + k); });
-  if (!need([['bq_topicId', 'Topic'], ['bq_question', 'Question'], ['bq_answer', 'Answer'], ['bq_explanation', 'Explanation']])) return;
+  if (!need([['bq_topicId', 'Topic'], ['bq_question', 'Question'], ['bq_answer', 'Answer'], ['bq_explanation', 'Explanation'], ['bq_trap', 'Trap alert']])) return;
   if (question.type === 'MCQ' && ['a', 'b', 'c', 'd'].some(k => !question[k])) return refuse('Write all four options.');
   if (question.type !== 'MCQ' && !question.scheme) return refuse('Write the marking steps.');
   write({ title: edit ? 'Save the changed text?' : 'Save this draft?', body: `${bankName(q('bankTab'))}: ${question.question.slice(0, 160)}`, action: 'saveBankQuestion', keep: true, payload: { tab: q('bankTab'), qid: edit ? edit.qid : '', question },
     done: r => { const topicId = draft.bq_topicId; bankFill(null); if (edit) { ui.bankEdit = null; setTimeout(back, 0); } else draft.bq_topicId = topicId; return r.already ? 'This question is already in the bank. Nothing was added.' : edit ? 'Changed. Read it again before you approve it.' : 'Saved as a draft.'; } });
 };
 /* One table for both directions, so an exported file can be read back. */
-const BANK_HEADS = [['topicId', 'Topic ID'], ['type', 'Type'], ['marks', 'Marks'], ['difficulty', 'Difficulty'], ['question', 'Question'], ['a', 'Option A'], ['b', 'Option B'], ['c', 'Option C'], ['d', 'Option D'], ['answer', 'Answer'], ['scheme', 'Marking steps'], ['explanation', 'Explanation']];
+const BANK_HEADS = [['topicId', 'Topic ID'], ['type', 'Type'], ['marks', 'Marks'], ['difficulty', 'Difficulty'], ['question', 'Question'], ['a', 'Option A'], ['b', 'Option B'], ['c', 'Option C'], ['d', 'Option D'], ['answer', 'Answer'], ['scheme', 'Marking steps'], ['explanation', 'Explanation'], ['trap', 'Trap alert']];
 const csvCell = v => { const s = str(v); return /[",\t\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
 /* Cells copied from a sheet are separated by tabs, a CSV file by commas. Quoted cells may hold either, and new lines. */
 function sheetRows(raw) {
@@ -3630,6 +3678,7 @@ ROOT.splice(0, ROOT.length, 'O52', 'O01', 'O11', 'O15', 'O53');
 const SHELL = { side: ['O52', 'O01', 'O11', 'O15', 'O20', 'O23'], under: { O53: ['Support', 'System Settings'] },
   icons: { O52: 'home', O01: 'users', O11: 'wallet', O15: 'calendar', O20: 'chat', O23: 'settings', O53: 'more' } };
 
+CG.setMainTabs(() => current === 'O52' || ROOT.includes(current) ? [LEADS, ['getFeeStatement', {}], DASH, ['getWeeklyTimetable', {}], ['getSupportQueue', {}], REQUESTS(''), ['getAppConfig', {}]] : []);
 CGNet.allowDesktop();
 if (!CGNet.proof() && CGNet.cfg.url) desktopSignIn();
 else {

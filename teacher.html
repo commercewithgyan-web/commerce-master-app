@@ -357,9 +357,11 @@ function create(safeReads) {
     const data = /^cg_/.test(given) ? '' : given; // Telegram data, as opposed to a session token
     const kept = data && sessionFor(data);
     const auth = (kept && kept.token) || given;
+    /* Sent with raw Telegram data only: a server that wants a session trades it in this same request (one trip, not three). */
+    const first = data && auth === data ? tradeRecord(data) : null;
     const read = isRead(action);
     try {
-      try { return await send(action, payload, auth, read); } catch (e) {
+      try { return await send(action, payload, auth, read, first); } catch (e) {
         // Refused before anything ran, so sending the same request again is safe, writes included.
         if (!(e.exchange && data && auth === data)) throw e;
         return await send(action, payload, await trade(data), read);
@@ -370,6 +372,12 @@ function create(safeReads) {
     }
   }
   return call;
+}
+/* The key is stored before it is used, see the note above. A browser without random numbers signs in the older way. */
+function tradeRecord(data) {
+  const kept = sessionFor(data);
+  if (kept) return kept;
+  try { const record = { launch: launchOf(data), key: randomKey() }; keep(record); return record; } catch (e) { return null; }
 }
 let trading = null; // calls made together share one trade
 function trade(data) {
@@ -384,15 +392,16 @@ function trade(data) {
   }
   return trading;
 }
-async function send(action, payload, auth, read) {
+async function send(action, payload, auth, read, first) {
+  const quiet = action === 'readMany'; // loading ahead is not something the user waits for
   for (let attempt = 0, timeouts = 0; ; attempt++) {
     const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), read ? READ_MS : SLOW_WRITES.includes(action) ? WRITE_MS * 3 : WRITE_MS);
     let body, unusable = false, refused = false, slow = false, page = '';
     try {
       // text/plain keeps the request "simple": Apps Script cannot answer a CORS preflight.
-      netBusy(1);
+      if (!quiet) netBusy(1);
       const res = await fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action, payload, initData: auth }), signal: ctl.signal });
+        body: JSON.stringify({ action, payload, initData: auth, ...(first ? { clientKey: first.key } : {}) }), signal: ctl.signal });
       const text = await res.text();
       try { body = JSON.parse(text); } catch (e) { unusable = true; refused = PLATFORM_REFUSAL.test(text); page = pageTitle(text, res.status); throw e; }
     } catch (e) {
@@ -405,8 +414,9 @@ async function send(action, payload, auth, read) {
         // An unreadable reply to a write says nothing about whether it was saved.
         throw new CGError(unusable ? (refused ? 'BUSY' : read ? 'NO_ANSWER' : 'UNCONFIRMED') : 'OFFLINE', unusable ? `unusable reply to ${action}: ${page}` : String(e));
       }
-    } finally { clearTimeout(timer); netBusy(-1); }
+    } finally { clearTimeout(timer); if (!quiet) netBusy(-1); }
     if (slow) continue;
+    if (first && body && typeof body.tgSession === 'string') keep({ launch: first.launch, key: first.key, token: body.tgSession });
     const busy = body && body.code === 'SERVER_BUSY' && body.retryable === true;
     if (!unusable && !(busy && attempt < RETRIES)) return unwrap(body);
     await new Promise(r => setTimeout(r, RETRY_MS * (attempt + 1) * (1 + Math.random())));
@@ -423,6 +433,37 @@ function unwrap(body) {
   return data;
 }
 const asError = e => e instanceof CGError ? e : new CGError('UNKNOWN', e && e.message);
+
+/* ---- loading ahead ----
+ * Every request costs about 3 seconds before the server starts, so once the open screen has its data the
+ * other main tabs are read ahead, a few to a request, in `lanes` requests side by side. More lanes are quicker but
+ * use up more of the 30 runs Apps Script allows at once. Kept in memory only, like every other read.
+ * wants(): [[cache key, action, payload], …]. Each is asked once until the cache is dropped, and an answer that
+ * started before a drop (a save, a sign-out) is thrown away. A failure is silent: the tab then loads on its own. */
+function ahead({ cache, call, wants, lanes = 1 }) {
+  let version = 0;
+  const asked = new Set();
+  for (const name of ['clear', 'delete']) {
+    const real = cache[name].bind(cache);
+    cache[name] = (...a) => { version++; asked.clear(); return real(...a); };
+  }
+  return async () => {
+    if (document.hidden || [...cache.values()].some(e => !('value' in e) && !e.error)) return;
+    const list = wants().filter(w => !cache.has(w[0]) && !asked.has(w[0])).slice(0, 8), started = version;
+    if (!list.length) return;
+    list.forEach(w => asked.add(w[0]));
+    await Promise.all(Array.from({ length: Math.min(lanes, list.length) }, (_, n) => lane(list.filter((w, i) => i % lanes === n), started)));
+  };
+  async function lane(list, started) {
+    let got;
+    try { got = (await call('readMany', { reads: list.map(w => ({ action: w[1], payload: w[2] || {} })) })).results || []; } catch (e) { return; }
+    if (started !== version) return;
+    list.forEach((w, i) => {
+      if (!got[i] || cache.has(w[0])) return;
+      try { cache.set(w[0], { t0: Date.now(), at: Date.now(), value: unwrap(got[i]) }); } catch (e) { /* refused: the tab asks and explains */ }
+    });
+  }
+}
 
 /* ---- lifecycle: drop sensitive data after an auth failure or a long time hidden ---- */
 const HIDDEN_MS = 10 * 60 * 1000;
@@ -478,7 +519,7 @@ const pending = {
   put: (key, items) => items.length ? session.set(mine('cg-pending-' + key), JSON.stringify(items)) : session.del(mine('cg-pending-' + key))
 };
 
-return { skeleton, used, stale, needsRedraw, whenFree, TTL_MS, CGError, classify, create, unwrap, asError, clean, redact, lifecycle, telegram, pending, mine, session, local, proof, inTelegram, DESKTOP_KEY, tg, cfg,
+return { ahead, skeleton, used, stale, needsRedraw, whenFree, TTL_MS, CGError, classify, create, unwrap, asError, clean, redact, lifecycle, telegram, pending, mine, session, local, proof, inTelegram, DESKTOP_KEY, tg, cfg,
   allowDesktop: () => { desktopOk = true; }, desktop: () => desktopOk && !inTelegram() && !!session.get(DESKTOP_KEY) };
 })();
 /* Item 13 (11 Dec): headings receive programmatic focus on every route change so screen readers
@@ -618,11 +659,13 @@ const CG = (() => {
 'use strict';
 const cfg = window.CG_CONNECT || {};
 const cache = new Map();
-const safeReads = new Set();
+const safeReads = new Set(['readMany']);
 
 /* Network, timeouts, resend rules and typed, display-safe errors live in net.js (shared, CG-19). */
 const call = CGNet.create(safeReads);
 const unwrap = CGNet.unwrap;
+let mainTabs = () => []; // each app names the reads of its main tabs
+const loadAhead = CGNet.ahead({ cache, call, lanes: 4, wants: () => mainTabs().map(([action, payload]) => [action + JSON.stringify(payload), action, payload]) });
 
 /* Returns the cached entry, starting the load when there is none.
  * UI-RESP-02: an entry older than CGNet.TTL_MS keeps its value on screen while it is refreshed in the background. */
@@ -638,7 +681,7 @@ function fetchInto(key, action, payload, background) {
       if (background && !CGNet.asError(e).auth) return; // keep the last good value; the next expiry tries again
       delete entry.value; entry.err = CGNet.asError(e); entry.error = entry.err.message; if (entry.err.auth) cache.set(key, entry); /* data was dropped; only the error stays */
     })
-    .finally(() => { if (cache.get(key) === entry && CGNet.needsRedraw(key, background, prev && prev.value, entry.value)) CGNet.whenFree(lateDraw); });
+    .finally(() => { if (cache.get(key) === entry && CGNet.needsRedraw(key, background, prev && prev.value, entry.value)) CGNet.whenFree(lateDraw); setTimeout(loadAhead, 0); });
   return entry;
 }
 function load(action, payload = {}) {
@@ -690,6 +733,11 @@ function pick(id, label, pairs, def = '', after = '') {
       `<option value="${esc(v)}" ${String(v) === cur ? 'selected' : ''}>${esc(l)}</option>`).join('') + '</select></div>';
 }
 const choose = (id, label, pairs, def = '', after = '') => pick(id, label, [['', 'Choose…'], ...pairs], def, after);
+/* One student's results: class tests saved as a total, then question-by-question work. Newest first. */
+const resultRows = res => [
+  ...(res.marks || []).map(m => ({ date: m.date, name: [m.testId || 'Class test', m.subject].filter(Boolean).join(' · '), text: m.absent ? 'Absent' : `${m.marks} of ${m.maxMarks} marks` })),
+  ...(res.results || []).map(x => ({ date: x.date, name: x.testId || 'Daily practice', text: `${x.correct} of ${x.total} correct · ${x.source === 'offline' ? 'Offline test' : 'Online'}` }))
+].sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
 const link = (url, label) => /^https:\/\//i.test(String(url || ''))
   ? `<a class="link" style="display:inline-flex;align-items:center;min-height:44px" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>` : '<span class="sub">No usable link</span>';
 const blank = (head, sub) => card(`<div class="empty"><h2>${esc(head)}</h2><p class="sub">${esc(sub)}</p></div>`);
@@ -825,8 +873,8 @@ function install(roleText, shell) {
   CGNet.lifecycle({ clear: () => cache.clear(), redraw: () => render(false) });
 }
 
-return { call, load, withData, withCounts, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, install, DAYS, weekSlots, slotsToday, slotNow, taskState, taskChange,
-  clearCache: () => cache.clear(), setFlash: m => { flash = m; } };
+return { call, load, withData, withCounts, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, resultRows, install, DAYS, weekSlots, slotsToday, slotNow, taskState, taskChange,
+  setMainTabs: f => { mainTabs = f; }, clearCache: () => cache.clear(), setFlash: m => { flash = m; } };
 })();
 </script><script>
 /* CG ERP T80: the approved Teacher workspace on the existing ERP backend. Every view here replaces
@@ -834,7 +882,7 @@ return { call, load, withData, withCounts, write, ask, q, val, input, text, pick
  * handlers; rows are addressed by list index. */
 (() => {
 'use strict';
-const { load, withData, withCounts, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, weekSlots, slotsToday, slotNow, taskState, taskChange } = CG;
+const { load, withData, withCounts, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, resultRows, weekSlots, slotsToday, slotNow, taskState, taskChange } = CG;
 CGPrefs.init({ role: 'teacher', call: CG.call, rerender: () => render(false) });
 CGPrefs.load();
 const sess = { cls: '', subject: '', batch: '', student: '' };
@@ -1753,7 +1801,6 @@ Object.assign(SCREENS, {
   T25: ['Assess', 'Offline test marks', 'Paper test marks and each student\'s combined results', 'saveOfflineMarks; listTestResults', 'SHEET_QB: Submissions']
 });
 ui.results = null;
-const sourceWord = x => x.source === 'offline' ? 'Offline test' : 'Online';
 views.T25 = () => CGPrefs.tip('T25') + inClass(heading('Offline test marks', sess.cls ? label() : ''), [], (live, r) => {
   const res = ui.results;
   return card(choose('offRoll', 'Student', rollPairs(activeOf(r))) + input('offTest', 'Test ID') +
@@ -1761,13 +1808,13 @@ views.T25 = () => CGPrefs.tip('T25') + inClass(heading('Offline test marks', ses
     text('offQs', 'One line per question: question ID, marks got, full marks (for example Q12, 3, 4)')) +
     actions(btn('Review and save marks', 'cgOfflineSave()'), btn('Show this student\'s results', 'cgOfflineResults()', 'secondary')) +
     note('A mark can be changed for 7 days after it was first saved. After that it needs a marks correction request.') +
-    (res ? sec(`Results for ${esc(res.rollNo)}`) + (res.results.length ? list(...res.results.map(x =>
-      row('check', `${esc(dayIST(x.date))} · ${esc(x.testId || 'Daily practice')}`, `${x.correct} of ${x.total} correct · ${sourceWord(x)}`, ''))) : blank('No results', 'No online or offline result is recorded for this student.')) : '');
+    (res ? sec(`Results for ${esc(res.rollNo)}`) + (res.rows.length ? list(...res.rows.map(x =>
+      row('check', `${dayIST(x.date)} · ${x.name}`, x.text, ''))) : blank('No results', 'No online or offline result is recorded for this student.')) : '');
 });
 window.cgOfflineResults = () => {
   const rollNo = val('offRoll');
   if (!rollNo) return err('Choose a student.');
-  ask('listTestResults', { rollNo }, r => { ui.results = { rollNo, results: r.results || [] }; });
+  ask('listTestResults', { rollNo }, r => { ui.results = { rollNo, rows: resultRows(r) }; });
 };
 window.cgOfflineSave = () => {
   const rollNo = val('offRoll'), testId = val('offTest'), date = val('offDate'), raw = val('offQs');
@@ -1786,6 +1833,7 @@ window.cgOfflineSave = () => {
     refused: b => /OFFLINE_EDIT_WINDOW_CLOSED/.test(String(b.error || '')) && (err('One mark is older than 7 days and cannot be changed here. Send a marks correction request.'), true) });
 };
 
+CG.setMainTabs(() => ROOT.includes(current) ? [LIVE, TABLE, ['getQuestionBankSummary', {}], ['getDoubtQueue', {}], ['listStaffRequests', {}], roster()] : []);
 CG.install(() => 'Teacher daily workspace');
 render();
 })();
