@@ -2495,7 +2495,7 @@ views.O48 = () => withData(heading('Fee receipt', 'Built by the server from the 
       kv('Status', r.receipt.status) + kv('Balance after this receipt', money(r.receipt.balanceAtReceiptINR)) + kv('Outstanding today', money(r.receipt.currentOutstandingINR)) +
       kv('Seal', String(r.sha256Seal || '').slice(0, 16) + '…')) +
       `<div class="card"><iframe id="rcFrame" title="Receipt preview" sandbox="allow-modals allow-same-origin" style="width:100%;height:70vh;border:0;background:#fff" srcdoc="${esc(r.html)}"></iframe></div>` +
-      actions(btn('Print', 'cgReceiptPrint()', 'secondary'), btn('Download PDF', 'cgReceiptPdf()', 'secondary'), f.receiptTelegram ? btn('Send to student on Telegram', 'cgReceiptSend()') : gated('Send on Telegram (off)')) +
+      actions(btn('Print', 'cgReceiptPrint()', 'secondary'), CGNet.inTelegram() ? btn('Send PDF to my Telegram', 'cgReceiptPdfToMe()', 'secondary') : btn('Download PDF', 'cgReceiptPdf()', 'secondary'), f.receiptTelegram ? btn('Send to student on Telegram', 'cgReceiptSend()') : gated('Send on Telegram (off)')) +
       note('Printing or sending again never records a payment.') : empty('Enter a receipt number. Recent receipts are on each student\'s statement.'));
 });
 window.cgReceipt = () => {
@@ -2509,6 +2509,9 @@ window.cgReceiptPdf = () => ui.receipt && ask('generateFeeReceiptPdf', { receipt
   const bytes = Uint8Array.from(atob(r.pdfBase64), c => c.charCodeAt(0)), a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })); a.download = r.fileName; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 });
+/* A file made in the page cannot be saved inside Telegram, so the bot sends it to the person who asked. */
+window.cgReceiptPdfToMe = () => ui.receipt && write({ title: 'Send this PDF to your Telegram?', body: `${ui.receipt.receipt.receiptId} comes to your own chat with the bot. The student gets nothing.`,
+  action: 'generateFeeReceiptPdf', payload: { receiptId: ui.receipt.receipt.receiptId, toMe: true }, keep: true, done: () => 'PDF sent to your Telegram.' });
 window.cgReceiptPrint = () => { const fr = document.getElementById('rcFrame'); try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) { err('Printing is not available here.'); } };
 window.cgReceiptSend = () => ui.receipt && write({ title: 'Send this receipt on Telegram?', body: `${ui.receipt.receipt.receiptId} to the student's linked Telegram. No payment is created.`,
   action: 'sendFeeReceiptTelegram', payload: { receiptId: ui.receipt.receipt.receiptId }, keep: true, done: () => 'Receipt sent.' });
@@ -2829,7 +2832,7 @@ views.O66 = () => {
   const b = ui.bills;
   return heading('Make fee bills', 'Look at the list first, then make the bills') + actions(btn('Show bills to make', 'cgBillsLook()', b && b.bills.length ? 'secondary' : 'primary')) +
     (!b ? note('Shows each student whose next period is about to start. Nothing is saved by looking.') :
-      (b.bills.length ? table(['Student', 'Plan', 'Period', 'Amount'], b.bills.map(x => [`${x.name} · ${x.rollNo}`, words(x.code) + (x.rate === 'set by hand' ? ' (set by hand)' : ''), `${feeDay(x.from)} to ${feeDay(x.to)}`, money(x.amountINR)])) +
+      (b.bills.length ? table(['Student', 'Plan', 'Period', 'Amount'], b.bills.map(x => [`${x.name} · ${x.rollNo}`, (x.planName || words(x.code)) + (x.rate === 'set by hand' ? ' (set by hand)' : ''), `${feeDay(x.from)} to ${feeDay(x.to)}`, money(x.amountINR)])) +
         card(kv('Total', money(b.totalINR)) + (b.moreAfterThis ? kv('More after these', b.moreAfterThis) : '') + actions(btn('Make these bills', 'cgBillsMake()'))) : empty('Nothing to bill today.')) +
       (b.held.length ? sec('Not billed') + table(['Student', 'From', 'Why'], b.held.map(x => [`${x.name || ''} · ${x.rollNo}`, feeDay(x.from), words(x.reason)])) : ''));
 };
