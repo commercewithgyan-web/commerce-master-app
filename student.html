@@ -1142,9 +1142,9 @@ async function sendAnswers(items) {
   try {
     const out = items.map(() => null);
     let todo = items.map((_, n) => n), turnMs = 0;
-    /* DR-07 option 2: a random 0-20 s wait before the first send so a whole class does not hit the server at the
+    /* DR-07 option 2: a random 0-3 s wait before the first send so a whole class does not hit the server at the
      * same second. Answers are already kept on the phone (outbox), so nothing is lost if the app closes meanwhile. */
-    const jitterMax = cfg.submitJitterMs === undefined ? 20000 : Number(cfg.submitJitterMs) || 0;
+    const jitterMax = cfg.submitJitterMs === undefined ? 3000 : Number(cfg.submitJitterMs) || 0;
     if (jitterMax > 0) await new Promise(res => setTimeout(res, Math.random() * jitterMax));
     /* An answer the server could not lock for (retryable SERVER_BUSY) was not saved, so only those are sent again. */
     for (let attempt = 0; todo.length && attempt < 4; attempt++) {
