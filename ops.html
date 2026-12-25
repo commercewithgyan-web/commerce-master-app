@@ -1073,8 +1073,9 @@ function install(roleText, shell) {
     let content;
     try { content = views[current](); }
     catch (e) { content = heading('This screen could not be drawn') + notice(e.message); }
-    const status = sending ? '<div class="notice" role="status">Sending to the server…</div>'
-      : flash ? `<div class="notice" role="status">${esc(flash)}</div>` : '';
+    /* Kept in view while the page is scrolled: the save button is often far below the top. */
+    const say = m => `<div style="position:sticky;top:0;z-index:5;background:var(--bg)"><div class="notice" role="status">${m}</div></div>`;
+    const status = sending ? say('Sending to the server…') : flash ? say(esc(flash)) : '';
     $('content').innerHTML = (isRoot() ? '' : '<button class="back" onclick="back()">‹ Back</button>') +
       status + content + '<div class="error" id="error" role="alert"></div>';
     if (top) $('content').scrollTop = 0;
