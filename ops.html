@@ -373,6 +373,7 @@ const KINDS = {
   FORBIDDEN:       ['Not available for this account', 'Your role does not include this screen or action.', false],
   PILOT_EXCLUDED:  ['Not in the pilot group yet', 'This part of the app is being tried with a small group first. Nothing is needed from you.', false],
   ACCESS_PAUSED:   ['Your access is paused', 'No current fee payment is recorded for you, so practice, timetable and class records are paused. Please contact the institute. Your earlier work is safe.', false],
+  VIEW_ONLY:       ['Only for looking', 'You are looking at a student\'s app. Nothing can be done or saved here.', false],
   FEATURE_OFF:     ['Not switched on yet', 'The institute has not switched this part of the app on. Nothing is needed from you.', false],
   MAINTENANCE:     ['Under maintenance', 'The app is being updated. Please try again in a few minutes.', true],
   OFFLINE:         ['You are offline', 'Check your internet connection, then try again.', true],
@@ -384,6 +385,7 @@ const KINDS = {
   REFUSED:         ['Not accepted', '', false]
 };
 const RULES = [
+  [/VIEW_ONLY/, 'VIEW_ONLY'],
   [/EXPIRED_INIT_DATA|SESSION_EXPIRED|SESSION_REVOKED/, 'SESSION_EXPIRED'],
   [/MISSING_INIT_DATA|MISSING_HASH|MISSING_AUTH_DATE|INVALID_HMAC|USER_PAYLOAD_MISSING|UNTRUSTED_SYNTHETIC|INVALID_TOKEN|MALFORMED_TOKEN|AUTH_FAILED/, 'AUTH_INVALID'],
   [/IDENTITY_CONFLICT/, 'IDENTITY_CONFLICT'],
@@ -586,7 +588,7 @@ async function send(action, payload, auth, read, first, after) {
       // text/plain keeps the request "simple": Apps Script cannot answer a CORS preflight.
       if (!quiet) netBusy(1);
       const res = await fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action, payload, initData: auth, ...(first ? { clientKey: first.key } : {}), ...(after && after.reads.length ? { after: after.reads } : {}) }), signal: ctl.signal });
+        body: JSON.stringify({ action, payload, initData: auth, ...(cfg.viewAs ? { viewAs: cfg.viewAs } : {}), ...(first ? { clientKey: first.key } : {}), ...(after && after.reads.length ? { after: after.reads } : {}) }), signal: ctl.signal });
       const text = await res.text();
       try { body = JSON.parse(text); } catch (e) { unusable = true; refused = PLATFORM_REFUSAL.test(text); page = pageTitle(text, res.status); throw e; }
     } catch (e) {
@@ -667,10 +669,11 @@ function ahead({ cache, call, wants, lanes = 1, got: answered = () => {}, refuse
 const SAVED = 'cg-saved1-', SAVED_DAYS = 7;
 const savedKey = name => { const base = SAVED + name, key = mine(base); return key === base ? '' : key; };
 const saved = {
-  put(name, value) { const key = savedKey(name); if (key) local.set(key, JSON.stringify({ at: Date.now(), value })); },
+  put(name, value) { if (cfg.viewAs) return; const key = savedKey(name); // another person's app is never kept on this device
+    if (key) local.set(key, JSON.stringify({ at: Date.now(), value })); },
   get(name) {
     const key = savedKey(name);
-    if (!key) return null;
+    if (!key || cfg.viewAs) return null;
     try {
       const x = JSON.parse(local.get(key) || 'null');
       if (x && x.value !== undefined && x.at <= Date.now() && Date.now() - x.at < SAVED_DAYS * 864e5) return x;
@@ -2015,7 +2018,7 @@ views.O20 = () => withData(heading('Support', 'One exception queue'), [['getSupp
   ui.issues = s.issues || [];
   const pending = (reqs.requests || []).filter(r => r.status === 'PendingReview').length;
   return list(row('alert', 'Requests waiting for review', `${pending} pending`, "openPage('O21')"), row('users', 'Identity and record correction', 'Verified changes only', "openPage('O22')"),
-    row('users', 'Duplicate students', 'Two records of the same student', "openPage('O63')"), row('chat', 'Parent contact', 'Approved reports to copy, contact notes and follow-ups', "openPage('O61')"), row('file', 'Monitoring and audit', 'System health', "openPage('O27')")) + sec('Reported issues') +
+    row('users', 'See a student\'s app', 'Exactly what one student sees, only for looking', "openPage('O95')"), row('users', 'Duplicate students', 'Two records of the same student', "openPage('O63')"), row('chat', 'Parent contact', 'Approved reports to copy, contact notes and follow-ups', "openPage('O61')"), row('file', 'Monitoring and audit', 'System health', "openPage('O27')")) + sec('Reported issues') +
     rows(ui.issues, (x, i) => row('alert', `${x.category} · ${x.rollNo}`, `${x.status} · ${x.description}`, `cgOpenIssue(${i})`)) + waitingElsewhere();
 });
 /* MR-24: the other things waiting for an answer. Each is read on its own, so one failure hides nothing else. */
@@ -3691,6 +3694,11 @@ window.cgYearClose = () => { const p = ui.yearClose, s = q('ycSession', sessionN
 
 const SUPPORT_KIND = [['EXTRA_TIME:25', 'Extra time, 25%'], ['EXTRA_TIME:50', 'Extra time, 50%'], ['LARGE_TEXT', 'Large text'], ['READER_LAYOUT', 'Simple layout']];
 const supportName = x => (SUPPORT_KIND.find(k => k[0] === x.type + (x.type === 'EXTRA_TIME' ? ':' + x.value : '')) || [, words(x.type)])[1];
+Object.assign(SCREENS, { O95: ['Support', 'See a student\'s app', 'Exactly what this student sees. Only for looking.', 'getStudentMiniAppBootstrap', 'none'] });
+views.O95 = () => onStudent('See a student\'s app', 'Exactly what this student sees. Only for looking.', [], () => CGNet.inTelegram()
+  ? note('Nothing can be done or saved there. Daily practice does not open, because opening it gives the student questions.') + actions(btn('Open this student\'s app', 'cgSeeStudent()'))
+  : notice('This works when OPS is open inside Telegram.'));
+window.cgSeeStudent = () => location.replace('./?app=student&as=' + encodeURIComponent(ui.roll));
 views.O85 = () => onStudent('Exam support', 'For timed practice and tests only. Marks never change.', [r => ['listAccommodations', { rollNo: r }]], (s, crm, r) => {
   const all = ui.support = r.accommodations || [];
   return form(choose('exKind', 'Support', SUPPORT_KIND) + input('exEnd', 'Until', 'date', `min="${todayIST()}"`) + input('exWhy', 'Reason', 'text', 'maxlength="200"') + actions(btn('Give support', 'cgSupport()'))) + note('Other students do not see it. The student does not see the reason.') +

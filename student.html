@@ -271,6 +271,7 @@ const KINDS = {
   FORBIDDEN:       ['Not available for this account', 'Your role does not include this screen or action.', false],
   PILOT_EXCLUDED:  ['Not in the pilot group yet', 'This part of the app is being tried with a small group first. Nothing is needed from you.', false],
   ACCESS_PAUSED:   ['Your access is paused', 'No current fee payment is recorded for you, so practice, timetable and class records are paused. Please contact the institute. Your earlier work is safe.', false],
+  VIEW_ONLY:       ['Only for looking', 'You are looking at a student\'s app. Nothing can be done or saved here.', false],
   FEATURE_OFF:     ['Not switched on yet', 'The institute has not switched this part of the app on. Nothing is needed from you.', false],
   MAINTENANCE:     ['Under maintenance', 'The app is being updated. Please try again in a few minutes.', true],
   OFFLINE:         ['You are offline', 'Check your internet connection, then try again.', true],
@@ -282,6 +283,7 @@ const KINDS = {
   REFUSED:         ['Not accepted', '', false]
 };
 const RULES = [
+  [/VIEW_ONLY/, 'VIEW_ONLY'],
   [/EXPIRED_INIT_DATA|SESSION_EXPIRED|SESSION_REVOKED/, 'SESSION_EXPIRED'],
   [/MISSING_INIT_DATA|MISSING_HASH|MISSING_AUTH_DATE|INVALID_HMAC|USER_PAYLOAD_MISSING|UNTRUSTED_SYNTHETIC|INVALID_TOKEN|MALFORMED_TOKEN|AUTH_FAILED/, 'AUTH_INVALID'],
   [/IDENTITY_CONFLICT/, 'IDENTITY_CONFLICT'],
@@ -484,7 +486,7 @@ async function send(action, payload, auth, read, first, after) {
       // text/plain keeps the request "simple": Apps Script cannot answer a CORS preflight.
       if (!quiet) netBusy(1);
       const res = await fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action, payload, initData: auth, ...(first ? { clientKey: first.key } : {}), ...(after && after.reads.length ? { after: after.reads } : {}) }), signal: ctl.signal });
+        body: JSON.stringify({ action, payload, initData: auth, ...(cfg.viewAs ? { viewAs: cfg.viewAs } : {}), ...(first ? { clientKey: first.key } : {}), ...(after && after.reads.length ? { after: after.reads } : {}) }), signal: ctl.signal });
       const text = await res.text();
       try { body = JSON.parse(text); } catch (e) { unusable = true; refused = PLATFORM_REFUSAL.test(text); page = pageTitle(text, res.status); throw e; }
     } catch (e) {
@@ -565,10 +567,11 @@ function ahead({ cache, call, wants, lanes = 1, got: answered = () => {}, refuse
 const SAVED = 'cg-saved1-', SAVED_DAYS = 7;
 const savedKey = name => { const base = SAVED + name, key = mine(base); return key === base ? '' : key; };
 const saved = {
-  put(name, value) { const key = savedKey(name); if (key) local.set(key, JSON.stringify({ at: Date.now(), value })); },
+  put(name, value) { if (cfg.viewAs) return; const key = savedKey(name); // another person's app is never kept on this device
+    if (key) local.set(key, JSON.stringify({ at: Date.now(), value })); },
   get(name) {
     const key = savedKey(name);
-    if (!key) return null;
+    if (!key || cfg.viewAs) return null;
     try {
       const x = JSON.parse(local.get(key) || 'null');
       if (x && x.value !== undefined && x.at <= Date.now() && Date.now() - x.at < SAVED_DAYS * 864e5) return x;
@@ -972,6 +975,9 @@ if (typeof module !== 'undefined') module.exports = CGNoteViewer;
 (() => {
 'use strict';
 const cfg = window.CG_CONNECT || {};
+/* The owner looking at one student's app (OPS, O95). The server allows it for the owner only and refuses every save. */
+const seen = /[?&]as=([A-Za-z0-9-]{3,40})(?:&|$)/.exec(String((window.location || {}).search || ''));
+if (seen) cfg.viewAs = seen[1];
 const cache = new Map();
 const LOCAL_ONLY = [];
 const PROTOTYPE_ONLY = ['review']; // design-review aid: never a production route
@@ -2340,10 +2346,16 @@ if (banner) banner.textContent = cfg.label || 'Staging build • not production'
 /* CG-12/13/14/15: Telegram back button, theme and viewport; cache dropped on auth failure or long absence. */
 const syncTelegram = CGNet.telegram({ isRoot: () => !reader && !stack.length && page === tab, back: () => reader ? reader.close() : back(), retheme: () => { applyTheme(); render(false); } });
 const drawn = render;
-render = function (top) { drawn(top); const n = savedNote(); if (n) $('main').insertAdjacentHTML('afterbegin', n); syncTelegram(); };
+function viewNote() {
+  if (!cfg.viewAs) return '';
+  const s = ((cache.get('boot') || {}).value || {}).student || {};
+  return `<div class="notice" role="status">You are looking at the app of ${esc(s.Student_Name || 'a student')} (${esc(cfg.viewAs)}). Nothing can be done or saved here.</div>` + buttons(btn('Back to OPS', 'cgBackToOps()', 'secondary'));
+}
+window.cgBackToOps = () => location.replace('./?app=ops');
+render = function (top) { drawn(top); const n = viewNote() + savedNote(); if (n) $('main').insertAdjacentHTML('afterbegin', n); syncTelegram(); };
 CGNet.lifecycle({ clear: why => { if (reader) reader.close(); cache.clear(); if (why === 'hidden') fromPhone(); files.forEach(f => f.url && URL.revokeObjectURL(f.url)); files.clear(); forgetQuiz(); }, redraw: () => render(false) });
 fromPhone();
 go('home');
-flushAnswers();
+if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner's own, never this student's
 })();
 </script><script>document.getElementById('cg-hold').remove()</script></body></html>

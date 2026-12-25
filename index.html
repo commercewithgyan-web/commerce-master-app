@@ -67,6 +67,7 @@ else if(/STUDENT_NOT_FOUND|NOT_REGISTERED|UNREGISTERED/.test(err)||(r&&r.ok!==fa
 else return show('Something went wrong','The server could not open the app for this account.',{retry:true,ref:ref()});
 const want=new URLSearchParams(location.search).get('app'); // optional, honoured only when the server already says the caller is staff
 if(want==='teacher'&&(r.role==='ADMIN'||r.role==='SUB_ADMIN'))page='teacher'; if(want==='ops'&&r.role==='ADMIN')page='ops';
-location.replace(page+'.html?v='+ver(page));
+const as=new URLSearchParams(location.search).get('as')||'',look=want==='student'&&r.role==='ADMIN'&&/^[A-Za-z0-9-]{3,40}$/.test(as); if(look)page='student'; // the server checks this again on every request
+location.replace(page+'.html?v='+ver(page)+(look?'&as='+encodeURIComponent(as):''));
 })();
 </script></body></html>

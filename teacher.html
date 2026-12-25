@@ -189,6 +189,7 @@ const KINDS = {
   FORBIDDEN:       ['Not available for this account', 'Your role does not include this screen or action.', false],
   PILOT_EXCLUDED:  ['Not in the pilot group yet', 'This part of the app is being tried with a small group first. Nothing is needed from you.', false],
   ACCESS_PAUSED:   ['Your access is paused', 'No current fee payment is recorded for you, so practice, timetable and class records are paused. Please contact the institute. Your earlier work is safe.', false],
+  VIEW_ONLY:       ['Only for looking', 'You are looking at a student\'s app. Nothing can be done or saved here.', false],
   FEATURE_OFF:     ['Not switched on yet', 'The institute has not switched this part of the app on. Nothing is needed from you.', false],
   MAINTENANCE:     ['Under maintenance', 'The app is being updated. Please try again in a few minutes.', true],
   OFFLINE:         ['You are offline', 'Check your internet connection, then try again.', true],
@@ -200,6 +201,7 @@ const KINDS = {
   REFUSED:         ['Not accepted', '', false]
 };
 const RULES = [
+  [/VIEW_ONLY/, 'VIEW_ONLY'],
   [/EXPIRED_INIT_DATA|SESSION_EXPIRED|SESSION_REVOKED/, 'SESSION_EXPIRED'],
   [/MISSING_INIT_DATA|MISSING_HASH|MISSING_AUTH_DATE|INVALID_HMAC|USER_PAYLOAD_MISSING|UNTRUSTED_SYNTHETIC|INVALID_TOKEN|MALFORMED_TOKEN|AUTH_FAILED/, 'AUTH_INVALID'],
   [/IDENTITY_CONFLICT/, 'IDENTITY_CONFLICT'],
@@ -402,7 +404,7 @@ async function send(action, payload, auth, read, first, after) {
       // text/plain keeps the request "simple": Apps Script cannot answer a CORS preflight.
       if (!quiet) netBusy(1);
       const res = await fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action, payload, initData: auth, ...(first ? { clientKey: first.key } : {}), ...(after && after.reads.length ? { after: after.reads } : {}) }), signal: ctl.signal });
+        body: JSON.stringify({ action, payload, initData: auth, ...(cfg.viewAs ? { viewAs: cfg.viewAs } : {}), ...(first ? { clientKey: first.key } : {}), ...(after && after.reads.length ? { after: after.reads } : {}) }), signal: ctl.signal });
       const text = await res.text();
       try { body = JSON.parse(text); } catch (e) { unusable = true; refused = PLATFORM_REFUSAL.test(text); page = pageTitle(text, res.status); throw e; }
     } catch (e) {
@@ -483,10 +485,11 @@ function ahead({ cache, call, wants, lanes = 1, got: answered = () => {}, refuse
 const SAVED = 'cg-saved1-', SAVED_DAYS = 7;
 const savedKey = name => { const base = SAVED + name, key = mine(base); return key === base ? '' : key; };
 const saved = {
-  put(name, value) { const key = savedKey(name); if (key) local.set(key, JSON.stringify({ at: Date.now(), value })); },
+  put(name, value) { if (cfg.viewAs) return; const key = savedKey(name); // another person's app is never kept on this device
+    if (key) local.set(key, JSON.stringify({ at: Date.now(), value })); },
   get(name) {
     const key = savedKey(name);
-    if (!key) return null;
+    if (!key || cfg.viewAs) return null;
     try {
       const x = JSON.parse(local.get(key) || 'null');
       if (x && x.value !== undefined && x.at <= Date.now() && Date.now() - x.at < SAVED_DAYS * 864e5) return x;
