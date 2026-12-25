@@ -522,7 +522,9 @@ const asError = e => e instanceof CGError ? e : new CGError('UNKNOWN', e && e.me
  * use up more of the 30 runs Apps Script allows at once. Kept in memory only, like every other read.
  * wants(): [[cache key, action, payload], …]. Each is asked once until the cache is dropped, and an answer that
  * started before a drop (a save, a sign-out) is thrown away. A failure is silent: the tab then loads on its own. */
-function ahead({ cache, call, wants, lanes = 1 }) {
+function ahead({ cache, call, wants, lanes = 1, got: answered = () => {}, refused = () => {} }) {
+  /* A copy saved on the phone is shown but still has to be read; one already being refreshed is left alone. */
+  const missing = key => { const e = cache.get(key); return !e || !!e.saved && !e.refreshing; };
   let version = 0;
   const asked = new Set();
   for (const name of ['clear', 'delete']) {
@@ -530,8 +532,8 @@ function ahead({ cache, call, wants, lanes = 1 }) {
     cache[name] = (...a) => { version++; asked.clear(); return real(...a); };
   }
   return async () => {
-    if (document.hidden || [...cache.values()].some(e => !('value' in e) && !e.error)) return;
-    const list = wants().filter(w => !cache.has(w[0]) && !asked.has(w[0])).slice(0, 8), started = version;
+    if (document.hidden || [...cache.values()].some(e => !('value' in e) && !e.error || e.saved && e.refreshing)) return;
+    const list = wants().filter(w => missing(w[0]) && !asked.has(w[0])).slice(0, 8), started = version;
     if (!list.length) return;
     list.forEach(w => asked.add(w[0]));
     await Promise.all(Array.from({ length: Math.min(lanes, list.length) }, (_, n) => lane(list.filter((w, i) => i % lanes === n), started)));
@@ -541,11 +543,43 @@ function ahead({ cache, call, wants, lanes = 1 }) {
     try { got = (await call('readMany', { reads: list.map(w => ({ action: w[1], payload: w[2] || {} })) })).results || []; } catch (e) { return; }
     if (started !== version) return;
     list.forEach((w, i) => {
-      if (!got[i] || cache.has(w[0])) return;
-      try { cache.set(w[0], { t0: Date.now(), at: Date.now(), value: unwrap(got[i]) }); } catch (e) { /* refused: the tab asks and explains */ }
+      if (!got[i] || !missing(w[0])) return;
+      const was = cache.get(w[0]);
+      let value;
+      /* Refused: a saved copy must not stay on screen, unless the server was only busy. The tab then asks and explains. */
+      try { value = unwrap(got[i]); } catch (e) { if (was && !e.retry) { refused(w[0], e); cache.delete(w[0]); } return; }
+      cache.set(w[0], { t0: Date.now(), at: Date.now(), value });
+      answered(w[0], value, was);
     });
   }
 }
+
+/* ---- last screens kept on the phone (owner decision, 25 Dec 2026) ----
+ * One item per read and per Telegram account, so the next opening can draw at once and refresh behind it.
+ * Without an account number nothing is kept. Copies of another account and copies older than a week are removed. */
+const SAVED = 'cg-saved1-', SAVED_DAYS = 7;
+const savedKey = name => { const base = SAVED + name, key = mine(base); return key === base ? '' : key; };
+const saved = {
+  put(name, value) { const key = savedKey(name); if (key) local.set(key, JSON.stringify({ at: Date.now(), value })); },
+  get(name) {
+    const key = savedKey(name);
+    if (!key) return null;
+    try {
+      const x = JSON.parse(local.get(key) || 'null');
+      if (x && x.value !== undefined && x.at <= Date.now() && Date.now() - x.at < SAVED_DAYS * 864e5) return x;
+    } catch (e) { /* unreadable: removed below */ }
+    local.del(key);
+    return null;
+  },
+  drop(name) { const key = savedKey(name); if (key) local.del(key); },
+  dropAll(onlyOthers) {
+    const own = savedKey('');
+    try {
+      const keys = Array.from({ length: window.localStorage.length }, (_, i) => window.localStorage.key(i));
+      keys.filter(k => String(k).startsWith(SAVED) && !(onlyOthers && own && k.endsWith(own.slice(SAVED.length)))).forEach(k => local.del(k));
+    } catch (e) { /* no storage */ }
+  }
+};
 
 /* ---- lifecycle: drop sensitive data after an auth failure or a long time hidden ---- */
 const HIDDEN_MS = 10 * 60 * 1000;
@@ -554,7 +588,7 @@ function lifecycle({ clear, redraw }) {
   onAuthFail = () => { if (desktopOk && !inTelegram()) session.del(DESKTOP_KEY); clear(); };
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { hiddenAt = Date.now(); return; }
-    if (hiddenAt && Date.now() - hiddenAt > HIDDEN_MS) { clear(); redraw(); }
+    if (hiddenAt && Date.now() - hiddenAt > HIDDEN_MS) { clear('hidden'); redraw(); }
     hiddenAt = 0;
   });
   window.addEventListener('online', () => redraw());
@@ -601,7 +635,7 @@ const pending = {
   put: (key, items) => items.length ? session.set(mine('cg-pending-' + key), JSON.stringify(items)) : session.del(mine('cg-pending-' + key))
 };
 
-return { ahead, skeleton, used, stale, needsRedraw, whenFree, TTL_MS, CGError, classify, create, unwrap, asError, clean, redact, lifecycle, telegram, pending, mine, session, local, proof, inTelegram, DESKTOP_KEY, tg, cfg,
+return { ahead, saved, shows, skeleton, used, stale, needsRedraw, whenFree, TTL_MS, CGError, classify, create, unwrap, asError, clean, redact, lifecycle, telegram, pending, mine, session, local, proof, inTelegram, DESKTOP_KEY, tg, cfg,
   allowDesktop: () => { desktopOk = true; }, desktop: () => desktopOk && !inTelegram() && !!session.get(DESKTOP_KEY) };
 })();
 /* Item 13 (11 Dec): headings receive programmatic focus on every route change so screen readers
@@ -954,16 +988,21 @@ const unwrap = CGNet.unwrap;
 const lateDraw = () => render(false);
 function fetchInto(key, action, payload, background) {
   const entry = { t0: Date.now() }, prev = cache.get(key);
-  if (background && prev) { entry.value = prev.value; entry.at = prev.at; entry.refreshing = true; }
+  if (background && prev) { entry.value = prev.value; entry.at = prev.at; entry.saved = prev.saved; entry.refreshing = true; }
   cache.set(key, entry);
   if (!background) setTimeout(() => { if (cache.get(key) === entry && !('value' in entry) && !entry.error) CGNet.whenFree(lateDraw); }, 6500);
-  call(action, payload).then(v => { entry.value = v; entry.at = Date.now(); entry.refreshing = false; },
+  call(action, payload).then(v => { entry.value = v; entry.at = Date.now(); entry.refreshing = false; delete entry.saved; keepOnPhone(key, v); },
     e => {
       entry.refreshing = false;
-      if (background && !CGNet.asError(e).auth) return; // keep the last good value; the next expiry tries again
+      const why = CGNet.asError(e);
+      if (background && !why.auth && !(entry.saved && !why.retry)) { // keep the last good value; the next expiry tries again
+        if (entry.saved) entry.at = Date.now() - CGNet.TTL_MS + 30000; // a saved copy is tried again after half a minute, never in a loop
+        return;
+      }
+      forgetOnPhone(key, why); delete entry.saved;
       delete entry.value; entry.err = CGNet.asError(e); entry.error = entry.err.message; if (entry.err.auth) cache.set(key, entry); /* data was dropped; only the error stays */
     })
-    .finally(() => { if (cache.get(key) === entry && CGNet.needsRedraw(key, background, prev && prev.value, entry.value)) CGNet.whenFree(lateDraw); setTimeout(loadAhead, 0); });
+    .finally(() => { if (cache.get(key) === entry && CGNet.needsRedraw(key, background, prev && prev.value, prev && prev.saved ? undefined : entry.value)) CGNet.whenFree(lateDraw); setTimeout(loadAhead, 0); });
   return entry;
 }
 function load(key, action, payload) {
@@ -973,8 +1012,40 @@ function load(key, action, payload) {
   if (!hit) fetchInto(key, action, payload, false);
   return null;
 }
+/* The student's own last screens stay on their phone, so the app opens at once (owner decision, 25 Dec 2026).
+ * Not kept: phone numbers, fees, practice questions, and anything while staff look at a student's app. */
+const ON_PHONE = ['timetable', 'attendance', 'exams', 'progress', 'coverage', 'syllabus'];
+const NAME_ONLY = ['Student_Name', 'Roll_No', 'Class', 'Board', 'Batch_ID', 'Status'];
+function keepOnPhone(key, v) {
+  const e = cache.get('boot') || {}, b = e.saved ? null : e.value; // until the server has answered who this is, nothing is saved
+  if (key !== 'boot' && !ON_PHONE.includes(key) || !b) return;
+  if (!b.bound || !b.student || b.role !== 'STUDENT' || b.isAdmin || b.isSubAdmin) { if (key === 'boot') CGNet.saved.dropAll(); return; }
+  if (key !== 'boot') return CGNet.saved.put(key, v);
+  CGNet.saved.put('boot', { ok: true, bound: true, role: b.role, student: Object.fromEntries(NAME_ONLY.map(k => [k, b.student[k]])) });
+  for (const k of ON_PHONE) { const x = cache.get(k); if (x && 'value' in x && !x.saved) CGNet.saved.put(k, x.value); }
+}
+/* A refusal removes that copy. When the server no longer knows or admits the student, every copy goes. An expired session is not a refusal. */
+function forgetOnPhone(key, why) {
+  if (why.retry || why.kind === 'SESSION_EXPIRED') return;
+  CGNet.saved.drop(key);
+  if (key !== 'boot' && !why.auth) return;
+  CGNet.saved.dropAll();
+  for (const [k, e] of [...cache]) if (e.saved && k !== key) cache.delete(k);
+}
+function fromPhone() {
+  CGNet.saved.dropAll(true);
+  if (!CGNet.saved.get('boot')) return;
+  for (const k of ['boot', ...ON_PHONE]) { const x = CGNet.saved.get(k); if (x && !cache.has(k)) cache.set(k, { t0: Date.now(), at: 1, saved: x.at, value: x.value }); }
+}
+/* Said on every screen that still shows a saved copy. */
+function savedNote() {
+  const old = [...cache].filter(([k, e]) => e.saved && CGNet.shows(k)).map(([, e]) => e);
+  if (!old.length) return '';
+  const at = niceDate(new Date(Math.min(...old.map(e => e.saved))).toISOString());
+  return `<div class="notice" role="status">Saved copy from ${esc(at)}. ${navigator.onLine === false ? 'You are offline.' : old.some(e => e.refreshing) ? 'Updating…' : 'It could not be updated yet.'}</div>`;
+}
 /* UI-RESP-03: once the open screen has its data, the other tabs' reads are fetched together (net.js, ahead). */
-const loadAhead = CGNet.ahead({ cache, call, lanes: 2, wants: () => {
+const loadAhead = CGNet.ahead({ cache, call, lanes: 2, refused: forgetOnPhone, got: (key, v, was) => { keepOnPhone(key, v); if (was && CGNet.needsRedraw(key, true)) CGNet.whenFree(lateDraw); }, wants: () => {
   const b = (cache.get('boot') || {}).value, cls = b && b.bound && b.student && b.student.Class;
   if (!cls || b.role === 'FORMER_STUDENT') return [];
   return [['syllabus', 'getSyllabusTree', { classLevel: String(cls) }], ['progress', 'getProgress'], ['attendance', 'getMyAttendance'], ['exams', 'getMyAssessments'],
@@ -2264,8 +2335,9 @@ if (banner) banner.textContent = cfg.label || 'Staging build • not production'
 /* CG-12/13/14/15: Telegram back button, theme and viewport; cache dropped on auth failure or long absence. */
 const syncTelegram = CGNet.telegram({ isRoot: () => !reader && !stack.length && page === tab, back: () => reader ? reader.close() : back(), retheme: () => { applyTheme(); render(false); } });
 const drawn = render;
-render = function (top) { drawn(top); syncTelegram(); };
-CGNet.lifecycle({ clear: () => { if (reader) reader.close(); cache.clear(); files.forEach(f => f.url && URL.revokeObjectURL(f.url)); files.clear(); forgetQuiz(); }, redraw: () => render(false) });
+render = function (top) { drawn(top); const n = savedNote(); if (n) $('main').insertAdjacentHTML('afterbegin', n); syncTelegram(); };
+CGNet.lifecycle({ clear: why => { if (reader) reader.close(); cache.clear(); if (why === 'hidden') fromPhone(); files.forEach(f => f.url && URL.revokeObjectURL(f.url)); files.clear(); forgetQuiz(); }, redraw: () => render(false) });
+fromPhone();
 go('home');
 flushAnswers();
 })();

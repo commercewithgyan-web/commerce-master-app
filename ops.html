@@ -624,7 +624,9 @@ const asError = e => e instanceof CGError ? e : new CGError('UNKNOWN', e && e.me
  * use up more of the 30 runs Apps Script allows at once. Kept in memory only, like every other read.
  * wants(): [[cache key, action, payload], …]. Each is asked once until the cache is dropped, and an answer that
  * started before a drop (a save, a sign-out) is thrown away. A failure is silent: the tab then loads on its own. */
-function ahead({ cache, call, wants, lanes = 1 }) {
+function ahead({ cache, call, wants, lanes = 1, got: answered = () => {}, refused = () => {} }) {
+  /* A copy saved on the phone is shown but still has to be read; one already being refreshed is left alone. */
+  const missing = key => { const e = cache.get(key); return !e || !!e.saved && !e.refreshing; };
   let version = 0;
   const asked = new Set();
   for (const name of ['clear', 'delete']) {
@@ -632,8 +634,8 @@ function ahead({ cache, call, wants, lanes = 1 }) {
     cache[name] = (...a) => { version++; asked.clear(); return real(...a); };
   }
   return async () => {
-    if (document.hidden || [...cache.values()].some(e => !('value' in e) && !e.error)) return;
-    const list = wants().filter(w => !cache.has(w[0]) && !asked.has(w[0])).slice(0, 8), started = version;
+    if (document.hidden || [...cache.values()].some(e => !('value' in e) && !e.error || e.saved && e.refreshing)) return;
+    const list = wants().filter(w => missing(w[0]) && !asked.has(w[0])).slice(0, 8), started = version;
     if (!list.length) return;
     list.forEach(w => asked.add(w[0]));
     await Promise.all(Array.from({ length: Math.min(lanes, list.length) }, (_, n) => lane(list.filter((w, i) => i % lanes === n), started)));
@@ -643,11 +645,43 @@ function ahead({ cache, call, wants, lanes = 1 }) {
     try { got = (await call('readMany', { reads: list.map(w => ({ action: w[1], payload: w[2] || {} })) })).results || []; } catch (e) { return; }
     if (started !== version) return;
     list.forEach((w, i) => {
-      if (!got[i] || cache.has(w[0])) return;
-      try { cache.set(w[0], { t0: Date.now(), at: Date.now(), value: unwrap(got[i]) }); } catch (e) { /* refused: the tab asks and explains */ }
+      if (!got[i] || !missing(w[0])) return;
+      const was = cache.get(w[0]);
+      let value;
+      /* Refused: a saved copy must not stay on screen, unless the server was only busy. The tab then asks and explains. */
+      try { value = unwrap(got[i]); } catch (e) { if (was && !e.retry) { refused(w[0], e); cache.delete(w[0]); } return; }
+      cache.set(w[0], { t0: Date.now(), at: Date.now(), value });
+      answered(w[0], value, was);
     });
   }
 }
+
+/* ---- last screens kept on the phone (owner decision, 25 Dec 2026) ----
+ * One item per read and per Telegram account, so the next opening can draw at once and refresh behind it.
+ * Without an account number nothing is kept. Copies of another account and copies older than a week are removed. */
+const SAVED = 'cg-saved1-', SAVED_DAYS = 7;
+const savedKey = name => { const base = SAVED + name, key = mine(base); return key === base ? '' : key; };
+const saved = {
+  put(name, value) { const key = savedKey(name); if (key) local.set(key, JSON.stringify({ at: Date.now(), value })); },
+  get(name) {
+    const key = savedKey(name);
+    if (!key) return null;
+    try {
+      const x = JSON.parse(local.get(key) || 'null');
+      if (x && x.value !== undefined && x.at <= Date.now() && Date.now() - x.at < SAVED_DAYS * 864e5) return x;
+    } catch (e) { /* unreadable: removed below */ }
+    local.del(key);
+    return null;
+  },
+  drop(name) { const key = savedKey(name); if (key) local.del(key); },
+  dropAll(onlyOthers) {
+    const own = savedKey('');
+    try {
+      const keys = Array.from({ length: window.localStorage.length }, (_, i) => window.localStorage.key(i));
+      keys.filter(k => String(k).startsWith(SAVED) && !(onlyOthers && own && k.endsWith(own.slice(SAVED.length)))).forEach(k => local.del(k));
+    } catch (e) { /* no storage */ }
+  }
+};
 
 /* ---- lifecycle: drop sensitive data after an auth failure or a long time hidden ---- */
 const HIDDEN_MS = 10 * 60 * 1000;
@@ -656,7 +690,7 @@ function lifecycle({ clear, redraw }) {
   onAuthFail = () => { if (desktopOk && !inTelegram()) session.del(DESKTOP_KEY); clear(); };
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { hiddenAt = Date.now(); return; }
-    if (hiddenAt && Date.now() - hiddenAt > HIDDEN_MS) { clear(); redraw(); }
+    if (hiddenAt && Date.now() - hiddenAt > HIDDEN_MS) { clear('hidden'); redraw(); }
     hiddenAt = 0;
   });
   window.addEventListener('online', () => redraw());
@@ -703,7 +737,7 @@ const pending = {
   put: (key, items) => items.length ? session.set(mine('cg-pending-' + key), JSON.stringify(items)) : session.del(mine('cg-pending-' + key))
 };
 
-return { ahead, skeleton, used, stale, needsRedraw, whenFree, TTL_MS, CGError, classify, create, unwrap, asError, clean, redact, lifecycle, telegram, pending, mine, session, local, proof, inTelegram, DESKTOP_KEY, tg, cfg,
+return { ahead, saved, shows, skeleton, used, stale, needsRedraw, whenFree, TTL_MS, CGError, classify, create, unwrap, asError, clean, redact, lifecycle, telegram, pending, mine, session, local, proof, inTelegram, DESKTOP_KEY, tg, cfg,
   allowDesktop: () => { desktopOk = true; }, desktop: () => desktopOk && !inTelegram() && !!session.get(DESKTOP_KEY) };
 })();
 /* Item 13 (11 Dec): headings receive programmatic focus on every route change so screen readers
@@ -3025,10 +3059,14 @@ views.O52 = () => {
   if (forbidden(crm)) setTimeout(() => { if (current === 'O52') go('O01'); });
   /* The first read is small now, so the others start with it: waiting for it cost a whole extra round trip. */
   const first = !forbidden(crm);
-  const counts = withData('', [CRM], c => {
-    const students = (c.students || []).filter(s => /^(active)?$/i.test(str(s.Status))).length;
-    return stat('Active students', students) + stat('Open inquiries', leadsOf(c).filter(isOpen).length);
+  /* Only these two counts are kept on the device, never a name, number or amount, so the dashboard opens with figures. */
+  const last = 'value' in crm || crm.error ? null : CGNet.saved.get('opsCounts');
+  const counts = last ? stat('Active students', last.value.students, 'Updating…') + stat('Open inquiries', last.value.open, 'Updating…') : withData('', [CRM], c => {
+    const students = (c.students || []).filter(s => /^(active)?$/i.test(str(s.Status))).length, open = leadsOf(c).filter(isOpen).length;
+    CGNet.saved.put('opsCounts', { students, open });
+    return stat('Active students', students) + stat('Open inquiries', open);
   });
+  if (forbidden(crm)) CGNet.saved.drop('opsCounts');
   let chain = '';
   const fee = first ? load('getFeeStatement', {}) : null;
   const settled = !fee ? '' : forbidden(fee) ? '' : withData('', [['getFeeStatement', {}]], all => {
@@ -3680,6 +3718,7 @@ const SHELL = { side: ['O52', 'O01', 'O11', 'O15', 'O20', 'O23'], under: { O53: 
 
 CG.setMainTabs(() => current === 'O52' || ROOT.includes(current) ? [LEADS, ['getFeeStatement', {}], DASH, ['getWeeklyTimetable', {}], ['getSupportQueue', {}], REQUESTS(''), ['getAppConfig', {}]] : []);
 CGNet.allowDesktop();
+CGNet.saved.dropAll(true);
 if (!CGNet.proof() && CGNet.cfg.url) desktopSignIn();
 else {
   CG.install(() => CGNet.desktop() ? 'Owner / Admin workspace · desktop' : 'Owner / Admin workspace', SHELL);
