@@ -271,6 +271,8 @@ const randomKey = () => Array.from(window.crypto.getRandomValues(new Uint8Array(
 /* ---- one call ---- */
 const RETRIES = 2, TIMEOUT_RETRIES = 1, RETRY_MS = cfg.retryMs || 1500;
 const READ_MS = cfg.readMs || 25000, WRITE_MS = cfg.writeMs || 40000;
+/* An admission took 31 to 47 seconds and a bill run 25 on genuine Apps Script (25 Dec 2026): these get two minutes. */
+const SLOW_WRITES = ['convertToAdmission', 'makeDueFeeBills'];
 let onAuthFail = () => {};
 /* Apps Script answers a burst over its per-account limit with an HTML page (HTTP 200) before doPost
  * runs (Phase D, 6 Dec 2026: 23 of 100 simultaneous calls). */
@@ -362,7 +364,7 @@ function trade(data) {
 }
 async function send(action, payload, auth, read) {
   for (let attempt = 0, timeouts = 0; ; attempt++) {
-    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), read ? READ_MS : WRITE_MS);
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), read ? READ_MS : SLOW_WRITES.includes(action) ? WRITE_MS * 3 : WRITE_MS);
     let body, unusable = false, refused = false, slow = false;
     try {
       // text/plain keeps the request "simple": Apps Script cannot answer a CORS preflight.
