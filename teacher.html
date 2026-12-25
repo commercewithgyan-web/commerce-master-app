@@ -926,7 +926,14 @@ function install(roleText, shell) {
   CGNet.lifecycle({ clear: () => cache.clear(), redraw: () => render(false) });
 }
 
-return { call, load, withData, withCounts, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, resultRows, install, DAYS, weekSlots, slotsToday, slotNow, taskState, taskChange,
+/* A button in the owner's Telegram message opens one screen. Only a real screen of this app is accepted; the server still checks every read. */
+function openAsked() {
+  const want = new URLSearchParams(location.search).get('open') || '';
+  if (!/^[A-Z]\d{2}$/.test(want) || want === REVIEW || !Object.prototype.hasOwnProperty.call(SCREENS, want)) return false;
+  openPage(want); return true;
+}
+
+return { call, openAsked, load, withData, withCounts, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, resultRows, install, DAYS, weekSlots, slotsToday, slotNow, taskState, taskChange,
   setMainTabs: f => { mainTabs = f; }, clearCache: () => cache.clear(), setFlash: m => { flash = m; } };
 })();
 </script><script>
@@ -1047,6 +1054,7 @@ views.T01 = () => {
         list(...daily,
           ...(hidden ? [] : [row('book', 'Academic doubts', `${open} waiting for a reply`, "openPage('T11')"),
             row('file', 'Recovery tasks', `${toConfirm} waiting for evidence`, "openPage('T12')"),
+            row('book', 'Before class', 'What the class got wrong, and your notes', "openPage('T38')"),
             row('alert', 'Who needs attention', 'Students who keep missing classes', "openPage('T20')")])) +
         menu(['help', 'Doubts', 'T11'], ['check', 'Attendance correction', 'T21']);
     });
@@ -1069,6 +1077,7 @@ views.T02 = () => inClass(heading('Class session', sess.cls ? label() : 'One liv
       const old = leftOpen(mine);
       ui.oldClass = Boolean(old);
       return (old ? notice(`This class was left open on ${dayText(old)} and was not ended. Choose what happened that day and end it. Attendance below is for today. Add that day’s missing attendance in OPS, under Forgotten class.`) : '') +
+        (old ? '' : actions(goBtn('Finish class on one page', 'T39', 'primary'))) +
         card(kv('Status', old ? 'Not ended' : 'Live') + kv('Started', timeText(mine.startedAt)) + kv('Batch', batchWord(r))) + steps +
         topicsCovered(mine, pairs) +
         card(choose('outcome', 'Outcome', [['Completed', 'Completed'], ['Partly', 'Partly taught'], ['Other', 'Taught another topic instead'], ['NotTaught', 'Not taught']]) +
@@ -1088,6 +1097,30 @@ views.T02 = () => inClass(heading('Class session', sess.cls ? label() : 'One liv
       (pairs.length ? card(pick('topic', 'Topic to teach', pairs, pairs.some(p => p[0] === nextId) ? nextId : pairs[0][0]) + input('startTime', 'Already started? Real start time (optional)', 'time')) + actions(btn('Start class', 'cgStart()'))
         : blank('No syllabus topics', 'This class and subject has no topics in the syllabus.')) + tellAbsent(live, r) + steps;
   });
+/* BP-F1: the usual end of a class on one page. Everyone not yet marked is Present until changed; the server saves both together. */
+Object.assign(SCREENS, { T39: ['Teach', 'Finish class', 'Attendance, topic and notes in one save', 'closeClass', 'Attendance_Logs; Class_Sessions; REC_01_Recovery_Options'] });
+views.T39 = () => inClass(heading('Finish class', sess.cls ? label() : ''), [tree()], (live, r, syl) => {
+  const mine = classesToday(live).find(s => sessionsFor(live).includes(s));
+  if (!mine) return blank('No class is in session', 'Start the class first. A class left open on an earlier day is ended in Class session.') + tellAbsent(live, r) + actions(goBtn('Open class session', 'T02', 'primary'), goBtn('Before class', 'T38'));
+  if (!sess.batch) return needBatch() + actions(goBtn('Open class session', 'T02'));
+  ui.attSession = mine.sessionId; loadMarks(classesToday(live).length === 1);
+  const saved = todaysMarks(r, mine.sessionId), t = leaves(syl.items).find(x => String(x.Canonical_Topic_ID) === String(mine.topicId));
+  sheet = activeOf(r).map(s => ({ rollNo: String(s.Roll_No), studentName: nameOf(s), saved: saved[String(s.Roll_No)] || '' }));
+  const open = sheet.filter(s => !s.saved);
+  return card(kv('Topic', t ? `${t.ChapterName} › ${t.Subtopic || t.Topic}` : 'Not named') + kv('Started', timeText(mine.startedAt)) + pick('fcOutcome', 'Was the topic finished?', [['Completed', 'Yes, finished'], ['Partly', 'Partly, continue next time']], 'Completed') +
+      pick('fcNotes', 'Class notes', [['Pending', 'I will add them later'], ['Attached', 'Already added'], ['Skipped', 'No notes']], 'Pending')) +
+    sec('Who was not present?') + (open.length ? card(sheet.map((s, i) => s.saved ? '' : `<div class="kv"><span>${esc(s.studentName)} · ${esc(s.rollNo)}</span><select data-roll="${esc(s.rollNo)}" aria-label="${esc('Status for ' + s.studentName)}" style="width:125px" onchange="cgMark(${i},this.value)">` +
+      Object.entries(MARK_WORDS).map(([k, w]) => `<option value="${k}" ${k === (ui.marks[s.rollNo] || 'P') ? 'selected' : ''}>${w}</option>`).join('') + '</select></div>').join('')) : card('<p class="sub">Attendance is already confirmed for this class.</p>')) +
+    actions(btn('Finish class', 'cgFinish()'), goBtn('Taught something else, or not taught', 'T02')) + note('Tonight’s practice follows this topic. Confirmed attendance can only be changed by a correction request.');
+}, true);
+window.cgFinish = () => {
+  const outcome = val('fcOutcome'), records = sheet.filter(s => !s.saved).map(s => ({ rollNo: s.rollNo, studentName: s.studentName, status: ui.marks[s.rollNo] || 'P', minutesLate: 0 }));
+  const all = [...records.map(x => x.status), ...sheet.filter(s => s.saved).map(s => s.saved)], n = k => all.filter(x => x === k).length;
+  write({ title: 'Finish this class?', body: `Present ${n('P')}, late ${n('L')}, absent ${n('A')}, excused ${n('E')}. The topic is ${outcome === 'Completed' ? 'finished' : 'partly taught'}. No message is sent.`,
+    action: 'closeClass', payload: { sessionId: ui.attSession, batchId: sess.batch, outcome, notesMode: val('fcNotes'), records },
+    done: x => { ui.marks = {}; keepMarks(); ui.extra = []; ui.did = []; return 'Class finished.' + (x.recoveryTasks ? ` ${x.recoveryTasks} recovery task(s) created.` : '') + (x.recoveryFailed ? ' Recovery tasks could not be created. Tell the office.' : ''); } });
+};
+
 /* After a class ends, the teacher may message its absent and late students. Nothing goes out until it is confirmed, and the server never sends the same class twice. */
 function tellAbsent(live, r) {
   const ended = classesToday(live).filter(s => !sessionsFor(live).includes(s) && s.outcome !== 'NotTaught');
@@ -1284,6 +1317,7 @@ window.cgSaveAttendance = () => {
 views.T04 = () => withData(heading('Teach', sess.cls ? label() : 'One daily class context'), [LIVE], live => {
   adopt(live);
   const items = list(row('book', 'Lesson coverage', 'Record what was actually taught', "openPage('T05')"),
+    row('book', 'Before class', 'What the class got wrong, and your notes', "openPage('T38')"),
     row('calendar', 'Next class plan', 'Your own notes for the next topic', "openPage('T29')"),
     row('file', 'Class notes', 'Notes link for the class', "openPage('T06')"),
     row('file', 'Recording and replay', 'Replay link for the class', "openPage('T07')"),
@@ -1306,6 +1340,34 @@ views.T29 = () => inClass(heading('Next class plan', sess.cls ? label() : ''), [
 });
 window.cgSavePlan = () => { const t = ui.planTopic, body = val('planBody'); if (!t || !body) return err('Write the plan first.'); if (body.length > 2000) return err('Keep the plan under 2,000 letters.');
   write({ title: 'Save this plan?', body: `${t.Subtopic || t.Topic}, Class ${sess.cls}.`, action: 'saveLessonPlan', payload: { lessonId: 'NEXT-' + t.Canonical_Topic_ID, subject: sess.subject, topicId: String(t.Canonical_Topic_ID), title: t.Subtopic || t.Topic, unit: t.ChapterName, body }, done: () => 'Plan saved.' }); };
+
+/* BP-F8, BP-F19A: a glance before class. No student is named here. */
+Object.assign(SCREENS, { T38: ['Teach', 'Before class', 'What the class got wrong, and your notes on the topic', 'getBeforeClass; saveTeachingNote', 'Student_MCQ_Attempts; Issued_DPP_Sets; Teaching_Memory'] });
+const RETEACH_NONE = { NO_ANSWERS: ['No answers yet', 'No daily practice of this subject was answered in the last 7 days.'], FEW_ANSWERS: ['Too few answers', 'Fewer than 5 students answered the same question. That is too few to judge the class.'], NO_PROBLEM: ['Nothing to reteach', 'No question was missed by 4 in 10 students or more.'] };
+views.T38 = () => inClass(heading('Before class', sess.cls ? label() : ''), [['getBeforeClass', { classLevel: sess.cls, subject: sess.subject }]], (live, r, b) => {
+  const again = b.reteach || {}, none = RETEACH_NONE[again.state] || ['Nothing to show', 'The saved questions could not be matched to the answers.'];
+  const topic = (name, m, empty_) => sec(name) + (m ? card(kv('Topic', [m.chapter, m.topic].filter(Boolean).join(' › ')) + (m.taughtOn.length ? kv('Taught on', m.taughtOn.map(dayText).join(', ')) : '') + (m.exit ? kv('Exit checks so far', `${m.exit.pct}% right · ${m.exit.students} answers sent`) : '') + m.notes.map(n => kv(n.on ? dayText(n.on) : 'Your note', n.text)).join('') + (m.notes.length ? '' : note('No note is saved for this topic.'))) : card(`<p class="sub">${esc(empty_)}</p>`));
+  ui.memoryTopic = b.last || null;
+  return sec('Start with this') + ((again.items || []).length ? again.items.map(x => card(`<span class="eyebrow">${esc(x.topic)}</span><h2>${esc(x.question)}</h2>` + kv('Got it wrong', `${x.wrong} of ${x.answered} students`) +
+      (x.wrongPick ? kv('Most chose', `${x.wrongPick} (${x.wrongPickCount})`) : '') + kv('Right answer', x.right) + (x.trap ? kv('Watch for', x.trap) : ''))).join('') : blank(...none)) +
+    (b.exit ? sec('Exit check of the last class') + card(kv('Class', `${dayText(b.exit.on)} · ${b.exit.topic}`) + kv('Students who answered', b.exit.students) + b.exit.questions.map(x => kv(x.question, `${x.right} of ${b.exit.students} right`)).join('')) : '') +
+    topic('Next topic', b.next, 'Every topic of this subject is marked taught.') + topic('Last topic taught', b.last, 'No taught topic is saved for this subject.') +
+    (b.last ? card(input('memoryNote', 'One line to remember for next time', 'text', 'maxlength="300" placeholder="Such as: start with the cricket club example"')) + actions(btn('Save note', 'cgMemory()')) + note(`Saved for ${b.last.topic}. Only you see it.`) : '');
+});
+/* BP-F18: a small sample, so self-marking stays honest without checking every paper. */
+Object.assign(SCREENS, { T40: ['Practice', 'Student self-checks', 'Three papers to compare with what students ticked', 'getSelfCheckSample', 'Self_Checks'] });
+views.T40 = () => withData(heading('Student self-checks', 'Compare the paper with the ticks'), [['getSelfCheckSample', {}]], r => note(`${r.total} self-check${r.total === 1 ? '' : 's'} in the last ${r.days} days. The same three are shown all day.`) + (r.items.length ? r.items.map(x => card(`<h2>${esc(x.name || x.rollNo)}</h2>` +
+  kv('Question', x.qid) + kv('Written work of', dayText(x.date)) + kv('Student counted', `${x.score} of ${x.total}`) + kv('Said was missing', x.missed || 'Nothing'))).join('') : blank('No self-check yet', 'Students can tick the marking steps after a written solution opens.')));
+/* BP-F11: names nobody until a guardian's consent for this purpose is recorded. */
+Object.assign(SCREENS, { T41: ['Students', 'Student care', 'Who may need a short talk, and why', 'getStudentCare; saveCareTalk', 'Attendance_Logs; Submissions; Care_Log'] });
+views.T41 = () => withData(heading('Student care', 'Who may need a short talk'), [['getStudentCare', {}]], r => r.allowed ? note(`Checked ${r.allowed} of ${r.active} students, those with consent for it. Fees are not used.`) + (r.students.length ? r.students.map(x => card(`<h2>${esc(x.name)}</h2>` + kv('Roll number', x.rollNo) + x.reasons.map(w => `<p>${esc(w)}</p>`).join('') + (x.last ? `<p class="sub">Last talk ${dayText(x.last.on)}: ${esc(x.last.note)}</p>` : '') +
+    input('care_' + x.rollNo, 'What came out of the talk', 'text', 'maxlength="300"') + actions(btn('Save talk', `cgCare('${esc(x.rollNo)}')`, 'primary')))).join('') : blank('Nobody stands out', 'At least two reasons are needed before a name is shown.')) + (r.resting ? note(`${r.resting} had a talk in the last week.`) : '')
+  : blank('Not in use yet', 'No student has a recorded consent for this. It stays empty until you approve the consent wording.'));
+window.cgCare = roll => { const line = val('care_' + roll); if (line.length < 3) return err('Write what came out of the talk.'); const same = roll + '|' + line; if (!ui.careSend || ui.careSend.same !== same) ui.careSend = { same, id: 'CARE-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) };
+  write({ title: 'Save this talk?', body: line, action: 'saveCareTalk', payload: { rollNo: roll, note: line, requestId: ui.careSend.id }, done: () => 'Saved.' }); };
+window.cgMemory = () => { const m = ui.memoryTopic, line = val('memoryNote'); if (!m) return; if (line.length < 5) return err('Write at least a few words.');
+  const same = m.topicId + '|' + line; if (!ui.memorySend || ui.memorySend.same !== same) ui.memorySend = { same, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 10) }; // a second try after a lost reply is stored once
+  write({ title: 'Save this note?', body: `${m.topic}: ${line}`, action: 'saveTeachingNote', payload: { topicId: m.topicId, note: line, requestId: ui.memorySend.id }, done: () => 'Note saved.' }); };
 
 /* A topic saved as taught by mistake. The server names the class it was saved in; a class left with no topic needs the one really taught. */
 const undoForm = all => {
@@ -1488,7 +1550,7 @@ views.T09 = () => withCounts(heading('Assess', 'Daily review queue'),
       stat('Corrections in review', waiting ? '…' : (reqs.requests || []).filter(x => x.status === 'PendingReview' && /CORRECTION/.test(x.type)).length)) +
       list(row('calendar', 'Planned tests', 'See them and enter marks', "openPage('T26')"),
         row('file', 'Marks & feedback', 'One student, with feedback', "openPage('T10')"),
-        row('check', 'Homework', 'Who handed in the written work', "openPage('T28')"),
+        row('check', 'Homework', 'Who handed in the written work', "openPage('T28')"), row('check', 'Student self-checks', 'Three papers to compare', "openPage('T40')"),
         row('book', 'Academic doubts', waiting ? 'Counting…' : `${open} waiting`, "openPage('T11')"),
         row('check', 'Recovery intervention', 'Missed classes and tasks', "openPage('T12')"),
         row('file', 'Daily practice review', 'Question-level QA', "openPage('T08')"),
@@ -1587,12 +1649,21 @@ views.T11 = () => withData(heading('Academic doubts', 'Questions students sent t
   const show = (d, more = '') => card(`<div class="split"><h2>${esc(d.studentName || 'Student')}</h2>${pill(d.teacherReply ? 'Replied' : 'Waiting')}</div><p class="sub">${esc(d.subject)} · ${esc(niceDate(d.askedAt))} · ${esc(d.id)}</p>${d.aboutQuestion ? `<p class="sub"><b>About question ${esc(d.aboutQuestionId)}:</b> ${esc(d.aboutQuestion)}</p>` : ''}<p>${esc(d.question)}</p>` +
     (d.teacherReply ? `<p><b>Reply:</b> ${esc(d.teacherReply)}</p>` : more));
   ui.doubts = open;
+  /* BP-N5: doubts about the same question, or with the same words, can share one reply. */
+  const same = {}; open.forEach(d => { const k = d.aboutQuestionId || String(d.question || "").trim().toLowerCase().replace(/\s+/g, ' '); (same[k] = same[k] || []).push(d); });
+  ui.doubtGroups = Object.values(same).filter(g => g.length > 1);
+  const together = ui.doubtGroups.length ? sec('Same question, one reply') + ui.doubtGroups.map((g, i) => card(`<h2>${g.length} students ask about this</h2><p>${esc(g[0].aboutQuestion || g[0].question)}</p>` + g.map(d => kv(d.studentName || 'Student', d.question)).join('') + text('replyAll_' + g[0].id, `One reply for all ${g.length}`) + actions(btn('Save for all', `cgReplyAll(${i})`)))).join('') + sec('Every doubt') : '';
   /* The box is named after the doubt, so a typed draft can never move to another student's question. */
-  return (open.length ? open.map((d, i) => show(d, text('reply_' + d.id, 'Your reply') + actions(btn('Save reply', `cgReply(${i})`)))).join('')
+  return together + (open.length ? open.map((d, i) => show(d, text('reply_' + d.id, 'Your reply') + actions(btn('Save reply', `cgReply(${i})`)))).join('')
       : blank('No doubts waiting', 'New questions appear here.')) +
     note('The student reads the reply in the app. No Telegram message is sent.') +
     (answered.length ? sec('Answered') + answered.slice(0, 10).map(d => show(d)).join('') : '');
 });
+window.cgReplyAll = i => {
+  const g = (ui.doubtGroups || [])[i], reply = g ? val('replyAll_' + g[0].id) : '';
+  if (!reply) return err('Write the reply first.'); if (reply.length > 2000) return err('A reply is limited to 2000 characters.');
+  write({ title: `Send this reply to ${g.length} students?`, body: reply, action: 'replyDoubts', payload: { doubtIds: g.map(d => d.id), reply }, done: r => `Saved for ${r.saved}.` + ((r.notSaved || []).length ? ` ${r.notSaved.length} already had a reply.` : '') });
+};
 window.cgReply = i => {
   const doubtId = ((ui.doubts || [])[i] || {}).id, reply = doubtId ? val('reply_' + doubtId) : '';
   if (!doubtId || !reply) return err('Write the reply first.');
@@ -1635,7 +1706,7 @@ views.T13 = () => withData(heading('Students', sess.cls ? `Class ${sess.cls} aca
   found = activeOf(r);
   const marks = todaysMarks(r), chipOf = s => { const m = marks[String(s.Roll_No)]; return m ? pill(MARK_WORDS[m] || m, m === 'P' ? 'good' : 'warn') : ''; };
   if (!found.length) return blank('No active students', 'Choose another class.') + actions(goBtn('Choose class', 'T23'));
-  return `<div class="toolbar"><input id="studentSearch" aria-label="Search students" placeholder="Name or roll number" oninput="searchRows('studentSearch')"></div>` + list(row('alert', 'Who needs attention', 'Students who keep missing classes', "openPage('T20')")) +
+  return `<div class="toolbar"><input id="studentSearch" aria-label="Search students" placeholder="Name or roll number" oninput="searchRows('studentSearch')"></div>` + list(row('alert', 'Who needs attention', 'Students who keep missing classes', "openPage('T20')"), row('chat', 'Student care', 'Who may need a short talk', "openPage('T41')")) +
     card(found.map((s, i) => `<div data-search="${esc((nameOf(s) + ' ' + s.Roll_No).toLowerCase())}">` +
       row('users', nameOf(s), `${s.Roll_No} · Class ${classOf(s.Class)} · ${s.Board || 'Board not recorded'}`, `cgStudent(${i})`, chipOf(s)) + '</div>').join('') +
       '<div id="noMatches" class="hide empty">No matching students</div>', 'flush');
@@ -1890,6 +1961,6 @@ window.cgOfflineSave = () => {
 
 CG.setMainTabs(() => ROOT.includes(current) ? [LIVE, TABLE, ['getQuestionBankSummary', {}], ['getDoubtQueue', {}], ['listStaffRequests', {}], roster(), ...['11', '12'].map(classLevel => ['getSyllabusTree', { classLevel }])] : []); // the topic lists open every teaching screen
 CG.install(() => 'Teacher daily workspace');
-render();
+if (!CG.openAsked()) render();
 })();
 </script><script>document.getElementById('cg-hold').remove()</script></body></html>

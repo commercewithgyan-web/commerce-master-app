@@ -985,7 +985,7 @@ const PROTOTYPE_ONLY = ['review']; // design-review aid: never a production rout
 const protoPages = Object.assign({}, pages);
 
 /* Reads that write nothing. getDailyQuestion is not here: it issues questions to the student. */
-const SAFE_READS = ['readMany', 'getStudentMiniAppBootstrap', 'getNotices', 'getStudentFeeLedger', 'getStudentRecoveryStatus', 'getMyFeeStatement', 'getMyFeeReceipt',
+const SAFE_READS = ['readMany', 'getMyDay', 'getMyWeek', 'getMyLab', 'getMyRepairs', 'getMyMistakes', 'getMyCase', 'getMyHindiNote', 'getEffortBoard', 'getStudentMiniAppBootstrap', 'getNotices', 'getStudentFeeLedger', 'getStudentRecoveryStatus', 'getMyFeeStatement', 'getMyFeeReceipt',
   'getReferralStatus', 'getResourceCatalogue', 'getClassNoteFile', 'getClassRecordingLink', 'getMissedClasses', 'getSyllabusTree', 'getCapabilities', 'getMyAttendance', 'getMyAssessments', 'getMyOnlineResult',
   'getMyAttempts', 'getMyPreferences', 'getMyAccommodations', 'getMySupportTickets', 'getMyTimetable', 'getMyDppArchive', 'getMyRank', 'getMyRevision', 'getMyEnrollments', 'getProgress', 'getHomeDashboard', 'getMyDoubts', 'getMyPrivacy', 'getNotebook', 'getExamReadiness', 'getMyWorkPlan', 'getMyPracticeDue', 'getMyClassCoverage', 'getMasteryTrend', 'getMyConceptCheck'];
 
@@ -1254,8 +1254,9 @@ window.cgQuizReset = () => { forgetQuiz(); CGNet.pending.put('answers', []); };
 const QUIZ_KEY = 'cg-quiz';
 /* A recovery test keeps its own place, so taking one never drops a daily set in hand. */
 const isRecoveryPack = pack => /^RECOVERY_/.test(String(pack || ''));
-const quizKey = pack => CGNet.mine(QUIZ_KEY + (isRecoveryPack(pack) ? '-recovery' : ''));
-const forgetQuiz = () => { quiz = null; CGNet.session.del(CGNet.mine(QUIZ_KEY)); CGNet.session.del(CGNet.mine(QUIZ_KEY + '-recovery')); };
+const isOwnPack = pack => /^PRACTICE_/.test(String(pack || ''));
+const quizKey = pack => CGNet.mine(QUIZ_KEY + (isRecoveryPack(pack) ? '-recovery' : isOwnPack(pack) ? '-own' : ''));
+const forgetQuiz = () => { quiz = null; CGNet.session.del(CGNet.mine(QUIZ_KEY)); CGNet.session.del(CGNet.mine(QUIZ_KEY + '-recovery')); CGNet.session.del(CGNet.mine(QUIZ_KEY + '-own')); };
 const saveQuiz = () => { if (quiz) CGNet.session.set(quizKey(quiz.pack), JSON.stringify({ pack: quiz.pack, picks: quiz.picks, secs: quiz.secs, results: quiz.results })); };
 let flushing = false;
 const graded = r => r && !r.error && typeof r.isCorrect === 'boolean' && Number.isInteger(r.correctOptionIndex);
@@ -1307,7 +1308,7 @@ async function flushAnswers() {
   } catch (e) { /* stays in the outbox; tried again on the next reconnect or open */ }
   flushing = false;
   if (sent) {
-    for (const k of ['attempts', 'progress', 'revision', 'dashboard', 'trend', 'recovery']) cache.delete(k);
+    for (const k of ['attempts', 'progress', 'revision', 'dashboard', 'trend', 'recovery', 'repairs', 'mistakes']) cache.delete(k);
     if (quiz && quiz.results.every((x, i) => x || quiz.picks[i] === null)) { quiz.done = true; quiz.error = ''; }
     saveQuiz(); notify(sent === 1 ? 'Your saved answer was sent.' : `Your ${sent} saved answers were sent.`); render(false);
   }
@@ -1457,6 +1458,27 @@ function practiceDue() {
   const on = ((cache.get('timetable') || {}).value || {}).practiceDeadline, r = on && later('practiceDue', 'getMyPracticeDue').v;
   return (r && r.due || []).map(x => note(`Practice of ${when(x.date)}: ${txt(x.left)} question${x.left === 1 ? '' : 's'} left. Answer by ${byTime(x.answerBy)}${x.afterLeave ? ' (extended because of your leave)' : ''}.`)).join('');
 }
+/* BP-N1: one next thing, chosen by the server from the student's own work. BP-F6: the first 14 days. */
+const NOW = { EXIT_CHECK: ['Three questions on today’s class', "openPage('exitCheck')"], DPP: ['Finish your daily practice', "go('practice')"], RETEST_DUE: ['Take your retest', "openPage('recovery')"],
+  REVISION: ['Try a question you got wrong', "openPage('revision')"], RECOVERY: ['Recover a missed topic', "openPage('recovery')"] };
+function doNow() {
+  const d = later('day', 'getMyDay'), n = d.v && d.v.now, w = n && NOW[n.kind];
+  if (!d.v && d.wait === 'Loading…') return card('<span class="eyebrow">DO THIS NOW</span><p class="sub">Finding your next step…</p>');
+  if (n && n.kind === 'NOTHING') return card('<span class="eyebrow">DO THIS NOW</span><h2>Nothing is waiting</h2><p class="sub">Your recorded work is up to date.</p>' + buttons(btn('Keep old topics fresh', "openPage('repair')", 'secondary')));
+  return w ? card(`<span class="eyebrow">DO THIS NOW</span><h2>${w[0]}</h2>${n.title ? `<p class="sub">${txt(n.title)}</p>` : n.questions ? `<p class="sub">${txt(n.questions)} question${n.questions === 1 ? '' : 's'} left</p>` : ''}` + buttons(btn('Start', w[1], 'primary'))) : '';
+}
+const STEP_WORDS = { LINKED: 'Link your Telegram', ATTENDED: 'Attend your first class', PRACTISED: 'Do your first practice', ASKED: 'Ask your first doubt' };
+function firstSteps() {
+  const s = ((cache.get('day') || {}).value || {}).steps;
+  return !s || s.every(x => x.done) ? '' : card('<h2>Your first steps</h2>' + s.map(x => kv(STEP_WORDS[x.key], x.done === null ? 'Not known' : x.done ? 'Done' : 'To do')).join(''));
+}
+/* BP-F20: one gain, one weak topic, one next step. */
+function weekStory() {
+  const w = later('week', 'getMyWeek').v; if (!w || w.state !== 'READY') return '';
+  const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+  return sec('Your week') + card(kv('Practice', `${n(w.answered, 'question', 'questions')} on ${n(w.days, 'day', 'days')}`) + kv('Week before', n(w.answeredBefore, 'question', 'questions')) + (w.gain ? kv('Better in', `${txt(w.gain.topic)}: ${w.gain.from}% → ${w.gain.to}%`) : '') +
+    (w.weak ? kv('Work on next', `${txt(w.weak.topic)}: ${w.weak.pct}%`) : '') + (w.gain || w.weak ? '' : `<p class="sub">A topic is shown here after ${n(w.size, 'answer', 'answers')} in it.</p>`)) + (w.weak ? buttons(btn('Open revision', "openPage('revision')", 'secondary')) : '');
+}
 window.cgCopyCode = async () => {
   const code = String((((cache.get('coins') || {}).value) || {}).referralCode || '');
   try { await navigator.clipboard.writeText(code); notify('Code copied'); } catch { notify('Copy unavailable. Note the code down.'); }
@@ -1464,7 +1486,7 @@ window.cgCopyCode = async () => {
 const wired = {
   home: () => tabScreen('HOME', 'Your classes', s => {
     const rec = (cache.get('recovery') || {}).value, open = Array.isArray(rec) ? rec.length : 0;
-    return title(todayLabel(), `Hello, ${txt(s.Student_Name)}`, `Class ${txt(s.Class)} · ${txt(s.Board)} · ${txt(s.Status)}`) + nextClassHero() + practiceDue() +
+    return title(todayLabel(), `Hello, ${txt(s.Student_Name)}`, `Class ${txt(s.Class)} · ${txt(s.Board)} · ${txt(s.Status)}`) + nextClassHero() + doNow() + firstSteps() + practiceDue() +
       sec('Your next actions', "openPage('todayTasks')", 'All tasks') + `<div class="home-actions">${list(
         row('practice', 'Daily MCQ', 'Your issued questions', "go('practice')"),
         nav('file', 'Daily DPP', 'Issued questions', 'dppArchive'),
@@ -1510,12 +1532,12 @@ const wired = {
     return `<div class="hero"><div class="eyebrow">TODAY’S MCQ</div><h2>Daily concept practice</h2><p class="sub">${items.length} question(s) issued to you</p>${buttons(btn(label, 'cgStartQuiz()'))}</div>`;
   }) + sec('Your work') + gridMenu(['file', 'DPP archive', "openPage('dppArchive')"], ['calendar', 'Exams', "openPage('exams')"],
     ['practice', 'Homework', "openPage('homework')"], ['target', 'Revision', "openPage('revision')"]) +
-    list(nav('refresh', 'Recovery & attempts', 'Retest and review', 'practiceHistory'), nav('chat', 'Doubts & help', 'Teacher support', 'doubtHub')),
+    list(nav('book', 'Accounts Lab', 'Build the entry yourself', 'lab'), nav('target', 'Repair weak topics', 'Old topics and where to start', 'repair'), nav('help', 'Commerce Detective', 'An optional case every weekend', 'detective'), nav('refresh', 'Recovery & attempts', 'Retest and review', 'practiceHistory'), nav('chat', 'Doubts & help', 'Teacher support', 'doubtHub')),
   quiz: () => {
     if (!quiz) return noAttempt();
     if (quiz.done) return wired.result();
     const q = quiz.items[quiz.i], graded = quiz.results[quiz.i], open = blanks();
-    return title(isRecoveryPack(quiz.pack) ? 'RECOVERY TEST' : 'DAILY PRACTICE', `Question ${quiz.i + 1} of ${quiz.items.length}`, txt(q.date, '')) + CGPrefs.timeLine(Number(q.timeLimitMinutes || (quiz.items[0] || {}).timeLimitMinutes) || 0) +
+    return title(isRecoveryPack(quiz.pack) ? 'RECOVERY TEST' : isOwnPack(quiz.pack) ? 'YOUR REPAIR SET' : 'DAILY PRACTICE', `Question ${quiz.i + 1} of ${quiz.items.length}`, txt(q.date, '')) + CGPrefs.timeLine(Number(q.timeLimitMinutes || (quiz.items[0] || {}).timeLimitMinutes) || 0) +
       (q.forYou ? note('Chosen for you, from a topic you found hard.') : '') +
       card(`<h2>${txt(q.question)}</h2><div style="margin-top:14px">${q.options.map((o, k) =>
         `<button class="option ${quiz.picks[quiz.i] === k ? 'selected' : ''}" aria-pressed="${quiz.picks[quiz.i] === k}" ${graded || quiz.sending ? 'disabled' : ''} onclick="cgPick(${k})"><span class="chip">${'ABCD'[k]}</span>${txt(o)}</button>`).join('')}</div>` +
@@ -1536,6 +1558,7 @@ const wired = {
       list(...done.map(([r, i]) => row(r.isCorrect ? 'practice' : 'help', txt(quiz.items[i].question), r.duplicateIgnored ? 'Answered earlier · first attempt counts' : 'Review explanation',
         `openPage('explanation','${i}')`, chip(r.isCorrect ? 'Correct' : 'Wrong', r.isCorrect ? 'good' : 'warn')))) +
       (open ? buttons(btn('Answer blank questions', 'cgReview()')) : '') +
+      (done.some(x => !x[0].isCorrect) ? buttons(btn('See topics to repair', "openPage('repair')")) : '') +
       quizBack();
   },
   explanation: () => {
@@ -1548,6 +1571,7 @@ const wired = {
       card(`<h2>${txt(q.question)}</h2>${q.options.map((o, k) => kv(letter(k), txt(o))).join('')}`) +
       card(`<p><b>Correct answer: ${letter(r.correctOptionIndex)}</b></p><p>Your answer: ${letter(mine)}</p><p>${txt(r.explanation, 'No explanation was provided.')}</p>` +
         (r.trapAlert ? `<p class="sub">${txt(r.trapAlert)}</p>` : '')) +
+      (() => { const h = (load('hindi:' + q.qid, 'getMyHindiNote', { qid: q.qid }) || {}).value; return h && h.text ? `<details class="card"><summary>हिंदी में समझें</summary><p lang="hi">${txt(h.text)}</p></details>` : ''; })() +
       buttons(btn('Ask a teacher about this', `cgAskAbout(${i})`), reportBtn('Report this question', `Question: ${q.qid}`));
   },
   progress: () => tabScreen('PROGRESS', 'Your learning journey', () => {
@@ -1557,7 +1581,7 @@ const wired = {
     return title('PROGRESS', 'Your learning journey', 'Actual evidence, not predicted board marks') +
       `<div class="grid2">${stat('Attendance', att.v ? (att.v.total ? `${txt(att.v.counts.present)} / ${txt(att.v.total)}` : '—') : '…', att.v ? (att.v.total ? 'present of recorded classes' : 'No record yet') : att.wait)}` +
       `${stat('Latest test', t ? score(t) : ex.v ? '—' : '…', t ? txt(t.subject) : ex.v ? 'No result recorded' : ex.wait)}</div>` +
-      sec('Subject mastery') + (subjects.length ? list(...subjects.map(g => nav('learn', esc(g.name), g.items.every(c => c.sufficientData) ? `${g.items.length} chapter(s) with evidence` : 'Evidence incomplete', 'mastery')))
+      weekStory() + sec('Subject mastery') + (subjects.length ? list(...subjects.map(g => nav('learn', esc(g.name), g.items.every(c => c.sufficientData) ? `${g.items.length} chapter(s) with evidence` : 'Evidence incomplete', 'mastery')))
         : list(nav('learn', 'Chapter evidence', pr.v ? 'Insufficient data' : pr.wait, 'mastery'))) +
       sec('Your records') + gridMenu(['calendar', 'Attendance', "openPage('attendance')"], ['target', 'Readiness', "openPage('readiness')"],
         ['progress', 'Results', "openPage('exams')"], ['coin', 'Leaderboard', "openPage('leaderboard')"]) +
@@ -1638,7 +1662,7 @@ const wired = {
         sec('Missed classes') +
         (m.length ? m.map((x, i) => card(`<h2>${txt(x.subject)}</h2><p class="sub">${when(x.date)} · ${txt(x.topic)} · ${x.status === 'L' ? 'Late' : 'Absent'}</p>` + ((x.activities || []).length ? `<p class="sub">Done in class: ${txt(x.activities.join(', '))}</p>` : '') +
           chip(x.watched ? 'Recording marked watched' : x.recordingAvailable ? 'Recording available' + (x.recordingOn ? ' · ' + txt(x.recordingOn) : '') : 'No recording yet', x.watched ? 'good' : 'warn') +
-          (x.recordingAvailable ? buttons(btn('Watch recording', `cgRecording(${i})`) + (x.watched ? '' : btn('Mark recording watched', `cgWatched(${i})`, 'secondary'))) : x.topic ? buttons(btn('Notes for this topic', `openPage('resourceList','missed:${i}')`, 'secondary')) : ''))).join('')
+          (x.recordingAvailable ? buttons(btn('Watch recording', `cgRecording(${i})`) + (x.watched ? '' : btn('Mark recording watched', `cgWatched(${i})`, 'secondary'))) : x.topic ? buttons(btn('Notes for this topic', `openPage('resourceList','missed:${i}')`, 'secondary')) : '') + (x.topicIds || []).slice(0, 3).map((id, k, all) => focusBtn(all.length > 1 ? `Try five questions, topic ${k + 1}` : 'Try five questions on this', 'TOPIC', id, 'secondary')).join(''))).join('')
           : none('No missed classes', 'No absence is waiting for recovery.')) +
         sec('Recovery status') + (v.length ? v.map((x, i) => card(`<h2>${txt(x.topic || x.subtopicKey)}</h2>${kv('Status', REC_WORDS[x.status] || txt(x.status))}${kv('Next retest', when(x.nextRetestDue))}` +
           buttons(btn('View recovery detail', `openPage('recoveryDetail','${i}')`, 'secondary')))).join('')
@@ -1887,9 +1911,9 @@ Object.assign(wired, {
     card(`<h2>${txt(q.question)}</h2>${(q.options || []).map((o, k) => kv('ABCD'[k], txt(o))).join('')}`) + buttons(btn('View paired solution', `openPage('solution','${esc(arg)}')`))),
   solution: one('PRIVATE SOLUTION', 'Solution', ARCHIVE, dppPick, ({ p, q }) => withData(title('PRIVATE SOLUTION', txt(q.qid), 'Released by the server only'),
     [[`solution:${p.packageId}:${p.version}:${q.qid}:${p.date}`, 'getPrivateDppSolution', solutionAsk(p, q)]],
-    s => note('Assisted mode · No competitive coins') + card(`<p>${txt(s.answerText, 'No written answer text.')}</p>${kv('Marks', txt(s.marksBreakdown))}${s.commonMistakes ? kv('Common mistakes', txt(s.commonMistakes)) : ''}`) + (s.hasDocument ? buttons(btn('Open solution document', 'cgOpenSolution()')) : ''))),
+    s => note('Assisted mode · No competitive coins') + card(`<p>${txt(s.answerText, 'No written answer text.')}</p>${kv('Marks', txt(s.marksBreakdown))}${s.commonMistakes ? kv('Common mistakes', txt(s.commonMistakes)) : ''}`) + selfCheck(p, q, s) + (s.hasDocument ? buttons(btn('Open solution document', 'cgOpenSolution()')) : ''))),
   noPractice: () => title('TOPIC PRACTICE', 'No issued questions') + none('No issued questions', 'Nothing is issued for this topic.') + buttons(btn('Return to learning library', "go('learn')")),
-  leaderboard: screen(title('THIS MONTH', 'Class leaderboard', 'Study coins in your class'), [read('board', 'getCoinBoard'), read('rank', 'getMyRank')], (b, r) => coinBoard(b) + sec('Your study rank') + (r.ranked || r.week || r.month
+  leaderboard: screen(title('THIS MONTH', 'Class leaderboard', 'Study coins in your class'), [read('board', 'getCoinBoard'), read('rank', 'getMyRank')], (b, r) => coinBoard(b) + (() => { const e = later('effort', 'getEffortBoard').v; return e ? sec('Practice days this week') + card(kv('You', `${e.me} day${e.me === 1 ? '' : 's'}`) + e.top.map(x => kv(txt(x.name) + (x.isMe ? ' (you)' : ''), `${x.days} day${x.days === 1 ? '' : 's'}`)).join('')) + note((e.more ? `${e.more} more have as many days. ` : '') + 'Marks do not matter here. It starts again every Monday.') : ''; })() + sec('Your study rank') + (r.ranked || r.week || r.month
     ? [['This week', r.week], ['This month', r.month], ['Since April', r.ranked ? r : null]].map(([name, x]) => sec(name) +
         card(x ? kv('Your rank in your class', txt(x.rank)) + kv('Points', txt(x.score)) : '<p>No rank yet.</p>')).join('') + note('1 point for each daily question you get right first time and on time, plus your offline test marks. Updated every night. Only you see this; equal scores share a rank.') : none('Not ranked', 'Answer your daily questions on time to get a rank. Ranks are updated every night.'))),
   classplan: screen(title('TODAY’S CLASS', 'Planned for today', 'Timetable plan, not a record of a held class'), [TIMES], r => {
@@ -2205,6 +2229,129 @@ Object.assign(wired, {
           `<button class="option ${check.picks[q.checkId] === k ? 'selected' : ''}" aria-pressed="${check.picks[q.checkId] === k}" ${check.sending ? 'disabled' : ''} onclick="cgCheckPick('${esc(q.checkId)}','${k}')"><span class="chip">${k}</span>${txt(q.options[k])}</button>`).join('')}</div>`)).join('') +
         (check.error ? `<p class="note" role="alert">Not confirmed: ${esc(check.error)} Your answers are kept on this screen.</p>` : '') +
         buttons(btn(check.sending ? 'Submitting…' : 'Submit answers', 'cgCheckSubmit()', 'primary', check.sending)));
+  })
+});
+
+/* BP-F18: the student compares their own paper with the marking steps. For learning only: never a test mark. */
+const mine = { key: '', ticks: [], sending: false, error: '', result: null };
+window.cgTick = i => { if (mine.sending) return; mine.result = null; mine.ticks = mine.ticks.includes(i) ? mine.ticks.filter(x => x !== i) : mine.ticks.concat(i); render(false); };
+window.cgSelfSave = async () => {
+  const r = (cache.get(ARCHIVE[0]) || {}).value, x = r && dppPick(r), key = mine.key; if (!x || mine.sending) return;
+  Object.assign(mine, { sending: true, error: '' }); render(false);
+  try { const got = await call('saveSelfCheck', Object.assign(solutionAsk(x.p, x.q), { ticked: mine.ticks.slice() })); if (typeof got.score !== 'number') throw new Error('No result came back.'); if (mine.key === key) mine.result = got; }
+  catch (e) { if (mine.key === key) mine.error = CGNet.asError(e).message; }
+  if (mine.key === key) mine.sending = false; render(false);
+};
+function selfCheck(p, q, s) {
+  const steps = s.steps || [], key = [p.packageId, p.date, q.qid].join('|'), marks = n => `${n} mark${n === 1 ? '' : 's'}`; if (!steps.length) return '';
+  if (mine.key !== key) Object.assign(mine, { key, ticks: [], sending: false, error: '', result: null });
+  const r = mine.result;
+  return sec('Check your own paper') + note('Tap each step that is really on your paper. This is for you and does not count as test marks.') +
+    card(steps.map((x, i) => { const on = mine.ticks.includes(i); return `<button class="option ${on ? 'selected' : ''}" aria-pressed="${on}" ${mine.sending ? 'disabled' : ''} onclick="cgTick(${i})"><span class="chip">${marks(x.marks)}</span>${txt(x.label)}</button>`; }).join('')) +
+    (r ? card(`<h2 role="status">Your count: ${txt(r.score)} of ${txt(r.total)}</h2>` + ((r.missed || []).length ? r.missed.map(x => kv('Missed', `${txt(x.label)} (${marks(x.marks)})`)).join('') : '<p class="sub">Every step is on your paper.</p>')) : '') +
+    (mine.error ? `<p class="note" role="alert">Not saved: ${esc(mine.error)} Your ticks are kept on this screen.</p>` : '') + buttons(btn(mine.sending ? 'Saving…' : r ? 'Saved' : 'Save my check', 'cgSelfSave()', 'primary', mine.sending || !!r));
+}
+
+/* BP-F7: three questions on today's class. The server marks them; the right option is not shown, because tonight's practice may ask it again. */
+const exit = { id: '', picks: [], sending: false, error: '' };
+window.cgExitPick = (i, k) => { if (exit.sending) return; exit.picks[i] = k; render(false); };
+window.cgExitSend = async id => {
+  const x = (((cache.get('day') || {}).value || {}).exits || []).find(e => e.sessionId === id); if (!x || exit.sending) return;
+  if (x.questions.some((q, i) => !exit.picks[i])) return notify('Answer every question first.');
+  Object.assign(exit, { sending: true, error: '' }); render(false);
+  try {
+    const r = await call('submitExitCheck', { sessionId: id, qids: x.questions.map(q => q.qid), picks: exit.picks.slice() }); if (!r.result) throw new Error('No result came back.');
+    x.result = r.result; const left = cache.get('day'); if (left) left.at = 0; // the next step is asked for again
+  } catch (e) { exit.error = CGNet.asError(e).message; if (/CHANGED|CLOSED/.test(exit.error)) cache.delete('day'); }
+  exit.sending = false; render(false);
+};
+Object.assign(wired, {
+  exitCheck: screen(title('TODAY’S CLASS', 'Exit check', 'Three questions · no marks'), [['day', 'getMyDay']], d => {
+    const all = d.exits || [], x = all.find(e => !e.result), done = all.filter(e => e.result);
+    const seen = done.map(e => card(`<h2>${txt(e.topic || e.subject)}</h2>` + kv('Right', `${txt(e.result.score)} of ${txt(e.result.total)}`) + (e.result.again.length ? kv('Look again at', 'Question ' + e.result.again.join(', ')) : '')) +
+      (e.result.again.length ? card(e.result.again.map(n => e.questions[n - 1] ? `<p>${n}. ${txt(e.questions[n - 1].question)}</p>` : '').join('')) : '')).join('');
+    if (!x) return seen ? seen + note('Read the topic once more, or ask a doubt, before tonight’s practice.') + buttons(btn('Ask a doubt', "openPage('doubtCompose')", 'secondary'), btn('Done', "go('home')")) : none('No exit check now', 'It opens on the day of your class, after your teacher finishes it.');
+    if (exit.id !== x.sessionId) Object.assign(exit, { id: x.sessionId, picks: [], sending: false, error: '' });
+    return seen + sec(txt(x.topic || x.subject)) + x.questions.map((q, i) => card(`<h2>${i + 1}. ${txt(q.question)}</h2><div style="margin-top:14px">${q.options.map((o, n) => { const k = 'ABCD'[n], on = exit.picks[i] === k;
+      return `<button class="option ${on ? 'selected' : ''}" aria-pressed="${on}" ${exit.sending ? 'disabled' : ''} onclick="cgExitPick(${i},'${k}')"><span class="chip">${k}</span>${txt(o)}</button>`; }).join('')}</div>`)).join('') +
+      (exit.error ? `<p class="note" role="alert">Not confirmed: ${esc(exit.error)} Your answers are kept on this screen.</p>` : '') + buttons(btn(exit.sending ? 'Sending…' : 'Send answers', `cgExitSend('${esc(x.sessionId)}')`, 'primary', exit.sending));
+  })
+});
+
+/* BP-F13, F14, F15: old topics, up to three weak topics with the earlier chapter to start from, and why answers were wrong. */
+const focus = { key: '', busy: false, error: '' };
+const MISTAKE = { CONCEPT: ['The idea was not clear', 'Read the note of that topic again.'], CALCULATION: ['A calculation went wrong', 'Write the working on paper, then choose.'], FORMAT: ['The format was wrong', 'Practise the layout in the Accounts Lab.'],
+  REVERSED: ['Debit and credit were reversed', 'Say who receives and who gives before you choose.'], MISREAD: ['The question was read too fast', 'Look for words such as NOT and EXCEPT.'] };
+window.cgFocus = async (kind, id) => {
+  if (focus.busy) return; const key = kind + '|' + (id || ''); const from = page; Object.assign(focus, { key, busy: true, error: '' }); render(false);
+  let items = null;
+  try { items = issued((await call('getMyFocusSet', { kind, id: id || '' })).questions); if (!items.length) focus.error = kind === 'OLD' ? 'No old topic is due today.' : 'No question is left for this today. Try again tomorrow.'; }
+  catch (e) { focus.error = 'The set did not open. ' + CGNet.asError(e).message; }
+  focus.busy = false; if (page !== from) return;
+  if (items && items.length) openQuiz(items); else render(false);
+};
+const focusBtn = (label, kind, id, look) => { const key = kind + '|' + (id || ''), on = focus.key === key; return (on && focus.error ? `<p class="note" role="alert">${esc(focus.error)}</p>` : '') + buttons(btn(on && focus.busy ? 'Opening…' : label, `cgFocus('${kind}','${esc(id || '')}')`, look || 'primary', focus.busy)); };
+Object.assign(wired, { repair: () => title('PRACTICE', 'Repair weak topics', 'No marks and no coins') +
+  sec('Old topics') + card('<h2>Keep old topics fresh</h2><p class="sub">Up to five questions from taught topics whose turn has come.</p>' + focusBtn('Start old topics', 'OLD')) +
+  sec('Topics to repair') + withData('', [['repairs', 'getMyRepairs']], r => (r.repairs || []).length ? r.repairs.map(x => { const b = x.base; return card(`<h2>${txt(x.topic)}</h2><p class="sub">${txt(x.chapter)} · ${x.right} of ${x.of} right</p>` +
+    (b ? `<p><b>Start with ${txt(b.chapter)}${b.classLevel === '11' ? ' (Class 11)' : ''}.</b> ${txt(b.why)} ${b.state === 'WEAK' ? `You had ${b.right} of ${b.of} right there.` : 'It has not been checked yet.'}</p>` + focusBtn('Check that chapter', 'CHAPTER', b.linkId) + focusBtn('Practise this topic', 'TOPIC', x.topicId, 'secondary') : focusBtn('Practise this topic', 'TOPIC', x.topicId))); }).join('') : note(`No weak topic was found. A topic is judged after ${txt(r.min)} answers in it.`)) +
+  (() => { const m = later('mistakes', 'getMyMistakes').v; return m && (m.reasons || []).length ? sec('Why answers were wrong') + card(m.reasons.map(x => { const w = MISTAKE[x.reason]; return w ? kv(w[0], x.count) : ''; }).join('') + `<p class="sub">${(MISTAKE[m.reasons[0].reason] || ['', ''])[1]}</p>`) + note(`From ${m.counted} wrong answers in ${m.days} days.`) : ''; })() });
+
+/* BP-N4: one optional case a weekend. The proof comes only after a choice. */
+const detective = { id: '', pick: 0, busy: false, error: '' };
+window.cgCasePick = n => { if (!detective.busy) { detective.pick = n; render(false); } };
+window.cgCaseSend = async () => {
+  if (detective.busy || !detective.pick) return; const id = detective.id; Object.assign(detective, { busy: true, error: '' }); render(false);
+  try { const r = await call('submitMyCase', { caseId: id, choice: detective.pick }), e = cache.get('case'); if (!r.result) throw new Error('No result came back.'); if (e && e.value) e.value.result = r.result; }
+  catch (e) { detective.error = CGNet.asError(e).message; }
+  detective.busy = false; render(false);
+};
+Object.assign(wired, { detective: screen(title('OPTIONAL', 'Commerce Detective', 'No marks and no coins'), [['case', 'getMyCase']], c => {
+  if (!c.open) return none('No case is open', 'A new case opens on Saturday when your teacher has approved one.');
+  if (detective.id !== c.caseId) Object.assign(detective, { id: c.caseId, pick: 0, busy: false, error: '' });
+  const r = c.result;
+  return card(`<h2>${txt(c.title)}</h2><p>${txt(c.story)}</p><p class="sub">${txt(c.chapter)}</p>`) + sec('Which claim is right?') + card(c.claims.map((x, i) => `<button class="option ${(r ? r.choice : detective.pick) === i + 1 ? 'selected' : ''}" aria-pressed="${(r ? r.choice : detective.pick) === i + 1}" ${r || detective.busy ? 'disabled' : ''} onclick="cgCasePick(${i + 1})"><span class="chip">${i + 1}</span>${txt(x)}</button>`).join('')) +
+    (r ? card(`<h2 role="status">${r.choice === r.right ? 'Case solved' : `The right claim is ${r.right}`}</h2><p>${txt(r.proof)}</p>`) : (detective.error ? `<p class="note" role="alert">Not confirmed: ${esc(detective.error)}</p>` : '') + buttons(btn(detective.busy ? 'Checking…' : 'Give my verdict', 'cgCaseSend()', 'primary', detective.busy || !detective.pick)));
+}) });
+
+/* BP-F17: the student builds the answer line by line. The server gives the figures and marks every line; for practice only. */
+const LAB = ['lab', 'getMyLab'], lab = { key: '', lines: {}, sending: false, error: '', result: null, tryNo: 1, shown: null };
+const LAB_KIND = { JOURNAL: 'Journal entry', LEDGER: 'Ledger posting', BALANCE: 'Balance Sheet' };
+const LAB_FIRST = { MISSING: 'One account is still missing.', SIDE: 'One account is on the wrong side.', AMOUNT: 'The accounts and sides are right so far. One amount is wrong.', NOT_NEEDED: 'One account does not belong here.' };
+const LAB_MARK = { OK: 'Right', SIDE: 'Wrong side', AMOUNT: 'Wrong amount', NOT_NEEDED: 'Not needed' };
+const labProblem = () => lab.shown || (((cache.get('lab') || {}).value || {}).problems || []).find(p => p.id === arg);
+const labTotals = p => p.kind === 'LEDGER' ? '' : p.sides.map(s => `${s} ₹${Object.values(lab.lines).filter(l => l.side === s).reduce((n, l) => n + (Number(l.amount) || 0), 0).toLocaleString('en-IN')}`).join(' · ');
+window.cgLabSide = (i, s) => { const p = labProblem(), a = p && p.accounts[i]; if (!a || lab.sending || lab.result && lab.result.closed) return; const l = lab.lines[a]; lab.result = null; if (l && l.side === s) delete lab.lines[a]; else lab.lines[a] = { side: s, amount: l ? l.amount : '' }; render(false); };
+window.cgLabAmount = (i, v) => { const p = labProblem(), l = p && lab.lines[p.accounts[i]]; if (!l) return; l.amount = String(v).replace(/[^\d]/g, ''); const t = document.getElementById('lab-total'); if (t) t.textContent = labTotals(p); }; // no redraw: the keyboard stays open
+window.cgLabAgain = () => { Object.assign(lab, { result: null, error: '' }); render(false); };
+window.cgLabNext = () => { Object.assign(lab, { key: '', shown: null }); cache.delete('lab'); render(false); };
+window.cgLabCheck = async () => {
+  const p = labProblem(), names = Object.keys(lab.lines); if (!p || lab.sending) return;
+  if (!names.length || names.some(a => !(Number(lab.lines[a].amount) > 0))) return notify('Give each chosen account an amount.');
+  const key = lab.key; Object.assign(lab, { sending: true, error: '' }); render(false);
+  try {
+    const r = await call('checkMyLab', { problemId: p.id, round: p.round, tryNo: lab.tryNo, lines: names.map(a => ({ account: a, side: lab.lines[a].side, amount: Number(lab.lines[a].amount) })) }); if (typeof r.right !== 'boolean') throw new Error('No result came back.');
+    if (lab.key === key) { lab.result = r; lab.shown = p; if (!r.closed) lab.tryNo++; const e = cache.get('lab'); if (e) e.at = 0; }
+  } catch (e) { if (lab.key === key) lab.error = CGNet.asError(e).message; }
+  if (lab.key === key) lab.sending = false; render(false);
+};
+Object.assign(wired, {
+  lab: screen(title('PRACTICE', 'Accounts Lab', 'Build the answer yourself'), [LAB], r => { const all = r.problems || []; if (!all.length) return none('No lab problem yet', 'Your teacher has not opened a problem for your class.');
+    return note('Every problem comes with new figures each time. No marks and no coins.') + group(all, 'chapter').map(g => sec(esc(g.name)) + list(...g.items.map((p, i) => nav('book', `${LAB_KIND[p.kind] || 'Problem'} ${i + 1}`, p.solved ? `Solved ${p.solved} time${p.solved === 1 ? '' : 's'}` : p.round > 1 || p.triesUsed ? 'Not solved yet' : 'New', 'labProblem', esc(p.id))))).join(''); }),
+  labProblem: () => withData('', [LAB], r => {
+    if (lab.shown && lab.shown.id !== arg) Object.assign(lab, { key: '', shown: null });
+    const p = lab.shown || (r.problems || []).find(x => x.id === arg); if (!p) return missing();
+    const key = p.id + '|' + p.round; if (lab.key !== key) Object.assign(lab, { key, lines: {}, sending: false, error: '', result: null, tryNo: p.triesUsed + 1, shown: null });
+    const x = lab.result, by = Object.fromEntries((x && x.marks || []).map(m => [m.account, m.result])), over = x && x.closed;
+    return title('ACCOUNTS LAB', LAB_KIND[p.kind] || 'Problem', txt(p.chapter)) + card(`<h2>${esc(p.text)}</h2><p class="sub">Try ${Math.min(lab.tryNo, r.maxTries)} of ${txt(r.maxTries)}</p>`) +
+      note(`Choose ${p.sides.map(esc).join(' or ')} only for the accounts you need, then write the amount.`) +
+      p.accounts.map((a, i) => { const l = lab.lines[a]; return card(`<div class="split"><h3>${esc(a)}</h3>${by[a] ? chip(LAB_MARK[by[a]] || '', by[a] === 'OK' ? 'good' : 'warn') : ''}</div><div class="grid2" role="group" aria-label="${esc(a)}">` +
+        p.sides.map(s => `<button class="btn ${l && l.side === s ? 'primary' : 'secondary'}" aria-pressed="${!!(l && l.side === s)}" ${lab.sending || over ? 'disabled' : ''} onclick="cgLabSide(${i},'${esc(s)}')">${esc(s)}</button>`).join('') + '</div>' +
+        (l ? `<label class="label" for="lab-${i}">Amount in ₹</label><input id="lab-${i}" class="search" inputmode="numeric" autocomplete="off" maxlength="9" ${lab.sending || over ? 'disabled' : ''} value="${esc(l.amount)}" oninput="cgLabAmount(${i},this.value)">` : '')); }).join('') +
+      (labTotals(p) ? `<p class="note" id="lab-total">${labTotals(p)}</p>` : '') +
+      (lab.error ? `<p class="note" role="alert">Not confirmed: ${esc(lab.error)} Your answer is kept on this screen.</p>` : '') +
+      (x ? card(`<h2 role="status">${x.right ? 'All right' : 'Not right yet'}</h2>` + (x.right ? '' : `<p class="sub">${LAB_FIRST[x.first] || 'Look at each line again.'}</p>`) + (x.answer ? x.answer.map(l => kv(`${txt(l.side)} · ${txt(l.account)}`, '₹' + Number(l.amount).toLocaleString('en-IN'))).join('') : '') + (x.explanation ? `<p>${txt(x.explanation)}</p>` : '')) : '') +
+      buttons(over ? btn('Same problem, new figures', 'cgLabNext()', 'primary') + btn('All problems', "openPage('lab')", 'secondary') : btn(lab.sending ? 'Checking…' : 'Check my answer', 'cgLabCheck()', 'primary', lab.sending));
   })
 });
 
