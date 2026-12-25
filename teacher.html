@@ -140,10 +140,10 @@ setTheme('system');render();$('dialog').addEventListener('cancel',()=>pendingAct
  * - Telegram: ready/expand, BackButton, theme and viewport events, keyboard focus (CG-12/13/14).
  * - Sensitive cache is dropped on any auth failure and after a long time hidden (CG-15).
  * Host supplies window.CG_CONNECT = {url, initData?, retryMs?, readMs?, writeMs?}. */
-/* A sheet date cell reaches the app as "Mon Jan 04 2027 00:00:00 GMT+0530 (...)". Show it plainly in IST; other text is left alone. */
+/* A sheet date cell reaches the app as "Mon Jan 04 2027 00:00:00 GMT+0530 (...)", a server time as "2026-03-01T04:00:00Z". Show it plainly in IST; other text is left alone. */
 function niceDate(v) {
   const s = String(v === undefined || v === null ? '' : v);
-  return s.replace(/(Sun|Mon|Tue|Wed|Thu|Fri|Sat) [A-Z][a-z]{2} \d\d \d{4} \d\d:\d\d:\d\d GMT[+-]\d{4}( \([^)]*\))?/g, raw => {
+  return s.replace(/(Sun|Mon|Tue|Wed|Thu|Fri|Sat) [A-Z][a-z]{2} \d\d \d{4} \d\d:\d\d:\d\d GMT[+-]\d{4}( \([^)]*\))?|\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:?\d\d)/g, raw => {
     const d = new Date(raw);
     if (isNaN(d)) return raw;
     const part = o => new Intl.DateTimeFormat('en-GB', Object.assign({ timeZone: 'Asia/Kolkata' }, o)).format(d);
@@ -169,6 +169,13 @@ function proof() {
   return cfg.initData || (tg && tg.initData) || (desktopOk && session.get(DESKTOP_KEY)) || '';
 }
 const inTelegram = () => !!(cfg.initData || tg);
+/* Answers and choices kept in this tab belong to the person who made them: the key carries their Telegram ID, so
+ * somebody else who opens the app in the same tab neither sees nor sends them (ARCH:D06). */
+function mine(key) {
+  let id = '';
+  try { id = String(JSON.parse(new URLSearchParams(cfg.initData || (tg && tg.initData) || '').get('user') || '{}').id || ''); } catch (e) { /* unreadable: one shared key, as before */ }
+  return /^\d+$/.test(id) ? key + '-' + id : key;
+}
 
 /* ---- typed errors ---- */
 const KINDS = {
@@ -217,10 +224,18 @@ function clean(s) {
 let seq = 0;
 const newRef = () => 'C-' + Date.now().toString(36).slice(-5).toUpperCase() + (++seq % 36).toString(36).toUpperCase();
 
+/* A refusal that is only a code (END_BEFORE_START) is shown as the server's message, else as words with the code kept for support. */
+function worded(detail, body) {
+  const code = String(detail || '').trim();
+  if (!/^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$/.test(code)) return clean(detail);
+  if (body && typeof body.message === 'string' && body.message) return clean(body.message);
+  const words = code.toLowerCase().replace(/_/g, ' ');
+  return `${words[0].toUpperCase()}${words.slice(1)} (${code})`;
+}
 class CGError extends Error {
   constructor(kind, detail, body) {
     const k = KINDS[kind] || KINDS.UNKNOWN;
-    const msg = kind === 'REFUSED' ? clean(detail) || 'The server did not accept this request.' : k[1];
+    const msg = kind === 'REFUSED' ? worded(detail, body) || 'The server did not accept this request.' : k[1];
     super(msg);
     this.kind = kind; this.title = k[0]; this.retry = k[2]; this.body = body || null;
     this.ref = body && typeof body.ref === 'string' && /^[A-Z]-[A-Z0-9]{4,10}$/.test(body.ref) ? body.ref : null;
@@ -434,11 +449,11 @@ function telegram({ isRoot, back, retheme }) {
 
 /* ---- pending submissions that must survive a reload or a lost connection ---- */
 const pending = {
-  list: key => { try { return JSON.parse(session.get('cg-pending-' + key) || '[]'); } catch (e) { return []; } },
-  put: (key, items) => items.length ? session.set('cg-pending-' + key, JSON.stringify(items)) : session.del('cg-pending-' + key)
+  list: key => { try { return JSON.parse(session.get(mine('cg-pending-' + key)) || '[]'); } catch (e) { return []; } },
+  put: (key, items) => items.length ? session.set(mine('cg-pending-' + key), JSON.stringify(items)) : session.del(mine('cg-pending-' + key))
 };
 
-return { skeleton, used, stale, needsRedraw, TTL_MS, CGError, classify, create, unwrap, asError, clean, redact, lifecycle, telegram, pending, session, local, proof, inTelegram, DESKTOP_KEY, tg, cfg,
+return { skeleton, used, stale, needsRedraw, TTL_MS, CGError, classify, create, unwrap, asError, clean, redact, lifecycle, telegram, pending, mine, session, local, proof, inTelegram, DESKTOP_KEY, tg, cfg,
   allowDesktop: () => { desktopOk = true; }, desktop: () => desktopOk && !inTelegram() && !!session.get(DESKTOP_KEY) };
 })();
 /* Item 13 (11 Dec): headings receive programmatic focus on every route change so screen readers
@@ -643,7 +658,7 @@ function pick(id, label, pairs, def = '', after = '') {
 }
 const choose = (id, label, pairs, def = '', after = '') => pick(id, label, [['', 'Choose…'], ...pairs], def, after);
 const link = (url, label) => /^https:\/\//i.test(String(url || ''))
-  ? `<a class="link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>` : '<span class="sub">No usable link</span>';
+  ? `<a class="link" style="display:inline-flex;align-items:center;min-height:44px" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>` : '<span class="sub">No usable link</span>';
 const blank = (head, sub) => card(`<div class="empty"><h2>${esc(head)}</h2><p class="sub">${esc(sub)}</p></div>`);
 const todayIST = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 /* Sheet dates arrive as 'yyyy-MM-dd…' text or as a UTC instant. */
@@ -659,10 +674,11 @@ const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const dayNo = v => DAYS.findIndex(d => d.toLowerCase() === String(v || '').trim().slice(0, 3).toLowerCase());
 const weekSlots = tt => [...(tt.timetable || [])].sort((a, b) => dayNo(a.Day) - dayNo(b.Day) || String(a.Time_Window).localeCompare(String(b.Time_Window)));
 const ist = o => new Intl.DateTimeFormat('en-GB', Object.assign({ timeZone: 'Asia/Kolkata' }, o)).format(new Date());
-const slotsToday = tt => weekSlots(tt).filter(s => dayNo(s.Day) === dayNo(ist({ weekday: 'short' })));
+/* Today as it will really be held: the server marks classes that are off and adds moved and extra ones. */
+const slotsToday = tt => tt.days ? tt.days.filter(s => s.Date === todayIST()) : weekSlots(tt).filter(s => dayNo(s.Day) === dayNo(ist({ weekday: 'short' })));
 /* The running or next class. A slot saved without an end time stays current for the day. */
 const slotNow = slots => { const now = ist({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-  return slots.find(s => { const end = (String(s.Time_Window).match(/\d\d:\d\d/g) || [])[1]; return !end || end > now; }); };
+  return slots.filter(s => !s.Off).find(s => { const end = (String(s.Time_Window).match(/\d\d:\d\d/g) || [])[1]; return !end || end > now; }); };
 
 /* ---- writes ---- */
 let sending = false, flash = '';
@@ -681,7 +697,9 @@ function write(spec) {
       render(false);
     } catch (e) {
       sending = false;
-      if (spec.refused && spec.refused(e.body || {})) { render(false); return; }
+      const handled = spec.refused && spec.refused(e.body || {});
+      if (typeof handled === 'string') { draft = {}; cache.clear(); flash = handled; } /* already done: shown like a saved result */
+      if (handled) { render(false); return; }
       render(false);
       const ce = CGNet.asError(e);
       err((ce.kind === 'UNCONFIRMED' ? '' : 'Not saved: ') + ce.message + (ce.ref ? ' (Reference ' + ce.ref + ')' : ''));
@@ -695,6 +713,32 @@ async function ask(action, payload, done) {
   try { const r = await call(action, payload); sending = false; done(r); render(false); }
   catch (e) { sending = false; render(false); err(e.message); }
 }
+
+/* ---- open tasks: change, postpone or dismiss (Teacher recovery tasks and OPS Classplus tasks) ---- */
+const TASK_CHANGES = [['POSTPONE', 'Postpone to a date'], ['MODIFY', 'Change the wording'], ['DISMISS', 'Dismiss: not needed']];
+const taskFixed = t => /^Classplus /.test(t.title); /* the server matches these by their words */
+const taskState = t => t.status === 'Pending' && t.postponedUntil > todayIST() ? 'Postponed to ' + niceTaskDay(t.postponedUntil) : t.status;
+const niceTaskDay = d => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(d + 'T00:00:00Z'));
+/* Fields are named after the task, so typed text can never move to another student's task. */
+function taskChange(t) {
+  const k = String(t.id).replace(/[^\w-]/g, ''); /* only these characters may reach a handler */
+  return `<details ${q('chg_' + k) ? 'open' : ''}><summary style="min-height:44px;display:flex;align-items:center;cursor:pointer">Change, postpone or dismiss</summary>` +
+    choose('chg_' + k, 'What to do', TASK_CHANGES.filter(c => c[0] !== 'MODIFY' || !taskFixed(t)), '', 'render(false)') +
+    (q('chg_' + k) === 'POSTPONE' ? input('until_' + k, 'Show it again on', 'date') : '') +
+    (q('chg_' + k) === 'MODIFY' ? input('title_' + k, 'New wording', 'text', 'maxlength="200"', t.title) : '') +
+    (q('chg_' + k) ? input('why_' + k, q('chg_' + k) === 'DISMISS' ? 'Reason' : 'Reason (optional)', 'text', 'maxlength="500"') + actions(btn('Save this change', `cgTaskChange('${k}')`, 'secondary')) : '') + '</details>';
+}
+window.cgTaskChange = id => {
+  const change = val('chg_' + id), reason = val('why_' + id), until = val('until_' + id), title = val('title_' + id);
+  if (!change) return err('Choose what to do with this task.');
+  if (change === 'POSTPONE' && !(until > todayIST())) return err('Choose a later date.');
+  if (change === 'MODIFY' && !title) return err('Enter the new wording.');
+  if (change === 'DISMISS' && !reason) return err('Enter why this task is not needed.');
+  const spec = { POSTPONE: ['Postpone this task?', () => `It leaves the open count until ${niceTaskDay(until)}.`, { until }, 'Task postponed.'],
+    MODIFY: ['Change this task?', () => title, { title }, 'Task changed.'],
+    DISMISS: ['Dismiss this task?', () => 'It is closed without being done. It stays in the list with your reason.', {}, 'Task dismissed.'] }[change];
+  write({ title: spec[0], body: spec[1](), action: 'changeManualTask', payload: { taskId: id, change, ...spec[2], ...(reason ? { reason } : {}) }, done: () => spec[3] });
+};
 
 /* ---- shell ---- */
 /* shell (optional, OPS): {side: ids for the desktop sidebar, icons: {id: name}, under: {id: [groups it also stands for]}}.
@@ -742,7 +786,7 @@ function install(roleText, shell) {
   CGNet.lifecycle({ clear: () => cache.clear(), redraw: () => render(false) });
 }
 
-return { call, load, withData, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, install, DAYS, weekSlots, slotsToday, slotNow,
+return { call, load, withData, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, install, DAYS, weekSlots, slotsToday, slotNow, taskState, taskChange,
   clearCache: () => cache.clear(), setFlash: m => { flash = m; } };
 })();
 </script><script>
@@ -751,57 +795,78 @@ return { call, load, withData, write, ask, q, val, input, text, pick, choose, li
  * handlers; rows are addressed by list index. */
 (() => {
 'use strict';
-const { load, withData, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, weekSlots, slotsToday, slotNow } = CG;
+const { load, withData, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, weekSlots, slotsToday, slotNow, taskState, taskChange } = CG;
 CGPrefs.init({ role: 'teacher', call: CG.call, rerender: () => render(false) });
 CGPrefs.load();
 const sess = { cls: '', subject: '', batch: '', student: '' };
 const ui = { marks: {}, preview: null, qa: {}, drafts: [] };
 
-const ROSTER = ['getBatchRoster', {}];
+/* The class in use only; one student's contact and history are read when that record is opened. */
+const roster = () => ['getBatchRoster', { view: 'class', classLevel: sess.cls }];
+const record = rollNo => ['getBatchRoster', { view: 'student', rollNo }];
 const LIVE = ['getLiveSession', {}];
 const TABLE = ['getWeeklyTimetable', {}];
 const tree = () => ['getSyllabusTree', { classLevel: sess.cls }];
 const REQUESTS = type => ['listStaffRequests', { type }];
 
 const classOf = v => (String(v || '').match(/1[12]/) || [''])[0];
-const activeOf = r => (r.students || []).filter(s => /^(active)?$/i.test(String(s.Status || '').trim()) &&
-  (!sess.cls || classOf(s.Class) === sess.cls) && (!sess.batch || String(s.Batch_ID || '') === sess.batch));
+const inClassOf = r => (r.students || []).filter(s => /^(active)?$/i.test(String(s.Status || '').trim()) && (!sess.cls || classOf(s.Class) === sess.cls));
+const activeOf = r => inClassOf(r).filter(s => !sess.batch || String(s.Batch_ID || '') === sess.batch);
 const nameOf = s => String(s.Student_Name || s.Name || s.Roll_No || '');
 const rollPairs = list => list.map(s => [String(s.Roll_No), `${nameOf(s)} · ${s.Roll_No}`]);
-const batchesOf = r => [...new Set(activeOf(Object.assign({}, r)).map(s => String(s.Batch_ID || '')).filter(Boolean))];
+/* Every batch of the class, so a chosen batch can be changed to another. */
+const batchesOf = r => [...new Set(inClassOf(r).map(s => String(s.Batch_ID || '')).filter(Boolean))];
+/* No batch chosen means the class is held for every batch of that class. */
+const batchWord = r => sess.batch || (batchesOf(r).length > 1 ? 'All batches together' : 'Not chosen');
 const label = () => `Class ${sess.cls} · ${sess.subject}${sess.batch ? ' · ' + sess.batch : ''}`;
 const leaves = items => (items || []).filter(t => String(t.Subject || '') === sess.subject && t.Canonical_Topic_ID);
 const topicPairs = items => leaves(items).map(t => [String(t.Canonical_Topic_ID), `${t.ChapterName || ''} › ${t.Subtopic || t.Topic || t.Canonical_Topic_ID}`]);
-const slotTitle = s => [`Class ${classOf(s.Class_Level)}`, s.Subject, s.Batch_ID].filter(Boolean).join(' · ');
+const slotTitle = s => [`Class ${classOf(s.Class_Level)}`, s.Subject, s.Batch_ID, s.Off || s.Note].filter(Boolean).join(' · ');
 const done = t => /^completed$/i.test(String(t.Status || '').trim());
+/* OAD-009: a topic's progress is only the count of its completed subtopics. */
+const topicGroups = items => {
+  const m = new Map();
+  for (const t of leaves(items)) { const k = `${t.ChapterName || ''} › ${t.Topic || t.Subtopic || t.Canonical_Topic_ID}`; if (!m.has(k)) m.set(k, []); m.get(k).push(t); }
+  return [...m].map(([name, all]) => ({ name, all, left: all.filter(t => !done(t)) }));
+};
 
 /* A live session sets the class context until the teacher chooses another one. */
 function adopt(live) {
   if (!sess.cls && live && live.live) { sess.cls = classOf(live.class); sess.subject = String(live.subject || ''); }
 }
 /* Screens that act on one class. */
-function inClass(head, wants, draw) {
+function inClass(head, wants, draw, own) {
   return withData(head, [LIVE], live => {
     adopt(live);
     if (!sess.cls || !sess.subject) return blank('Choose a class first', 'Pick the class and subject you are teaching.') +
       actions(goBtn('Choose class', 'T23', 'primary'));
-    return withData('', [ROSTER, ...wants], (r, ...rest) => {
+    return withData('', [roster(), ...wants], (r, ...rest) => {
       const batches = batchesOf(r);
       if (!sess.batch && batches.length === 1) sess.batch = batches[0];
-      return draw(live, r, ...rest);
+      const page = draw(live, r, ...rest);
+      guardClose();
+      return unsentBar(own ? ui.markSlot : '') + page;
     });
   });
 }
-const needBatch = () => sess.batch ? '' : notice('Choose a batch in Choose class before saving.') + actions(goBtn('Choose class', 'T23', 'primary'));
+const needBatch = () => sess.batch ? '' : notice('Choose a batch in Choose class before saving. For batches taught together, save each batch in turn.') + actions(goBtn('Choose class', 'T23', 'primary'));
 /* A class left open on an earlier day is unfinished paperwork, not a class in session. */
 const leftOpen = s => s && s.date && s.date < todayIST() ? s.date : '';
 const dayText = d => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(d + 'T00:00:00Z'));
+/* Classes held today for the chosen class, subject and batch: the one in session first, then those already ended. */
+const classesToday = live => [...sessionsFor(live).filter(s => !leftOpen(s)), ...(live.endedToday || [])].filter(s =>
+  classOf(s.class) === sess.cls && s.subject === sess.subject && (!s.batchId || !sess.batch || s.batchId === sess.batch));
+/* Which of today's classes a note or recording is for. Nothing is shown when no class was held. */
+const heldPicker = live => { const held = classesToday(live); ui.held = held[0] ? held[0].sessionId : '';
+  return held.length > 1 ? pick('heldSession', 'Class', held.map(s => [s.sessionId, `${s.subject} · started ${timeText(s.startedAt)}`]), ui.held) : ''; };
+const heldId = () => { const id = val('heldSession') || ui.held; return id ? { sessionId: id } : {}; };
+const timeText = v => { const s = String(v || ''); return /T.*Z$/.test(s) ? new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(s)) : s.slice(11, 16); };
 const sessionsFor = live => (live.sessions && live.sessions.length ? live.sessions : live.live ? [live] : []);
 
 window.cgClass = (key) => {
   sess[key] = val(key === 'cls' ? 'sessClass' : key === 'subject' ? 'sessSubject' : 'sessBatch');
   if (key === 'cls') { sess.subject = ''; sess.batch = ''; delete draft.sessSubject; delete draft.sessBatch; }
-  ui.preview = null; ui.qa = {}; ui.marks = {};
+  ui.preview = null; ui.qa = {}; ui.markSlot = null; // the register reloads its own unsent marks
   render(false);
 };
 
@@ -828,7 +893,8 @@ views.T01 = () => {
           ? now ? `<span class="eyebrow">Timetable today</span><h2>Class ${esc(classOf(now.Class_Level))} · ${esc(now.Subject)}</h2><p class="sub">${esc([now.Time_Window, now.Batch_ID, now.Topic].filter(Boolean).join(' · '))}</p>`
             : `<span class="eyebrow">Timetable today</span><h2>Today’s classes are over</h2><p class="sub">${today.length} on the timetable</p>`
           : '<span class="eyebrow">Timetable today</span><h2>No class on the timetable</h2><p class="sub">Choose a class to start a session.</p>';
-      return `<div class="hero">${hero}${actions(goBtn(old ? 'End that class' : live.live ? 'Resume session' : 'Open class session', 'T02', 'primary'), goBtn('Switch class', 'T23'))}</div>` +
+      guardClose();
+      return unsentBar() + `<div class="hero">${hero}${actions(goBtn(old ? 'End that class' : live.live ? 'Resume session' : 'Open class session', 'T02', 'primary'), goBtn('Switch class', 'T23'))}</div>` +
         (hidden ? '' : grid(stat('Open doubts', open), stat('Requests in review', pending))) +
         (today.length ? sec('Classes today') + card(today.map(s => kv(s.Time_Window, slotTitle(s))).join('')) : '') + sec('Today’s priorities') +
         list(row('check', 'Attendance', 'Mark and confirm the class register', "openPage('T03')"),
@@ -855,57 +921,152 @@ views.T02 = () => inClass(heading('Class session', sess.cls ? label() : 'One liv
     if (mine) {
       ui.liveSession = mine.sessionId;
       const old = leftOpen(mine);
-      return (old ? notice(`This class was left open on ${dayText(old)} and was not ended. Choose what happened that day and end it. Attendance below is for today.`) : '') +
-        card(kv('Status', old ? 'Not ended' : 'Live') + kv('Started', mine.startedAt || '') + kv('Batch', sess.batch || 'Not chosen')) + steps +
-        card(choose('outcome', 'Outcome', [['Completed', 'Completed'], ['Partly', 'Partly taught'], ['NotTaught', 'Not taught']]) +
-          choose('notesMode', 'Class notes', [['Attached', 'Attached'], ['Pending', 'Pending'], ['Skipped', 'Skipped']])) +
+      ui.oldClass = Boolean(old);
+      return (old ? notice(`This class was left open on ${dayText(old)} and was not ended. Choose what happened that day and end it. Attendance below is for today. Add that day’s missing attendance in OPS, under Forgotten class.`) : '') +
+        card(kv('Status', old ? 'Not ended' : 'Live') + kv('Started', mine.startedAt || '') + kv('Batch', batchWord(r))) + steps +
+        topicsCovered(mine, pairs) +
+        card(choose('outcome', 'Outcome', [['Completed', 'Completed'], ['Partly', 'Partly taught'], ['Other', 'Taught another topic instead'], ['NotTaught', 'Not taught']]) +
+          choose('notesMode', 'Class notes', [['Attached', 'Attached'], ['Pending', 'Pending'], ['Skipped', 'Skipped']]) +
+          input('endTime', old ? `Time it ended on ${dayText(old)}` : 'Ended earlier? Real end time (optional)', 'time')) +
         actions(btn('End class', 'cgEnd()'));
     }
     const others = sessionsFor(live).map(s => ['Class ' + classOf(s.class), s.subject, s.batchId].filter(Boolean).join(' · ')).join(', ');
     const planned = slotsToday(tt).filter(t => classOf(t.Class_Level) === sess.cls && t.Subject === sess.subject && (!t.Batch_ID || !sess.batch || t.Batch_ID === sess.batch));
-    const slot = slotNow(planned) || planned[planned.length - 1];
-    const marked = todaysMarks(r), pupils = sess.batch ? activeOf(r) : [];
-    return card((slot ? kv('Scheduled', slot.Time_Window) : '') + kv('Status', 'Not started') + kv('Batch', sess.batch || 'Not chosen') +
+    const held = planned.filter(t => !t.Off), slot = slotNow(planned) || held[held.length - 1], off = !held.length && planned[0];
+    const marked = todaysMarks(r, ''), pupils = sess.batch ? activeOf(r) : [];
+    return (off ? notice(`This class is ${/^(Cancelled|Moved)/.test(off.Off) ? off.Off.toLowerCase() : 'off (' + off.Off.toLowerCase() + ')'} today. Start it only if you are really teaching.`.replace(/moved to (\S+) today/, (m, d) => `moved to ${dayText(d)}`)) : '') +
+      card((slot ? kv('Scheduled', slot.Time_Window) : '') + kv('Status', 'Not started') + kv('Batch', batchWord(r)) +
       (next && TEACH_AS[next.teachingMode] ? kv('Teach as', TEACH_AS[next.teachingMode]) : '') +
       (pupils.length ? kv('Attendance', pupils.every(p => marked[String(p.Roll_No)]) ? 'Confirmed' : 'Not confirmed') : '')) +
       (others ? notice('Also live now: ' + others) : '') +
-      (pairs.length ? card(pick('topic', 'Topic to teach', pairs, pairs.some(p => p[0] === nextId) ? nextId : pairs[0][0])) + actions(btn('Start class', 'cgStart()'))
+      (pairs.length ? card(pick('topic', 'Topic to teach', pairs, pairs.some(p => p[0] === nextId) ? nextId : pairs[0][0]) + input('startTime', 'Already started? Real start time (optional)', 'time')) + actions(btn('Start class', 'cgStart()'))
         : blank('No syllabus topics', 'This class and subject has no topics in the syllabus.')) + steps;
   });
 window.cgStart = () => {
-  const id = val('topic');
+  const id = val('topic'), startTime = val('startTime');
   if (!id) return err('Choose the topic to teach.');
-  write({ title: 'Start class', body: `Start ${label()} on ${id}.`, action: 'startClassSession',
-    payload: { subtopicId: id, deliveryMode: 'Offline', batchId: sess.batch }, done: () => 'Class started.' });
+  write({ title: 'Start class', body: `Start ${label()}${sess.batch ? '' : ' for all batches together'} on ${id}.`, action: 'startClassSession',
+    payload: { subtopicId: id, deliveryMode: 'Offline', batchId: sess.batch, ...(startTime ? { startTime } : {}) }, done: () => 'Class started.',
+    refused: b => (b.sameSessionId || (b.data || {}).sameSessionId) ? 'This class is already started.' : false });
 };
+const TOPIC_STATUS = [['Taught', 'Taught'], ['Partly', 'Partly taught']];
+/* The planned topic follows the outcome. Anything else covered is listed here before the class is ended. */
+function topicsCovered(live, pairs) {
+  if (ui.topicsFor !== live.sessionId) { ui.topicsFor = live.sessionId; ui.extra = []; ui.did = []; }
+  ui.planned = String(live.topicId || '');
+  const name = id => (pairs.find(p => p[0] === id) || [])[1] || id, open = pairs.filter(p => p[0] !== ui.planned && !ui.extra.some(x => x.topicId === p[0]));
+  return card(kv('Planned topic', name(ui.planned)) + ui.extra.map(x => kv('Also covered', `${name(x.topicId)} · ${x.status === 'Taught' ? 'Taught' : 'Partly taught'}`)).join('') +
+    (open.length ? choose('extraTopic', 'Another topic covered', open) + choose('extraStatus', 'How much', TOPIC_STATUS) : '')) +
+    actions(open.length ? btn('Add topic', 'cgAddTopic()', 'secondary') : '', ui.extra.length ? btn('Clear added topics', 'cgClearTopics()', 'secondary') : '') + activitiesDone();
+}
+/* DEC-03L: optional. What was done in the lesson, with minutes if wanted. */
+const ACTIVITIES = ['New topic', 'Revision', 'Doubts', 'Practice', 'Assessment'];
+function activitiesDone() {
+  const left = ACTIVITIES.filter(a => !ui.did.some(x => x.type === a));
+  return card(ui.did.map(x => kv(x.type, x.minutes ? `${x.minutes} min` : 'Done')).join('') +
+    (left.length ? choose('activity', 'What was done (optional)', left.map(a => [a, a])) + input('activityMinutes', 'Minutes (optional)', 'number', 'min="1" max="300" step="1"') : '')) +
+    actions(left.length ? btn('Add activity', 'cgAddActivity()', 'secondary') : '', ui.did.length ? btn('Clear activities', 'cgClearActivities()', 'secondary') : '');
+}
+window.cgAddActivity = () => {
+  const type = val('activity'), raw = val('activityMinutes'), minutes = Number(raw);
+  if (!type) return err('Choose what was done.');
+  if (raw && !(Number.isInteger(minutes) && minutes >= 1 && minutes <= 300)) return err('Minutes must be a whole number from 1 to 300.');
+  ui.did.push(raw ? { type, minutes } : { type }); delete draft.activity; delete draft.activityMinutes; render(false);
+};
+window.cgClearActivities = () => { ui.did = []; render(false); };
+window.cgAddTopic = () => {
+  const topicId = val('extraTopic'), status = val('extraStatus');
+  if (!topicId || !status) return err('Choose the topic and how much was taught.');
+  ui.extra.push({ topicId, status }); delete draft.extraTopic; delete draft.extraStatus; render(false);
+};
+window.cgClearTopics = () => { ui.extra = []; render(false); };
 window.cgEnd = () => {
-  const outcome = val('outcome'), notesMode = val('notesMode');
+  let outcome = val('outcome');
+  const notesMode = val('notesMode'), extra = ui.extra || [], instead = outcome === 'Other';
   if (!outcome || !notesMode) return err('Choose the outcome and the class-notes state.');
+  const endTime = val('endTime');
+  if (ui.oldClass && !endTime) return err('Enter the time that class ended.');
+  if (instead && !extra.length) return err('Add the topic that was taught instead.');
+  if (outcome === 'NotTaught' && extra.length) return err('Topics are listed as covered. Clear them, or choose another outcome.');
+  const topics = extra.length ? { topics: [...(instead ? [] : [{ topicId: ui.planned, status: outcome === 'Completed' ? 'Taught' : 'Partly' }]), ...extra] } : {};
+  if (instead) outcome = 'Completed';
+  const did = ui.did || [], activities = did.length && outcome !== 'NotTaught' ? { activities: did } : {};
   write({ title: 'End class', body: outcome === 'NotTaught' ? 'End the session as not taught. It will not count as a missed class for anyone.'
-      : 'End the session. Students marked absent or late see it under missed classes and get a recovery task on this topic.',
-    action: 'endClassSession', payload: { sessionId: ui.liveSession, outcome, notesMode },
-    done: r => 'Class ended.' + (r.recoveryTasks ? ` ${r.recoveryTasks} recovery task(s) created.` : '') +
+      : 'End the session. Students marked absent or late see it under missed classes and get a recovery task on each topic taught.',
+    action: 'endClassSession', payload: { sessionId: ui.liveSession, outcome, notesMode, ...topics, ...activities, ...(endTime ? { endTime } : {}) },
+    done: r => (ui.extra = [], ui.did = [], 'Class ended.') + (r.recoveryTasks ? ` ${r.recoveryTasks} recovery task(s) created.` : '') +
       (r.recoveryFailed ? ' Recovery tasks could not be created. Tell the office.' : '') });
 };
 
 /* ---- Attendance ---- */
-function todaysMarks(r) {
+/* Marks for one class held today; '' means marks saved without a class; no id means the latest mark of the day. */
+function todaysMarks(r, sessionId) {
   const day = todayIST(), out = {};
   for (const a of r.attendance || [])
-    if (dayIST(a.Date) === day && String(a.Batch_ID || '') === sess.batch) out[String(a.Roll_No)] = String(a.Status || '').toUpperCase();
+    if (dayIST(a.Date) === day && String(a.Batch_ID || '') === sess.batch && (sessionId === undefined || String(a.Session_ID || '') === sessionId)) out[String(a.Roll_No)] = String(a.Status || '').toUpperCase();
   return out;
 }
 const MARK_WORDS = { P: 'Present', L: 'Late', A: 'Absent', E: 'Excused' };
+/* Marks not confirmed by the server are kept through a reload or a failed save: roll numbers and marks only, today only.
+ * Temporary storage, like unsent student answers (ARCH:FE-02): fully closing the app may still clear it. */
+const UNSENT = 'cg-att-unsent';
+const slotOf = id => [todayIST(), sess.batch, id || ''].join('|');
+function unsent() {
+  let all = {};
+  try { all = JSON.parse(CGNet.session.get(UNSENT) || '{}') || {}; } catch (e) { /* unreadable: nothing kept */ }
+  return Object.fromEntries(Object.entries(all).filter(([k]) => k.startsWith(todayIST() + '|')));
+}
+/* How many marks wait to be sent, and for which batches. `but` leaves out the class already on screen. */
+function unsentCount(but) {
+  const left = Object.entries(unsent()).filter(([k]) => k !== but);
+  return { n: left.reduce((n, [, m]) => n + Object.keys(m).length, 0), batches: [...new Set(left.map(([k]) => k.split('|')[1]).filter(Boolean))] };
+}
+function unsentBar(but) {
+  const { n, batches } = unsentCount(but);
+  return n ? notice(`${n} attendance mark${n > 1 ? 's' : ''} not sent yet${batches.length ? ` (${batches.join(', ')})` : ''}. Choose that class and save before you close the app. The paper register is the backup.`) + actions(goBtn('Open attendance', 'T03')) : '';
+}
+/* Telegram and the browser ask before closing while marks wait. A phone may still close the app without asking. */
+function guardClose() {
+  const on = unsentCount().n > 0;
+  if (on === ui.guarded) return;
+  ui.guarded = on;
+  try { const t = window.Telegram.WebApp; on ? t.enableClosingConfirmation() : t.disableClosingConfirmation(); } catch (e) { /* older client or a browser */ }
+}
+window.addEventListener('beforeunload', e => { if (unsentCount().n) { e.preventDefault(); e.returnValue = ''; } });
+function keepMarks() {
+  const all = unsent(), mine = Object.fromEntries(Object.entries(ui.marks).filter(([, m]) => m));
+  if (Object.keys(mine).length) all[ui.markSlot] = mine; else delete all[ui.markSlot];
+  Object.keys(all).length ? CGNet.session.set(UNSENT, JSON.stringify(all)) : CGNet.session.del(UNSENT);
+  guardClose();
+}
+/* onlyClass: marks made just before the one class of the day was started belong to that class. */
+function loadMarks(onlyClass) {
+  const slot = slotOf(ui.attSession);
+  if (ui.markSlot === slot) return;
+  const all = unsent(), early = ui.attSession && onlyClass && !all[slot] && all[slotOf('')];
+  ui.markSlot = slot; ui.marks = all[slot] || early || {};
+  if (early) { delete all[slotOf('')]; all[slot] = early; CGNet.session.set(UNSENT, JSON.stringify(all)); }
+}
 let sheet = [];
 views.T03 = () => inClass(heading('Attendance', sess.cls ? `${label()} · ${todayIST()}` : 'Today’s register'), [], (live, r) => {
   if (!sess.batch) return needBatch();
-  const pupils = activeOf(r), saved = todaysMarks(r);
+  const held = classesToday(live), sid = held.length ? q('attSession', held[0].sessionId) : '';
+  ui.attSession = sid;
+  loadMarks(held.length === 1);
+  const pupils = activeOf(r), saved = todaysMarks(r, sid);
   if (!pupils.length) return blank('No active students', 'This batch has no active students.');
   sheet = pupils.map(s => ({ rollNo: String(s.Roll_No), studentName: nameOf(s), saved: saved[String(s.Roll_No)] || '' }));
+  // A mark the server already has, saved here or from another phone, is no longer waiting.
+  if (sheet.some(s => s.saved && ui.marks[s.rollNo])) { for (const s of sheet) if (s.saved) delete ui.marks[s.rollNo]; keepMarks(); }
   const locked = sheet.filter(s => s.saved).length;
   const marks = sheet.map(s => s.saved || ui.marks[s.rollNo] || '').filter(Boolean);
-  const present = marks.filter(m => m === 'P' || m === 'L').length;
-  return grid(stat('Present', present), stat('Absent / leave', marks.length - present)) +
+  const present = marks.filter(m => m === 'P' || m === 'L').length, waiting = sheet.filter(s => !s.saved && ui.marks[s.rollNo]).length;
+  const here = sid ? sheet.filter(s => s.saved === 'P' || s.saved === 'L') : [];
+  const away = sheet.filter(s => s.saved === 'A' || s.saved === 'E');
+  const left = (r.attendance || []).filter(a => sid && String(a.Session_ID || '') === sid && a.Left_Early_At);
+  return (held.length > 1 ? card(pick('attSession', 'Class', held.map(s => [s.sessionId, `${s.subject} · started ${timeText(s.startedAt)}`]), sid, 'cgAttClass()')) : '') +
+    grid(stat('Present', present), stat('Absent / leave', marks.length - present)) +
+    (waiting ? notice(`${waiting} mark${waiting > 1 ? 's are' : ' is'} not sent yet. Save before you close the app.`) : '') +
     (locked < sheet.length ? actions(btn('Mark all present', 'cgAllPresent()', 'secondary')) : '') + sec('Exceptions') +
     card(sheet.map((s, i) => {
       const v = s.saved || ui.marks[s.rollNo] || '';
@@ -913,11 +1074,34 @@ views.T03 = () => inClass(heading('Attendance', sess.cls ? `${label()} · ${toda
         [['', 'Not marked'], ...Object.entries(MARK_WORDS)].map(([k, w]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${w}</option>`).join('') + '</select></div>';
     }).join('')) +
     (locked < sheet.length ? actions(btn('Review & save', 'cgSaveAttendance()')) : '') +
+    (here.length ? sec('Left early') + card(left.map(a => kv(String(a.Roll_No), timeText(a.Left_Early_At))).join('') +
+      choose('leftRoll', 'Student', here.map(s => [s.rollNo, `${s.studentName} · ${s.rollNo}`])) + input('leftTime', 'Time left', 'time')) +
+      actions(btn('Save left early', 'cgLeftEarly()', 'secondary')) : '') +
+    (away.length ? sec('Reason for absence') + card(choose('reasonRoll', 'Student', away.map(s => [s.rollNo, `${s.studentName} · ${s.rollNo}`])) +
+      choose('absenceReason', 'Reason, if known', ABSENCE_REASONS.map(x => [x, x]))) + actions(btn('Save reason', 'cgAbsenceReason()', 'secondary')) : '') +
     note('Confirmed attendance is locked. To change it, send an attendance correction request.') +
     actions(goBtn('Attendance correction', 'T21'));
-});
-window.cgMark = (i, v) => { if (sheet[i]) { ui.marks[sheet[i].rollNo] = v; render(false); } };
-window.cgAllPresent = () => { for (const s of sheet) if (!s.saved) ui.marks[s.rollNo] = 'P'; render(false); };
+}, true);
+window.cgAttClass = () => render(false);
+window.cgMark = (i, v) => { if (sheet[i]) { ui.marks[sheet[i].rollNo] = v; keepMarks(); render(false); } };
+/* Fills only unmarked students, so an Absent, Late or Excused already chosen is never turned into Present. */
+window.cgAllPresent = () => { for (const s of sheet) if (!s.saved && !ui.marks[s.rollNo]) ui.marks[s.rollNo] = 'P'; keepMarks(); render(false); };
+/* The same list the server accepts. The student sees the reason on their own record. */
+const ABSENCE_REASONS = ['Unwell', 'Family', 'School exam or event', 'Travel', 'Not told', 'Other'];
+window.cgAbsenceReason = () => {
+  const s = sheet.find(x => x.rollNo === val('reasonRoll')), absenceReason = val('absenceReason');
+  if (!s || !absenceReason) return err('Choose the student and the reason.');
+  write({ title: 'Save reason', body: `${s.studentName}: ${absenceReason}. The mark stays ${MARK_WORDS[s.saved]}. The student can see this reason, and it cannot be changed here afterwards.`, action: 'markBatchAttendance',
+    payload: { batchId: sess.batch, topicKey: 'ACTIVE_SUBTOPIC', createOnly: true, ...(ui.attSession ? { sessionId: ui.attSession } : {}),
+      records: [{ rollNo: s.rollNo, studentName: s.studentName, status: s.saved, absenceReason }] }, done: () => 'Reason saved.' });
+};
+window.cgLeftEarly = () => {
+  const s = sheet.find(x => x.rollNo === val('leftRoll')), leftEarlyAt = val('leftTime');
+  if (!s || !leftEarlyAt) return err('Choose the student and the time they left.');
+  write({ title: 'Save left early', body: `${s.studentName} left at ${leftEarlyAt}. The mark stays ${MARK_WORDS[s.saved]}.`, action: 'markBatchAttendance',
+    payload: { batchId: sess.batch, topicKey: 'ACTIVE_SUBTOPIC', createOnly: true, sessionId: ui.attSession,
+      records: [{ rollNo: s.rollNo, studentName: s.studentName, status: s.saved, leftEarlyAt }] }, done: () => 'Left-early time saved.' });
+};
 window.cgSaveAttendance = () => {
   const open = sheet.filter(s => !s.saved);
   const records = open.map(s => ({ rollNo: s.rollNo, studentName: s.studentName, status: ui.marks[s.rollNo] || '', minutesLate: 0 }));
@@ -925,8 +1109,8 @@ window.cgSaveAttendance = () => {
   if (missing) return err(`${missing} student(s) are not marked yet.`);
   const count = k => records.filter(x => x.status === k).length;
   write({ title: 'Confirm attendance', body: `Present ${count('P')}, late ${count('L')}, absent ${count('A')}, excused ${count('E')}. Confirmed marks can only be changed by a correction request.`,
-    action: 'markBatchAttendance', payload: { batchId: sess.batch, topicKey: 'ACTIVE_SUBTOPIC', records, createOnly: true },
-    done: () => { ui.marks = {}; return 'Attendance saved.'; } });
+    action: 'markBatchAttendance', payload: { batchId: sess.batch, topicKey: 'ACTIVE_SUBTOPIC', records, createOnly: true, ...(ui.attSession ? { sessionId: ui.attSession } : {}) },
+    done: () => { ui.marks = {}; keepMarks(); return 'Attendance saved.'; } });
 };
 
 /* ---- Teach ---- */
@@ -946,34 +1130,49 @@ views.T04 = () => withData(heading('Teach', sess.cls ? label() : 'One daily clas
 
 views.T05 = () => inClass(heading('Lesson coverage', sess.cls ? label() : ''),
   [tree(), ['getNextTopicForClass', { class: sess.cls, subject: sess.subject }]], (live, r, syl, next) => {
-    const pairs = topicPairs(syl.items), all = leaves(syl.items), nextId = String(next.topicId || '');
+    const pairs = topicPairs(syl.items), all = leaves(syl.items), nextId = String(next.topicId || ''), topics = topicGroups(syl.items);
+    ui.wholeTopics = topics.filter(t => t.left.length);
     if (!pairs.length) return blank('No syllabus topics', 'This class and subject has no topics in the syllabus.');
+    const flat = !all.some(t => String(t.Subtopic || '').trim()); // the syllabus ends at the topic: one topic is one entry
     return notice('Record only what was actually taught. This does not set student mastery.') +
-      card(pick('coverTopic', 'Subtopic taught', pairs, pairs.some(p => p[0] === nextId) ? nextId : pairs[0][0]) +
+      card(pick('coverTopic', flat ? 'Topic taught' : 'Subtopic taught', pairs, pairs.some(p => p[0] === nextId) ? nextId : pairs[0][0]) +
         choose('coverStatus', 'Coverage', [['Completed', 'Completed'], ['In Progress', 'Partly taught']])) +
-      actions(btn('Save coverage', 'cgCover()')) + card(kv('Completed subtopics', `${all.filter(done).length} of ${all.length}`)) +
+      actions(btn('Save coverage', 'cgCover()')) + card(kv(flat ? 'Completed topics' : 'Completed subtopics', `${all.filter(done).length} of ${all.length}`)) +
+      (!flat && ui.wholeTopics.length ? sec('Confirm a whole topic') + card(pick('coverWhole', 'Topic', ui.wholeTopics.map((t, i) => [String(i), `${t.name} (${t.left.length} left)`]), '0')) +
+        actions(btn('Confirm whole topic', 'cgCoverWhole()', 'secondary')) : '') +
+      (flat ? '' : sec('Topic progress') + card(topics.map(t => kv(t.name, `${t.all.length - t.left.length} of ${t.all.length}`)).join(''))) +
       note('Shared CBSE/BSEB teaching syllabus. Attendance and each learner’s verified Board identity remain separate.');
   });
 window.cgCover = () => {
   const subtopicId = val('coverTopic'), status = val('coverStatus');
-  if (!subtopicId || !status) return err('Choose the subtopic and how much was taught.');
+  if (!subtopicId || !status) return err('Choose the topic and how much was taught.');
   write({ title: 'Save coverage', body: `${subtopicId}: ${status === 'Completed' ? 'completed' : 'partly taught'}.`,
     action: 'logLessonProgress', payload: { subtopicId, deliveryMode: 'Offline', status }, done: () => 'Coverage saved.' });
 };
+window.cgCoverWhole = () => {
+  const t = (ui.wholeTopics || [])[Number(val('coverWhole') || 0)];
+  if (!t) return err('Choose the topic.');
+  const ids = t.left.map(x => String(x.Canonical_Topic_ID)), last = ids.pop();
+  write({ title: 'Confirm whole topic', body: `${t.name}. These ${t.left.length} will be marked completed: ${t.left.map(x => x.Subtopic || x.Topic || x.Canonical_Topic_ID).join(', ')}. Confirm only if all of them were taught.`,
+    action: 'logLessonProgress', payload: Object.assign({ subtopicId: last, deliveryMode: 'Offline', status: 'Completed' }, ids.length ? { also: ids.map(subtopicId => ({ subtopicId, status: 'Completed' })) } : {}), done: () => 'Coverage saved.' });
+};
 
+/* Suggestions from the syllabus, in the form the student app files material under. A syllabus that did not load only means no suggestions. */
+const topicList = () => { const syl = load(...tree()).value || {};
+  return `<datalist id="topicList">${leaves(syl.items).map(x => `<option value="${esc(`${x.ChapterName} › ${x.Subtopic || x.Topic}`)}">`).join('')}</datalist>`; };
 views.T06 = () => inClass(heading('Class notes', sess.cls ? label() : ''),
   [['getResourceCatalogue', { classLevel: sess.cls, subject: sess.subject }]], (live, r, cat) => {
     ui.published = cat.plannerResources || [];
-    return card(input('noteTitle', 'Topic taught') + input('noteUrl', 'Google Drive or Docs link', 'url')) +
+    return card(heldPicker(live) + input('noteTitle', 'Topic taught', 'text', 'list="topicList"') + input('noteUrl', 'Google Drive or Docs link', 'url')) + topicList() +
       actions(btn('Save class notes', 'cgNotes()')) +
       note('Saving stores the link. Students open the file inside the app, so keep it private in Drive.') +
       sec('Add a study resource') +
-      card(input('resTitle', 'Resource topic') + pick('resType', 'Type', ['PDF', 'Notes', 'Video', 'Practice']) + input('resUrl', 'https link', 'url')) +
+      card(input('resTitle', 'Resource topic', 'text', 'list="topicList"') + pick('resType', 'Type', ['PDF', 'Notes', 'Video', 'Practice']) + pick('resBoard', 'Board', [['', 'Both boards'], ['CBSE', 'CBSE only'], ['BSEB', 'BSEB only']]) + input('resUntil', 'Last day for students (optional)', 'date') + input('resUrl', 'https link', 'url')) +
       actions(btn('Save as draft', 'cgDraftResource()', 'secondary')) +
       (ui.drafts.length ? sec('Drafts saved in this visit') + card(ui.drafts.map((d, i) => `<div class="kv"><span>${esc(d.topic)} · ${esc(d.id)}</span><b>${d.published ? 'Published' : ''}</b></div>` +
         (d.published ? '' : actions(btn('Publish to students', `cgPublish(${i})`, 'secondary')))).join('')) : '') +
       sec('Published resources') + (ui.published.length
-        ? card(ui.published.map(x => `<div class="kv"><span>${esc(x.topic)} · ${esc(x.resourceType)}</span><b>${link(x.url, 'Open')}</b></div>`).join(''))
+        ? card(ui.published.map(x => `<div class="kv"><span>${esc([x.topic, x.resourceType, x.board && x.board + ' only', x.accessUntil && 'Until ' + x.accessUntil].filter(Boolean).join(' · '))}</span><b>${link(x.url, 'Open')}</b></div>`).join(''))
         : blank('Nothing published yet', 'Published resources for this class appear here.')) +
       conceptControls();
   });
@@ -986,8 +1185,8 @@ function conceptControls() {
       (list === undefined ? '' : !list.length ? note('No questions yet for this resource.') :
         list.map((c, i) => kv(`${c.status} · answer ${c.correct}`, c.question) + (c.status === 'ACTIVE' ? '' : actions(btn('Activate', `cgActivateConcept(${i})`, 'secondary')))).join(''))) +
     card(input('ccQuestion', 'Question') + ['A', 'B', 'C', 'D'].map(k => input('ccOpt' + k, 'Option ' + k)).join('') +
-      pick('ccCorrect', 'Correct option', ['A', 'B', 'C', 'D'], q('ccCorrect', 'A')) + actions(btn('Save as draft', 'cgSaveConcept()'))) +
-    note('Students see the question only after you activate it. They never see the correct option. The pass mark is 60%, awaiting owner approval.'));
+      pick('ccCorrect', 'Correct option', ['A', 'B', 'C', 'D'], q('ccCorrect', 'A')) + actions(btn('Save question as draft', 'cgSaveConcept()'))) +
+    note('Students see the question only after you activate it. They never see the correct option. The pass mark is 60%.'));
 }
 window.cgShowConcept = () => { const resourceId = val('ccResource') || q('ccResource', ''); if (resourceId) ask('getConceptChecks', { resourceId }, r => { draft['concept_' + resourceId] = r.checks || []; }); };
 window.cgSaveConcept = () => {
@@ -1007,14 +1206,14 @@ window.cgNotes = () => {
   if (!topic) return err('Enter the topic taught.');
   if (!/^https:\/\/(drive|docs)\.google\.com\//i.test(url)) return err('Use an https Google Drive or Google Docs link.');
   write({ title: 'Save class notes', body: `Save the notes link for ${label()}.`, action: 'saveDailyClassNote',
-    payload: { classLevel: sess.cls, subject: sess.subject, topic, classNotesUrl: url, date: todayIST() }, done: () => 'Class notes saved.' });
+    payload: { classLevel: sess.cls, subject: sess.subject, topic, classNotesUrl: url, date: todayIST(), ...heldId() }, done: () => 'Class notes saved.' });
 };
 window.cgDraftResource = () => {
   const topic = val('resTitle'), resourceType = val('resType'), url = val('resUrl');
   if (!topic) return err('Enter the resource topic.');
   if (!/^https:\/\//i.test(url)) return err('Use an https link.');
   write({ title: 'Save resource draft', body: 'Students cannot see a draft.', action: 'addPlannerResource',
-    payload: { classLevel: sess.cls, subject: sess.subject, topic, resourceType, url },
+    payload: { classLevel: sess.cls, subject: sess.subject, topic, resourceType, url, ...(val('resBoard') ? { board: val('resBoard') } : {}), ...(val('resUntil') ? { accessUntil: val('resUntil') } : {}) },
     done: res => { if (!ui.drafts.some(d => d.id === res.resourceId)) ui.drafts.push({ id: res.resourceId, topic, published: res.state === 'PUBLISHED' }); return 'Draft saved.'; } });
 };
 window.cgPublish = i => {
@@ -1028,14 +1227,14 @@ views.T07 = () => inClass(heading('Recording and replay', sess.cls ? label() : '
   [['getClassRecordingLink', { classLevel: sess.cls, subject: sess.subject }]], (live, r, rec) =>
     card(rec.found ? kv('Latest topic', rec.topic || '') + kv('Date', rec.date || '') + `<p>${link(rec.youtubeUrl, 'Open replay')}</p>`
       : '<p class="sub">No replay is saved for this class yet.</p>') +
-    card(input('videoTitle', 'Topic taught') + input('videoUrl', 'Replay link (https)', 'url')) +
+    card(heldPicker(live) + input('videoTitle', 'Topic taught') + input('videoUrl', 'Replay link (https)', 'url')) +
     actions(btn('Save recording', 'cgRecording()')) + note('This stores the replay link. It does not start or upload a live class.'));
 window.cgRecording = () => {
   const topic = val('videoTitle'), url = val('videoUrl');
   if (!topic) return err('Enter the topic taught.');
   if (!/^https:\/\//i.test(url)) return err('Use an https link.');
   write({ title: 'Save recording', body: `Save the replay link for ${label()}.`, action: 'saveClassRecordingLink',
-    payload: { date: todayIST(), classLevel: sess.cls, subject: sess.subject, topic, youtubeUrl: url, driveFileId: '' }, done: () => 'Recording saved.' });
+    payload: { date: todayIST(), classLevel: sess.cls, subject: sess.subject, topic, youtubeUrl: url, driveFileId: '', ...heldId() }, done: () => 'Recording saved.' });
 };
 
 views.T08 = () => inClass(heading('Daily practice review', sess.cls ? label() : 'Question-level QA'),
@@ -1098,40 +1297,79 @@ views.T09 = () => withData(heading('Assess', 'Daily review queue'),
     const open = (doubts.doubts || []).filter(d => !d.teacherReply).length;
     return grid(stat('Open doubts', open), stat('Questions in bank', bank.totalQuestionsAvailable ?? '—'),
       stat('Corrections in review', (reqs.requests || []).filter(x => x.status === 'PendingReview' && /CORRECTION/.test(x.type)).length)) +
-      list(row('file', 'Marks & feedback', 'Record a test score', "openPage('T10')"),
+      list(row('calendar', 'Test schedule', 'Plan a class test or cancel one', "openPage('T26')"),
+        row('file', 'Marks & feedback', 'Record a test score', "openPage('T10')"),
         row('book', 'Academic doubts', `${open} waiting`, "openPage('T11')"),
         row('check', 'Recovery intervention', 'Missed classes and tasks', "openPage('T12')"),
         row('file', 'Daily practice review', 'Question-level QA', "openPage('T08')"),
         row('file', 'Marks correction', 'Change a saved score by review', "openPage('T22')"));
   });
 
+const TEST_TYPES = ['Unit Test', 'Weekly Test', 'Chapter Test', 'Cumulative Test', 'Pre-board', 'Mock Exam', 'Oral'];
+/* The planned test whose marks are being entered, for this batch only. */
+const plannedTest = () => ui.markTest && ui.markTest.batchId === sess.batch ? ui.markTest : null;
+const TEST_STATES = { UPCOMING: 'Upcoming', ACTIVE: 'In progress', AWAITING_MARKS: 'Awaiting marks', CANCELLED: 'Cancelled' };
+Object.assign(SCREENS, { T26: ['Assess', 'Test schedule', 'Plan a class test or cancel one', 'listScheduledTests; saveScheduledTest; cancelScheduledTest', 'MASTER_ERP: Test_Schedule'] });
+views.T26 = () => inClass(heading('Test schedule', sess.cls ? label() : ''), sess.batch ? [['listScheduledTests', { batchId: sess.batch }]] : [], (live, r, res) => {
+  if (!sess.batch) return needBatch();
+  const all = ui.tests = (res && res.tests || []).slice(-40), open = all.filter(x => x.state === 'UPCOMING' || x.state === 'ACTIVE');
+  return card(pick('schedType', 'Test type', TEST_TYPES) + input('schedDate', 'Date', 'date', `min="${todayIST()}"`) + input('schedStart', 'Starts', 'time') + input('schedEnd', 'Ends', 'time') +
+      input('schedChapter', 'Chapter') + input('schedMax', 'Full marks', 'number', 'min="1" step="0.5"') + pick('schedMust', 'Compulsory', [['yes', 'Yes'], ['no', 'No']], 'yes')) +
+    actions(btn('Review & schedule', 'cgSchedule()')) + note('Students of this batch see it in their Exam centre. No message is sent.') + sec('Planned tests') +
+    (all.length ? all.map((x, i) => card(`<div class="split"><h2>${esc(x.testType)} · ${esc(x.subject)}</h2>${pill(TEST_STATES[x.state] || x.state)}</div><p class="sub">${esc(x.date)} · ${esc(x.startTime)}–${esc(x.endTime)}${x.chapter ? ' · ' + esc(x.chapter) : ''}</p>` +
+      kv('Marks', `${x.marksSaved} saved`) + (x.cancelReason ? kv('Reason', x.cancelReason) : '') + (x.state === 'AWAITING_MARKS' || x.state === 'ACTIVE' ? actions(btn('Enter marks', `cgMarkTest(${i})`, 'secondary')) : ''))).join('') : blank('No test planned', 'Tests you schedule appear here.')) +
+    (open.length ? sec('Cancel a test') + card(choose('cancelTest', 'Test', open.map(x => [x.testId, `${x.testType} · ${x.subject} · ${x.date}`])) + input('cancelWhy', 'Reason')) + actions(btn('Cancel test', 'cgCancelTest()', 'secondary')) : '');
+});
+window.cgSchedule = () => {
+  const date = val('schedDate'), startTime = val('schedStart'), endTime = val('schedEnd'), testType = val('schedType'), maxMarks = Number(val('schedMax')), compulsory = val('schedMust') === 'yes';
+  if (!sess.cls || !sess.subject || !sess.batch) return err('Choose the class, subject and batch first.');
+  if (!date || !startTime || !endTime) return err('Enter the date, start time and end time.');
+  if (endTime <= startTime) return err('The end time must be after the start time.');
+  if (!(maxMarks > 0)) return err('Full marks must be above zero.');
+  ui.schedReq = ui.schedReq || 'TS-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8); // a resend after a lost reply is stored once
+  write({ title: 'Schedule this test?', body: `${testType}, ${sess.subject}, ${sess.batch}: ${date}, ${startTime} to ${endTime}, ${maxMarks} marks${compulsory ? ', compulsory' : ''}. No message is sent.`, action: 'saveScheduledTest',
+    payload: { classLevel: sess.cls, batchId: sess.batch, subject: sess.subject, chapter: val('schedChapter'), testType, date, startTime, endTime, maxMarks, compulsory, requestId: ui.schedReq },
+    done: () => { ui.schedReq = ''; return 'Test scheduled.'; } });
+};
+window.cgCancelTest = () => {
+  const testId = val('cancelTest'), reason = val('cancelWhy'), x = (ui.tests || []).find(t => t.testId === testId);
+  if (!x || !reason) return err('Choose the test and write the reason.');
+  write({ title: 'Cancel this test?', body: `${x.testType} · ${x.subject} on ${x.date}. Students see it as cancelled, with no message sent. It cannot be brought back; schedule a new one instead.`, action: 'cancelScheduledTest', payload: { testId, reason }, done: () => 'Test cancelled.' });
+};
+window.cgMarkTest = i => { const t = (ui.tests || [])[i]; openPage('T10'); ui.markTest = t || null; render(false); };
+/* Any other way into a screen starts without a planned test, so old details are never saved by accident. */
+{ const goRaw = go, openRaw = openPage;
+  go = id => { ui.markTest = null; goRaw(id); };
+  openPage = id => { ui.markTest = null; openRaw(id); }; }
+
 views.T10 = () => inClass(heading('Marks & feedback', sess.cls ? label() : ''), [], (live, r) => {
-  const roll = q('markRoll');
-  const form = card(choose('markRoll', 'Student', rollPairs(activeOf(r)), '', 'render(false)') + input('testId', 'Test ID') +
-    pick('testType', 'Test type', ['Unit Test', 'Weekly Test', 'Chapter Test', 'Mock Exam', 'Oral']) + input('chapter', 'Chapter') +
-    input('maxMarks', 'Maximum marks', 'number', 'min="1" step="0.5"') + input('marks', 'Marks scored', 'number', 'min="0" step="0.5"') +
-    text('feedback', 'Feedback (optional, up to 500 characters)')) + needBatch() +
-    (sess.batch ? actions(btn('Save marks', 'cgMarks()')) : '') + sec('Mark history');
+  const roll = q('markRoll'), t = plannedTest() || {};
+  const form = card(choose('markRoll', 'Student', rollPairs(activeOf(r)), '', 'render(false)') + input('testId', 'Test ID', 'text', '', t.testId || '') +
+    pick('testType', 'Test type', TEST_TYPES, t.testType || '') + input('chapter', 'Chapter', 'text', '', t.chapter || '') +
+    input('maxMarks', 'Maximum marks', 'number', 'min="1" step="0.5"', t.maxMarks || '') + input('marks', 'Marks scored', 'number', 'min="0" step="0.5"') +
+    text('feedback', 'Feedback the student will see (optional, up to 500 characters)')) + needBatch() +
+    (sess.batch ? actions(btn('Save marks', 'cgMarks()') + btn('Did not sit the test', 'cgMarks(true)', 'secondary')) : '') + sec('Mark history');
   if (!roll) return form + blank('Choose a student', 'Saved scores appear here.');
   return form + withData('', [['listMarks', { rollNo: roll }]], res => (res.records || []).length
-    ? card(res.records.map(m => kv(`${m.testId} · ${m.subject} · ${m.date}`, `${m.marks ?? '—'} / ${m.maxMarks ?? '—'}`) + (m.feedback ? `<p class="sub">${esc(m.feedback)}</p>` : '')).join(''))
+    ? card(res.records.map(m => kv(`${m.testId} · ${m.subject} · ${m.date}`, m.absent ? 'Absent' : `${m.marks ?? '—'} / ${m.maxMarks ?? '—'}`) + (m.feedback ? `<p class="sub">${esc(m.feedback)}</p>` : '')).join(''))
     : blank('No saved scores', 'Nothing is recorded for this student yet.'));
 });
-window.cgMarks = () => {
+window.cgMarks = absent => {
   const rollNo = val('markRoll'), testId = val('testId'), testType = val('testType'), maxRaw = val('maxMarks'), raw = val('marks'), feedback = val('feedback');
-  const maxMarks = Number(maxRaw), marks = Number(raw);
+  const maxMarks = Number(maxRaw), marks = Number(raw), planned = plannedTest(), t = planned && planned.testId === testId ? planned : null;
   if (!rollNo || !testId || !testType) return err('Choose the student and enter the test ID and type.');
   if (!maxRaw || !(maxMarks > 0)) return err('Maximum marks must be above zero.');
-  if (!raw || !Number.isFinite(marks) || marks < 0 || marks > maxMarks) return err('Marks must be between 0 and the maximum.');
+  if (absent && raw) return err('Clear the marks box first: a missed test has no score.');
+  if (!absent && (!raw || !Number.isFinite(marks) || marks < 0 || marks > maxMarks)) return err('Marks must be between 0 and the maximum.');
   if (feedback.length > 500) return err('Feedback is limited to 500 characters.');
-  write({ title: 'Save marks', body: `${rollNo}: ${marks} of ${maxMarks} in ${testId}. A saved score is changed only by a correction request.`,
-    action: 'saveMarksLog', payload: { rollNo, testId, testType, subject: sess.subject, batchId: sess.batch, chapter: val('chapter'), maxMarks, marks, feedback, createOnly: true, date: todayIST() },
-    done: res => res && res.already ? 'This score was already saved.' : 'Marks saved.' });
+  write({ title: absent ? 'Record an absence' : 'Save marks', body: `${rollNo}: ${absent ? 'did not sit' : `${marks} of ${maxMarks} in`} ${testId}. A saved ${absent ? 'entry' : 'score'} is changed only by a correction request.`,
+    action: 'saveMarksLog', payload: { rollNo, testId, testType, subject: t ? t.subject : sess.subject, batchId: sess.batch, chapter: val('chapter'), maxMarks, marks: absent ? '' : marks, ...(absent ? { absent: true } : {}), feedback, createOnly: true, date: t ? t.date : todayIST() },
+    done: res => res && res.already ? 'This was already saved.' : absent ? 'Absence recorded.' : 'Marks saved.' });
 };
 
 views.T11 = () => withData(heading('Academic doubts', 'Questions students sent to a teacher'), [['getDoubtQueue', {}]], res => {
   const all = res.doubts || [], open = all.filter(d => !d.teacherReply), answered = all.filter(d => d.teacherReply);
-  const show = (d, more = '') => card(`<div class="split"><h2>${esc(d.studentName || 'Student')}</h2>${pill(d.teacherReply ? 'Replied' : 'Waiting')}</div><p class="sub">${esc(d.subject)} · ${esc(niceDate(d.askedAt))} · ${esc(d.id)}</p><p>${esc(d.question)}</p>` +
+  const show = (d, more = '') => card(`<div class="split"><h2>${esc(d.studentName || 'Student')}</h2>${pill(d.teacherReply ? 'Replied' : 'Waiting')}</div><p class="sub">${esc(d.subject)} · ${esc(niceDate(d.askedAt))} · ${esc(d.id)}</p>${d.aboutQuestion ? `<p class="sub"><b>About question ${esc(d.aboutQuestionId)}:</b> ${esc(d.aboutQuestion)}</p>` : ''}<p>${esc(d.question)}</p>` +
     (d.teacherReply ? `<p><b>Reply:</b> ${esc(d.teacherReply)}</p>` : more));
   ui.doubts = open;
   /* The box is named after the doubt, so a typed draft can never move to another student's question. */
@@ -1158,9 +1396,9 @@ views.T12 = () => inClass(heading('Recovery intervention', sess.cls ? label() : 
     return rows.length ? card(rows.slice(0, 10).map(x => kv(`${dayIST(x.date)} · ${x.subject} · ${x.topic || ''}`, x.watched ? 'Replay watched' : x.recordingAvailable ? 'Replay available' : 'No replay')).join(''))
       : blank('No missed classes', 'Nothing is recorded for this student.');
   });
-  const tasks = sec('Tasks') + (mine.length ? mine.map((t, i) => card(kv(`${t.rollNo} · ${t.title}`, t.status) +
-    (t.status === 'Pending' ? input('evidence' + i, 'Evidence of completion') + actions(btn('Confirm completion', `cgConfirmTask(${i})`, 'secondary'))
-      : `<p class="sub">${esc(t.evidence)} · ${esc(t.confirmedAt)}</p>`))).join('') : blank('No tasks', 'Saved interventions appear here.'));
+  const tasks = sec('Tasks') + (mine.length ? mine.map((t, i) => card(kv(`${t.rollNo} · ${t.title}`, taskState(t)) +
+    (t.status === 'Pending' ? input('evidence' + i, 'Evidence of completion') + actions(btn('Confirm completion', `cgConfirmTask(${i})`, 'secondary')) + taskChange(t)
+      : `<p class="sub">${esc(t.status === 'Dismissed' ? 'Reason: ' + t.reason : `${t.evidence} · ${t.confirmedAt}`)}</p>`))).join('') : blank('No tasks', 'Saved interventions appear here.'));
   return form + missed + tasks;
 });
 window.cgIntervention = () => {
@@ -1178,7 +1416,7 @@ window.cgConfirmTask = i => {
 
 /* ---- Students ---- */
 let found = [];
-views.T13 = () => withData(heading('Students', sess.cls ? `Class ${sess.cls} academic roster` : 'Academic roster'), [ROSTER], r => {
+views.T13 = () => withData(heading('Students', sess.cls ? `Class ${sess.cls} academic roster` : 'Academic roster'), [roster()], r => {
   found = activeOf(r);
   const marks = todaysMarks(r), chipOf = s => { const m = marks[String(s.Roll_No)]; return m ? pill(MARK_WORDS[m] || m, m === 'P' ? 'good' : 'warn') : ''; };
   if (!found.length) return blank('No active students', 'Choose another class.') + actions(goBtn('Choose class', 'T23'));
@@ -1190,24 +1428,36 @@ views.T13 = () => withData(heading('Students', sess.cls ? `Class ${sess.cls} aca
 window.cgStudent = i => { if (!found[i]) return; sess.student = String(found[i].Roll_No); openPage('T14'); };
 
 views.T14 = () => {
-  const cached = load(ROSTER[0], ROSTER[1]).value, roll = q('studentRoll', sess.student);
+  const cached = load(...roster()).value, roll = q('studentRoll', sess.student);
   const picked = roll && cached && (cached.students || []).find(x => String(x.Roll_No) === roll);
-  return withData(heading(picked ? nameOf(picked) : 'Student', 'Academic record'), [ROSTER], r => {
+  return withData(heading(picked ? nameOf(picked) : 'Student', 'Academic record'), [roster(), ...(roll ? [record(roll)] : [])], (r, own) => {
   const chooser = choose('studentRoll', 'Student', rollPairs(activeOf(r)), sess.student, 'cgPickStudent(this.value)');
   if (!roll) return card(chooser) + blank('Choose a student', 'The academic record appears here.');
-  // The staff-only roster already carries this row (fee fields removed for a Sub-Admin), so the
-  // record needs no admin-only read. Parent contact is shown to staff here, never in the Student app.
-  const s = (r.students || []).find(x => String(x.Roll_No) === roll);
+  // Parent contact is shown to staff here, never in the Student app.
+  const s = (own.students || []).find(x => String(x.Roll_No) === roll);
   if (!s) return card(chooser) + blank('Student not found', 'This roll number is not on the roster.');
   const parent = [s.Parent_Name, s.Parent_Mobile].map(v => String(v || '').trim()).filter(Boolean).join(' · ');
-  const att = (r.attendance || []).filter(a => String(a.Roll_No) === roll);
+  const att = (own.attendance || []).filter(a => String(a.Roll_No) === roll);
   const here = att.filter(a => /^[PL]$/i.test(a.Status)).length;
   return card(chooser) + card(kv('Roll number', s.Roll_No || roll) + kv('Class', classOf(s.Class) || '—') + kv('Board', s.Board || 'Not recorded') +
         kv('Batch', s.Batch_ID || '—') + kv('Status', s.Status || '—') + kv('Attendance in recent records', att.length ? `${here} of ${att.length}` : 'No recent records') +
         kv('Mastery', 'Not computed') + kv('Parent contact', parent || 'Not recorded')) +
       list(row('check', 'Recovery intervention', 'Missed classes and tasks', "openPage('T12')"), row('book', 'Academic doubts', 'Teacher queue', "openPage('T11')")) +
-      revisionControls(roll) + midSessionBacklog() + answerFlags(roll) + monthlyReport(roll) + note('Teacher does not modify finance, enrollment or role policies.');
+      goodWork() + revisionControls(roll) + midSessionBacklog() + answerFlags(roll) + monthlyReport(roll) + note('Teacher does not modify finance, enrollment or role policies.');
   });
+};
+/* Coins for good work in class. The server decides the amount and the monthly limit. */
+function goodWork() {
+  return sec('Good work in class') + card(pick('workReason', 'For', GOOD_WORK.map(x => [x, x]), q('workReason', GOOD_WORK[0])) + actions(btn('Give coins', 'cgGoodWork()'))) + note('The amount and the monthly limit are the ones set by the owner.');
+}
+const GOOD_WORK = ['Good answer in class', 'Solved on the board', 'Helped another student', 'Good homework'];
+window.cgGoodWork = () => {
+  const rollNo = q('studentRoll', sess.student), reason = val('workReason') || GOOD_WORK[0], key = rollNo + '|' + reason;
+  if (!rollNo) return err('Choose a student.');
+  // The same id until the server answers, so sending again after a lost connection cannot give the coins twice.
+  if (!ui.work || ui.work.key !== key) ui.work = { key, id: 'GW-' + crypto.randomUUID() };
+  write({ title: 'Give coins', body: `${rollNo}: ${reason}.`, action: 'awardSmartboardCoins', keep: true, payload: { rollNo, reason, requestId: ui.work.id },
+    done: r => { ui.work = null; return `${r.coinsAdded} coins given to ${r.rollNo}.`; } });
 };
 /* Topics taught before a mid-session admission become recovery tasks (Q04). The server checks paid access. */
 function midSessionBacklog() {
@@ -1297,18 +1547,23 @@ function requestList(res) {
   const rows = (res.requests || []).slice(0, 20);
   return sec('Requests') + (rows.length ? rows.map(x => card(`<div class="split"><h3>${esc(x.id)}</h3>${pill(x.status)}</div>` +
     `<p>${x.rollNo ? esc(x.rollNo) + ' · ' : ''}${x.from ? esc(markWord(x, x.from)) + ' → ' : ''}${esc(markWord(x, x.to))}</p>` +
-    (x.type === 'ATTENDANCE_CORRECTION' && x.status === 'Approved' ? `<p class="sub">${x.applied ? 'Mark changed. The first mark is kept in history.' : 'Mark not changed. Send a new request if it is still wrong.'}</p>` : '') + `<p class="sub">${esc(x.reason)}${x.decisionNote ? ' · ' + esc(x.decisionNote) : ''}</p>`)).join('')
+    (['ATTENDANCE_CORRECTION', 'MARKS_CORRECTION'].includes(x.type) && x.status === 'Approved' ? `<p class="sub">${x.applied ? 'Mark changed. The first mark is kept in history.' : 'Mark not changed. Send a new request if it is still wrong.'}</p>` : '') + `<p class="sub">${esc(x.reason)}${x.decisionNote ? ' · ' + esc(x.decisionNote) : ''}</p>`)).join('')
     : blank('No requests', 'Requests you send appear here.'));
 }
-const submit = (payload, body) => write({ title: 'Submit request', body, action: 'submitStaffRequest', payload,
+const submit = (payload, body, refused) => write({ title: 'Submit request', body, action: 'submitStaffRequest', payload, refused,
   done: res => res.already ? 'The same request is already waiting for review.' : 'Request sent for review. The original record is unchanged.' });
 
-views.T16 = () => inClass(heading('Class change', sess.cls ? label() : ''), [REQUESTS('CLASS_CHANGE')], (live, r, reqs) => {
-  const kind = q('changeType'), moved = kind === 'Postponed' || kind === 'Replacement';
-  return needBatch() + card(choose('changeType', 'Change', ['Cancelled', 'Postponed', 'Replacement', 'Teacher leave'].map(x => [x, x]), '', 'render(false)') +
-      input('classDate', 'Class date', 'date') + (moved ? input('replacementDate', 'New date', 'date') + input('replacementTime', 'New time (optional)', 'time') : '') +
+/* Start times of this batch's classes in this subject on a date. Two or more: the teacher must say which one changes. */
+const slotTimes = (table, date) => date ? [...new Set((table.timetable || []).filter(s => String(s.Day || '').slice(0, 3).toLowerCase() === new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'short' }).format(new Date(date + 'T00:00:00Z')).toLowerCase() &&
+  classOf(s.Class_Level) === sess.cls && String(s.Subject || '').trim() === sess.subject && (!s.Batch_ID || s.Batch_ID === sess.batch))
+  .map(s => (String(s.Time_Window || '').match(/\d{1,2}:\d\d/) || [''])[0].padStart(5, '0')))].filter(t => t !== '00000').sort() : [];
+views.T16 = () => inClass(heading('Class change', sess.cls ? label() : ''), [REQUESTS('CLASS_CHANGE'), TABLE], (live, r, reqs, table) => {
+  const kind = q('changeType'), moved = kind === 'Postponed' || kind === 'Replacement', extra = kind === 'Extra';
+  ui.slots = extra ? [] : slotTimes(table, q('classDate'));
+  return needBatch() + card(choose('changeType', 'Change', [...['Cancelled', 'Postponed', 'Replacement', 'Teacher leave'].map(x => [x, x]), ['Extra', 'Extra class']], '', 'render(false)') +
+      input('classDate', 'Class date', 'date', 'onchange="render(false)"') + (ui.slots.length > 1 ? choose('changeSlot', 'Which class', [...ui.slots.map(t => [t, 'The ' + t + ' class']), ['all', 'All of them']]) : '') + (moved ? input('replacementDate', 'New date', 'date') + input('replacementTime', 'New time (optional)', 'time') : extra ? input('replacementTime', 'Start time', 'time') : '') +
       text('changeReason', 'Reason')) + (sess.batch ? actions(btn('Submit request', 'cgChange()')) : '') + requestList(reqs) +
-    note('A request changes nothing and sends no message. The office reviews it.');
+    note('Nothing changes until the office approves it. Then it shows in Today and in the students’ timetable. No message is sent.');
 });
 window.cgChange = () => {
   const changeType = val('changeType'), classDate = val('classDate'), reason = val('changeReason');
@@ -1316,25 +1571,29 @@ window.cgChange = () => {
   const moved = changeType === 'Postponed' || changeType === 'Replacement';
   if (!changeType || !classDate || !reason) return err('Choose the change, the class date and a reason.');
   if (moved && !replacementDate) return err('Choose the new date.');
-  submit(Object.assign({ type: 'CLASS_CHANGE', changeType, batchId: sess.batch, classDate, reason },
-    moved ? { replacementDate } : {}, moved && replacementTime ? { replacementTime } : {}),
-    `${changeType} for ${sess.batch} on ${classDate}${moved ? ', new date ' + replacementDate : ''}.`);
+  const extra = changeType === 'Extra', slot = val('changeSlot');
+  if ((ui.slots || []).length > 1 && !slot) return err('Choose which class changes.');
+  if (extra && !replacementTime) return err('Choose the start time.');
+  submit(Object.assign({ type: 'CLASS_CHANGE', changeType, batchId: sess.batch, subject: sess.subject, classDate, reason },
+    moved ? { replacementDate } : {}, (moved || extra) && replacementTime ? { replacementTime } : {}, slot && slot !== 'all' ? { classTime: slot } : {}),
+    `${changeType}: ${sess.subject} for ${sess.batch} on ${classDate}${slot && slot !== 'all' ? ' at ' + slot : ''}${moved ? ', new date ' + replacementDate : ''}.`);
 };
 
 views.T17 = () => withData(heading('Notice preparation', 'Shown in the Student app'), [LIVE, ['getNotices', { classLevel: sess.cls || 'All' }]], (live, res) => {
   adopt(live);
   const rows = (res.notices || []).slice(0, 10);
   return card(input('noticeTitle', 'Title') + text('noticeBody', 'Message') +
-      choose('noticeClass', 'Class', [['11', 'Class 11'], ['12', 'Class 12'], ['All', 'All classes']], sess.cls)) +
+      choose('noticeClass', 'Class', [['11', 'Class 11'], ['12', 'Class 12'], ['All', 'All classes']], sess.cls) +
+      pick('noticeOpens', 'Button to a screen (optional)', [['', 'None'], ['timetable', 'Timetable'], ['dppArchive', 'Daily practice'], ['homework', 'Homework'], ['exams', 'Exam centre'], ['resourceList', 'Study material'], ['recovery', 'Missed classes'], ['revision', 'Revision']], q('noticeOpens', ''))) +
     actions(btn('Save notice', 'cgNotice()')) + note('The notice appears in the Student app from today. Nothing is sent over Telegram.') +
-    sec('Current notices') + (rows.length ? rows.map(n => card(`<h3>${esc(n.title)}</h3><p>${esc(n.body)}</p><p class="sub">${esc(n.classLevel)} · ${esc(n.startDate)} to ${esc(n.endDate)}</p>`)).join('')
+    sec('Current notices') + (rows.length ? rows.map(n => card(`<h3>${esc(n.title)}</h3><p>${esc(n.body)}</p><p class="sub">${esc(n.classLevel)} · ${esc(n.startDate)} to ${esc(n.endDate)}${n.readBy === undefined ? '' : ` · Opened by ${Number(n.readBy)} student${n.readBy === 1 ? '' : 's'}`}</p>`)).join('')
       : blank('No current notices', 'Notices in their date window appear here.'));
 });
 window.cgNotice = () => {
   const title = val('noticeTitle'), body = val('noticeBody'), classLevel = val('noticeClass');
   if (!title || !body || !classLevel) return err('Enter a title, a message and the class.');
   write({ title: 'Publish notice in the app', body: `Students (${classLevel === 'All' ? 'all classes' : 'class ' + classLevel}) will see this today.`,
-    action: 'saveNotice', payload: { title, body, classLevel, createdBy: 'Teacher' }, done: () => 'Notice saved.' });
+    action: 'saveNotice', payload: Object.assign({ title, body, classLevel, createdBy: 'Teacher' }, val('noticeOpens') ? { opens: val('noticeOpens') } : {}), done: () => 'Notice saved.' });
 };
 
 const words = k => String(k).replace(/_/g, ' ');
@@ -1345,18 +1604,28 @@ views.T18 = () => withData(heading('Feature availability', 'Reported by the serv
   actions(goBtn('Manual marking', 'T10')));
 
 views.T20 = () => withData(heading('Daily briefing', 'Open items in one place'), [['getDailyBriefing', {}]], b =>
-  card((b.items || []).map(i => kv(i.label, i.available ? String(i.count) : 'Not available')).join('')) + note('Generated ' + (b.generatedAt || '')));
+  card((b.items || []).map(i => kv(i.label, i.available ? String(i.count) : 'Not available')).join('')) +
+  (b.items || []).filter(i => (i.students || []).length).map(i => card(`<h3>${esc(i.label)}</h3>` +
+    i.students.map(s => kv(`${s.name} (${s.rollNo}${s.classLevel ? ', Class ' + s.classLevel : ''})`, `${s.missed} missed`)).join(''))).join('') + note('Generated ' + (b.generatedAt || '')));
 
 views.T21 = () => inClass(heading('Attendance correction', sess.cls ? label() : 'Original record retained'), [REQUESTS('ATTENDANCE_CORRECTION')], (live, r, reqs) =>
   card(choose('corrRoll', 'Student', rollPairs(activeOf(r))) + input('corrDate', 'Class date', 'date') +
+    (ui.corrClasses ? notice('This student has more than one class on that day. Choose which one to correct.') + choose('corrSession', 'Which class', ui.corrClasses.map(c => [c.sessionId || 'DAY', `${c.subject || 'Whole day'} · ${MARK_WORDS[c.status] || c.status}`])) : '') +
     choose('corrStatus', 'Correct status', Object.entries(MARK_WORDS)) + text('corrReason', 'Reason')) +
   actions(btn('Submit request', 'cgAttCorrection()')) + requestList(reqs) + note('The mark changes only when the request is approved. The first mark is always kept in history.'));
 window.cgAttCorrection = () => {
   const rollNo = val('corrRoll'), date = val('corrDate'), toStatus = val('corrStatus'), reason = val('corrReason');
   if (!rollNo || !date || !toStatus || !reason) return err('Fill in the student, date, status and reason.');
-  const student = (CG.load(...ROSTER).value?.students || []).find(s => String(s.Roll_No) === rollNo);
-  submit({ type: 'ATTENDANCE_CORRECTION', rollNo, date, batchId: String(student?.Batch_ID || sess.batch), toStatus, reason },
-    `${rollNo} on ${date}: change to ${MARK_WORDS[toStatus]}.`);
+  const student = (CG.load(...roster()).value?.students || []).find(s => String(s.Roll_No) === rollNo);
+  const chosen = ui.corrClasses ? val('corrSession') : '';
+  if (ui.corrClasses && !chosen) return err('Choose which class to correct.');
+  ui.corrClasses = null;
+  submit({ type: 'ATTENDANCE_CORRECTION', rollNo, date, batchId: String(student?.Batch_ID || sess.batch), toStatus, reason, ...(chosen ? { sessionId: chosen === 'DAY' ? '' : chosen } : {}) },
+    `${rollNo} on ${date}: change to ${MARK_WORDS[toStatus]}.`, b => {
+      if (!b.choices) return false;
+      ui.corrClasses = b.choices;
+      return true;
+    });
 };
 
 views.T22 = () => inClass(heading('Marks correction', sess.cls ? label() : 'Original score retained'), [REQUESTS('MARKS_CORRECTION')], (live, r, reqs) =>
@@ -1369,7 +1638,7 @@ window.cgMarksCorrection = () => {
   submit({ type: 'MARKS_CORRECTION', rollNo, testId, toMarks, reason }, `${rollNo}, ${testId}: change to ${toMarks}.`);
 };
 
-views.T23 = () => withData(heading('Choose class', 'Sets the class for today’s work'), [LIVE, TABLE, ROSTER], (live, tt, r) => {
+views.T23 = () => withData(heading('Choose class', 'Sets the class for today’s work'), [LIVE, TABLE, roster()], (live, tt, r) => {
   adopt(live);
   const chooser = pick('sessClass', 'Class', [['', 'Choose…'], ['11', 'Class 11'], ['12', 'Class 12']], sess.cls, "cgClass('cls')");
   const slots = weekSlots(tt);
@@ -1381,7 +1650,7 @@ views.T23 = () => withData(heading('Choose class', 'Sets the class for today’s
     const batches = batchesOf(r);
     if (!sess.batch && batches.length === 1) sess.batch = batches[0];
     return card(pick('sessSubject', 'Subject', [['', 'Choose…'], ...subjects.map(x => [x, x])], sess.subject, "cgClass('subject')") +
-      pick('sessBatch', 'Batch', [['', batches.length ? 'Choose…' : 'No batch has active students'], ...batches.map(x => [x, x])], sess.batch, "cgClass('batch')")) +
+      pick('sessBatch', 'Batch', [['', batches.length > 1 && sess.subject ? 'All batches together' : batches.length ? 'Choose…' : 'No batch has active students'], ...batches.map(x => [x, x])], sess.batch, "cgClass('batch')")) +
       plan + actions(goBtn('Back to today', 'T01', 'primary'));
   });
 });

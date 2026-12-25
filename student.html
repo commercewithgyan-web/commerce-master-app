@@ -200,7 +200,7 @@ adjustments.push({id:'CRED-DEMO-01',type:'Advance credit',date:'30 Nov 2026',amo
 pages.feeAdjustment=()=>{let a=adjustments.find(x=>x.id===arg);if(!a)return missingRecord('feeHistory','Payment history');let children=adjustments.filter(x=>x.origin===a.id);return title('FEE LEDGER ADJUSTMENT',a.type,a.id)+card(kv('Amount',money(a.amount))+kv('Recorded',a.date)+kv('Reason',a.detail)+kv('Approval','Sample historical adjustment')+(a.origin?kv('Linked original',a.origin)+kv('Change in tuition due',(a.deltaDue>0?'+':'−')+money(Math.abs(a.deltaDue)))+kv('Change in unapplied advance',(a.deltaAdvance>0?'+':'−')+money(Math.abs(a.deltaAdvance))):''))+(a.link?buttons(btn('View original receipt',`openPage('receipt','${a.link}')`,'secondary')):'')+(a.origin?buttons(btn('View linked original',`openPage('feeAdjustment','${a.origin}')`,'secondary')):'')+children.map(x=>list(row('file',x.type,x.id,`openPage('feeAdjustment','${x.id}')`))).join('')+buttons(btn('Report this adjustment',`report('${a.id}')`,'secondary'))+note('Historical credit and reversal net to zero. No actual money moved. Original receipt and current ledger remain unchanged.')};
 
 applyTheme();render();
-</script><script>
+</script><script>window.CG_CONSENT_DRAFT = "\u003c!DOCTYPE html>\u003chtml>\u003chead>\u003cmeta charset=\"utf-8\">\u003ctitle>Admission and parent consent form\u003c/title>\u003cstyle>@page{size:A4;margin:13mm}body{font:13.2px/1.45 \"Kohinoor Devanagari\",\"Noto Sans Devanagari\",Arial,sans-serif;color:#1c1830;max-width:184mm;margin:0 auto}\nh1{font-size:21px;margin:0;color:#4b2e83}.sub{margin:2px 0 8px;color:#555}h2{font-size:14.5px;margin:11px 0 3px;color:#4b2e83;break-after:avoid}\ntable{border-collapse:collapse;width:100%;margin:5px 0;break-inside:avoid}td{border:1px solid #b9acd6;padding:6px 8px;vertical-align:top}ul{margin:3px 0;padding-left:19px}li{margin:1px 0}p{margin:3px 0}\n.pb{break-before:page}.foot{font-size:11.5px;color:#666}\u003c/style>\u003c/head>\u003cbody>\u003cdiv lang=\"hi\">\u003ch1>Commerce Gyan \u00b7 \u092a\u094d\u0930\u0935\u0947\u0936 \u0914\u0930 \u0905\u092d\u093f\u092d\u093e\u0935\u0915 \u0938\u0939\u092e\u0924\u093f \u092b\u093c\u0949\u0930\u094d\u092e\u003c/h1>\u003cp class=\"sub\">Behind G.D. College, 2nd Floor, Begusarai \u00b7 9278569860 \u00b7 Version 2 (\u0921\u094d\u0930\u093e\u092b\u093c\u094d\u091f)\u003c/p>\u003ch2>1. \u0935\u093f\u0926\u094d\u092f\u093e\u0930\u094d\u0925\u0940\u003c/h2>\u003ctable>\u003ctr>\u003ctd width=\"50%\">\u0928\u093e\u092e:\u003c/td>\u003ctd width=\"50%\">\u091c\u0928\u094d\u092e\u0924\u093f\u0925\u093f:\u003c/td>\u003c/tr>\u003ctr>\u003ctd width=\"50%\">\u0915\u094d\u0932\u093e\u0938: \u2610&nbsp;11 &nbsp; \u2610&nbsp;12\u003c/td>\u003ctd width=\"50%\">\u092c\u094b\u0930\u094d\u0921:\u003c/td>\u003c/tr>\u003ctr>\u003ctd width=\"50%\">\u0938\u094d\u0915\u0942\u0932 / \u0915\u0949\u0932\u0947\u091c:\u003c/td>\u003ctd width=\"50%\">\u0936\u0941\u0930\u0942 \u0939\u094b\u0928\u0947 \u0915\u0940 \u0924\u093e\u0930\u0940\u0916\u093c:\u003c/td>\u003c/tr>\u003ctr>\u003ctd width=\"50%\">\u0935\u093f\u0926\u094d\u092f\u093e\u0930\u094d\u0925\u0940 \u0915\u093e \u092b\u093c\u094b\u0928 / Telegram:\u003c/td>\u003ctd width=\"50%\">\u0930\u094b\u0932 \u0928\u0902\u092c\u0930 (\u0911\u092b\u093c\u093f\u0938 \u092d\u0930\u0947\u0917\u093e):\u003c/td>\u003c/tr>\u003c/table>\u003ch2>2. \u0905\u092d\u093f\u092d\u093e\u0935\u0915\u003c/h2>\u003ctable>\u003ctr>\u003ctd width=\"50%\">\u0928\u093e\u092e:\u003c/td>\u003ctd width=\"50%\">\u092c\u091a\u094d\u091a\u0947 \u0938\u0947 \u0930\u093f\u0936\u094d\u0924\u093e:\u003c/td>\u003c/tr>\u003ctr>\u003ctd width=\"50%\">\u092b\u093c\u094b\u0928 (WhatsApp):\u003c/td>\u003ctd width=\"50%\">\u0926\u0942\u0938\u0930\u093e \u092b\u093c\u094b\u0928:\u003c/td>\u003c/tr>\u003ctr>\u003ctd width=\"50%\">\u092a\u0924\u093e:\u003c/td>\u003ctd width=\"50%\">\u003c/td>\u003c/tr>\u003c/table>\u003ch2>3. \u0915\u094b\u0930\u094d\u0938 \u0914\u0930 \u092b\u093c\u0940\u0938\u003c/h2>\u003ctable>\u003ctr>\u003ctd width=\"50%\">\u0935\u093f\u0937\u092f: \u2610&nbsp;Accountancy &nbsp; \u2610&nbsp;Business&nbsp;Studies &nbsp; \u2610&nbsp;Economics\u003c/td>\u003ctd width=\"50%\">\u092a\u094d\u0932\u093e\u0928: \u2610&nbsp;\u0939\u0930 \u092e\u0939\u0940\u0928\u0947 &nbsp; \u2610&nbsp;3 \u092e\u0939\u0940\u0928\u0947 &nbsp; \u2610&nbsp;12 \u092e\u0939\u0940\u0928\u0947\u003c/td>\u003c/tr>\u003ctr>\u003ctd width=\"50%\">\u0924\u092f \u092b\u093c\u0940\u0938: \u20b9\u003c/td>\u003ctd width=\"50%\">\u090f\u0921\u092e\u093f\u0936\u0928 \u092b\u093c\u0940\u0938: \u20b9 &nbsp;&nbsp;&nbsp;&nbsp; \u0938\u094d\u091f\u0921\u0940 \u092e\u091f\u0940\u0930\u093f\u092f\u0932: \u20b9\u003c/td>\u003c/tr>\u003c/table>\u003ch2>4. \u092b\u093c\u0940\u0938 \u0915\u0947 \u0928\u093f\u092f\u092e\u003c/h2>\u003cul>\u003cli>\u092e\u0939\u0940\u0928\u0947 \u0935\u093e\u0932\u0947 \u092a\u094d\u0932\u093e\u0928 \u092e\u0947\u0902 \u092a\u0939\u0932\u0947 \u092e\u0939\u0940\u0928\u0947 \u0915\u0940 \u092b\u093c\u0940\u0938 \u0936\u0941\u0930\u0942 \u0939\u094b\u0928\u0947 \u0915\u0947 \u0926\u093f\u0928 \u0938\u0947 \u0917\u093f\u0928\u0940 \u091c\u093e\u0924\u0940 \u0939\u0948\u0964\u003c/li>\u003cli>\u092e\u0939\u0940\u0928\u0947 \u0935\u093e\u0932\u0947 \u092a\u094d\u0932\u093e\u0928 \u092e\u0947\u0902 \u092c\u0940\u091a \u092e\u0947\u0902 \u091b\u094b\u0921\u093c\u0928\u0947 \u092a\u0930 \u0906\u0916\u093c\u093f\u0930\u0940 \u0926\u093f\u0928 \u0924\u0915 \u0915\u0940 \u0939\u0940 \u092b\u093c\u0940\u0938 \u0932\u0917\u0924\u0940 \u0939\u0948\u0964 \u091b\u094b\u0921\u093c\u0928\u0947 \u0915\u0940 \u0924\u093e\u0930\u0940\u0916\u093c \u0939\u092e\u0947\u0902 \u092c\u0924\u093e\u090f\u0901\u0964\u003c/li>\u003cli>3 \u0914\u0930 12 \u092e\u0939\u0940\u0928\u0947 \u0915\u093e \u092a\u094d\u0932\u093e\u0928 \u0936\u0941\u0930\u0942 \u0939\u094b\u0928\u0947 \u0915\u0940 \u0924\u093e\u0930\u0940\u0916\u093c \u0938\u0947 \u091a\u0932\u0924\u093e \u0939\u0948 \u0914\u0930 \u0909\u0938\u0915\u0940 \u092a\u0942\u0930\u0940 \u092b\u093c\u0940\u0938 \u0932\u0917\u0924\u0940 \u0939\u0948\u0964 \u092c\u0940\u091a \u092e\u0947\u0902 \u091b\u094b\u0921\u093c\u0928\u0947 \u092a\u0930 \u091c\u094d\u091e\u093e\u0928 \u0938\u0930 \u0938\u0939\u0940 \u0935\u091c\u0939 \u0926\u0947\u0916\u0915\u0930 \u092b\u093c\u0940\u0938 \u0915\u092e \u0915\u0930 \u0938\u0915\u0924\u0947 \u0939\u0948\u0902\u0964\u003c/li>\u003cli>\u0938\u092e\u092f \u092a\u0930 \u092b\u093c\u0940\u0938 \u0928 \u0926\u0947\u0928\u0947 \u092a\u0930 \u0909\u0938 \u092e\u0939\u0940\u0928\u0947 \u0915\u0940 \u092c\u093e\u0915\u093c\u0940 \u0930\u0915\u093c\u092e \u0915\u093e 5% \u0932\u0947\u091f \u092b\u093c\u0940\u0938 \u090f\u0915 \u092c\u093e\u0930 \u0932\u0917 \u0938\u0915\u0924\u0940 \u0939\u0948\u0964\u003c/li>\u003cli>\u092b\u093c\u0940\u0938 \u092c\u0926\u0932\u0928\u0947 \u092a\u0930 \u0928\u0908 \u092b\u093c\u0940\u0938 \u0906\u0917\u0947 \u0915\u0947 \u092e\u0939\u0940\u0928\u094b\u0902 \u092a\u0930 \u0932\u0917\u0924\u0940 \u0939\u0948\u0964 \u092c\u0928\u0947 \u0939\u0941\u090f \u092c\u093f\u0932 \u0928\u0939\u0940\u0902 \u092c\u0926\u0932\u0924\u0947\u0964\u003c/li>\u003cli>\u0939\u0930 \u092a\u0947\u092e\u0947\u0902\u091f \u0915\u0940 \u0930\u0938\u0940\u0926 \u0932\u0947\u0902 \u0914\u0930 \u0938\u0902\u092d\u093e\u0932\u0915\u0930 \u0930\u0916\u0947\u0902\u0964\u003c/li>\u003c/ul>\u003ch2>5. \u0910\u092a \u0914\u0930 \u092a\u0922\u093c\u093e\u0908\u003c/h2>\u003cul>\u003cli>\u0930\u094b\u091c\u093c \u0915\u0940 \u092a\u094d\u0930\u0948\u0915\u094d\u091f\u093f\u0938, \u0928\u094b\u091f\u094d\u0938, \u0939\u093e\u091c\u093c\u093f\u0930\u0940 \u0914\u0930 \u0928\u0902\u092c\u0930 Telegram \u092e\u0947\u0902 Commerce Gyan \u0910\u092a \u092a\u0930 \u092e\u093f\u0932\u0924\u0947 \u0939\u0948\u0902\u0964\u003c/li>\u003cli>\u0935\u093f\u0926\u094d\u092f\u093e\u0930\u094d\u0925\u0940 \u0905\u092a\u0928\u093e \u0939\u0940 \u0930\u093f\u0915\u0949\u0930\u094d\u0921 \u0926\u0947\u0916\u0924\u093e \u0939\u0948 (\u0915\u094d\u0932\u093e\u0938 \u0932\u0940\u0921\u0930\u092c\u094b\u0930\u094d\u0921 \u0915\u094b \u091b\u094b\u0921\u093c\u0915\u0930)\u0964 \u0905\u092a\u0928\u093e Telegram \u092f\u093e \u090f\u0915\u094d\u0938\u0947\u0938 \u0915\u094b\u0921 \u0915\u093f\u0938\u0940 \u0914\u0930 \u0915\u094b \u0928 \u0926\u0947\u0902\u0964\u003c/li>\u003cli>\u0935\u093f\u0926\u094d\u092f\u093e\u0930\u094d\u0925\u0940 \u0910\u092a \u092e\u0947\u0902 \u0915\u094d\u0932\u093e\u0938 \u0915\u0947 \u0938\u093e\u0925\u0940 \u092e\u0947\u0930\u0947 \u092c\u091a\u094d\u091a\u0947 \u0915\u093e \u092a\u0939\u0932\u093e \u0928\u093e\u092e, \u0938\u0930\u0928\u0947\u092e \u0915\u093e \u092a\u0939\u0932\u093e \u0905\u0915\u094d\u0937\u0930 \u0914\u0930 \u0907\u0938 \u092e\u0939\u0940\u0928\u0947 \u0915\u0947 \u0938\u094d\u091f\u0921\u0940 \u0915\u0949\u0907\u0928 \u0926\u0947\u0916 \u0938\u0915\u0924\u0947 \u0939\u0948\u0902, \u0905\u0917\u0930 \u092e\u0947\u0930\u093e \u092c\u091a\u094d\u091a\u093e \u0915\u094d\u0932\u093e\u0938 \u0915\u0947 \u092a\u0939\u0932\u0947 \u0926\u0938 \u092e\u0947\u0902 \u0939\u0948\u0964 \u0928\u0902\u092c\u0930, \u092b\u093c\u0940\u0938 \u0914\u0930 \u092b\u093c\u094b\u0928 \u0928\u0902\u092c\u0930 \u0928\u0939\u0940\u0902 \u0926\u093f\u0916\u093e\u090f \u091c\u093e\u0924\u0947\u0964\u003c/li>\u003cli>\u0928\u094b\u091f\u094d\u0938, \u092a\u094d\u0930\u0936\u094d\u0928 \u0914\u0930 \u0935\u0940\u0921\u093f\u092f\u094b \u0938\u093f\u0930\u094d\u092b\u093c \u0905\u092a\u0928\u0940 \u092a\u0922\u093c\u093e\u0908 \u0915\u0947 \u0932\u093f\u090f \u0939\u0948\u0902\u0964 \u0907\u0928\u094d\u0939\u0947\u0902 \u0906\u0917\u0947 \u0928 \u092d\u0947\u091c\u0947\u0902 \u0914\u0930 \u0928 \u092c\u0947\u091a\u0947\u0902\u0964\u003c/li>\u003cli>\u0915\u094d\u0932\u093e\u0938 \u091b\u0942\u091f\u0928\u0947 \u092a\u0930 \u0910\u092a \u092e\u0947\u0902 \u0926\u093f\u092f\u093e \u0917\u092f\u093e \u091b\u0942\u091f\u093e \u0939\u0941\u0906 \u0915\u093e\u092e \u092a\u0942\u0930\u093e \u0915\u0930\u0947\u0902\u0964\u003c/li>\u003cli>\u092b\u093c\u094b\u0928 \u0928\u0902\u092c\u0930 \u092c\u0926\u0932\u0947 \u0924\u094b \u0939\u092e\u0947\u0902 \u092c\u0924\u093e\u090f\u0901\u0964\u003c/li>\u003c/ul>\u003ch2>6. \u0939\u092e \u0915\u094c\u0928 \u0938\u0940 \u091c\u093e\u0928\u0915\u093e\u0930\u0940 \u0930\u0916\u0924\u0947 \u0939\u0948\u0902 \u0914\u0930 \u0915\u094d\u092f\u094b\u0902\u003c/h2>\u003cp>\u090a\u092a\u0930 \u092d\u0930\u0940 \u091c\u093e\u0928\u0915\u093e\u0930\u0940, \u092c\u0948\u091a, \u0939\u093e\u091c\u093c\u093f\u0930\u0940, \u091f\u0947\u0938\u094d\u091f \u0915\u0947 \u091c\u0935\u093e\u092c \u0914\u0930 \u0928\u0902\u092c\u0930, \u092b\u093c\u0940\u0938 \u0915\u093e \u0939\u093f\u0938\u093e\u092c \u0914\u0930 Telegram ID\u0964 \u0907\u0938\u0915\u093e \u0907\u0938\u094d\u0924\u0947\u092e\u093e\u0932 \u0915\u094d\u0932\u093e\u0938 \u091a\u0932\u093e\u0928\u0947, \u092a\u094d\u0930\u0917\u0924\u093f \u0926\u0947\u0916\u0928\u0947, \u092b\u093c\u0940\u0938 \u0915\u093e \u0939\u093f\u0938\u093e\u092c \u0930\u0916\u0928\u0947 \u0914\u0930 \u0906\u092a\u0938\u0947 \u092c\u091a\u094d\u091a\u0947 \u0915\u0940 \u092a\u0922\u093c\u093e\u0908 \u092a\u0930 \u092c\u093e\u0924 \u0915\u0930\u0928\u0947 \u0915\u0947 \u0932\u093f\u090f \u0939\u094b\u0924\u093e \u0939\u0948\u0964\u003c/p>\u003cul>\u003cli>\u091c\u093e\u0928\u0915\u093e\u0930\u0940 Google (Sheets \u0914\u0930 Drive) \u092e\u0947\u0902 \u0930\u0939\u0924\u0940 \u0939\u0948\u0964 \u0910\u092a \u0914\u0930 \u0938\u0902\u0926\u0947\u0936 Telegram \u0938\u0947 \u091a\u0932\u0924\u0947 \u0939\u0948\u0902\u0964\u003c/li>\u003cli>\u0939\u092e \u091c\u093e\u0928\u0915\u093e\u0930\u0940 \u092c\u0947\u091a\u0924\u0947 \u0928\u0939\u0940\u0902 \u0939\u0948\u0902\u0964 \u0939\u0930 \u0938\u094d\u091f\u093e\u092b\u093c \u0915\u094b \u0909\u0924\u0928\u093e \u0939\u0940 \u0926\u093f\u0916\u0924\u093e \u0939\u0948 \u091c\u093f\u0924\u0928\u093e \u0909\u0938\u0915\u0947 \u0915\u093e\u092e \u0915\u0947 \u0932\u093f\u090f \u091c\u093c\u0930\u0942\u0930\u0940 \u0939\u0948\u0964\u003c/li>\u003cli>\u092a\u0922\u093c\u093e\u0908 \u0915\u093e \u0930\u093f\u0915\u0949\u0930\u094d\u0921 \u092c\u091a\u094d\u091a\u0947 \u0915\u0947 \u091b\u094b\u0921\u093c\u0928\u0947 \u0915\u0947 2 \u0938\u093e\u0932 \u092c\u093e\u0926 \u0924\u0915 \u0930\u0916\u093e \u091c\u093e\u0924\u093e \u0939\u0948\u0964 \u092b\u093c\u0940\u0938 \u0915\u093e \u0930\u093f\u0915\u0949\u0930\u094d\u0921 \u0909\u0924\u0928\u0947 \u0938\u092e\u092f \u0924\u0915, \u091c\u093f\u0924\u0928\u093e \u0915\u093c\u093e\u0928\u0942\u0928 \u0915\u0939\u0924\u093e \u0939\u0948\u0964\u003c/li>\u003c/ul>\u003ch2>7. \u0906\u092a\u0915\u0947 \u0905\u0927\u093f\u0915\u093e\u0930\u003c/h2>\u003cp>\u0906\u092a \u091c\u093e\u0928\u0915\u093e\u0930\u0940 \u0926\u0947\u0916 \u0938\u0915\u0924\u0947 \u0939\u0948\u0902, \u0938\u0941\u0927\u0930\u0935\u093e \u0938\u0915\u0924\u0947 \u0939\u0948\u0902, \u092e\u093f\u091f\u093e\u0928\u0947 \u0915\u094b \u0915\u0939 \u0938\u0915\u0924\u0947 \u0939\u0948\u0902, \u0938\u0939\u092e\u0924\u093f \u0935\u093e\u092a\u0938 \u0932\u0947 \u0938\u0915\u0924\u0947 \u0939\u0948\u0902 \u092f\u093e \u0936\u093f\u0915\u093e\u092f\u0924 \u0915\u0930 \u0938\u0915\u0924\u0947 \u0939\u0948\u0902\u0964 \u091c\u094d\u091e\u093e\u0928 \u0938\u0930 \u0938\u0947 9278569860 \u092a\u0930 \u092c\u093e\u0924 \u0915\u0930\u0947\u0902\u0964\u003c/p>\u003ch2>8. \u091c\u093c\u0930\u0942\u0930\u0940 \u0938\u0939\u092e\u0924\u093f\u003c/h2>\u003ctable>\u003ctr>\u003ctd width=\"100%\">\u2610&nbsp;\u092e\u0948\u0902\u0928\u0947 \u092f\u0939 \u092b\u093c\u0949\u0930\u094d\u092e \u092a\u0922\u093c\u093e \u0939\u0948\u0964 \u092e\u0948\u0902 \u090a\u092a\u0930 \u0932\u093f\u0916\u0947 \u0915\u093e\u092e \u0915\u0947 \u0932\u093f\u090f \u0905\u092a\u0928\u0947 \u092c\u091a\u094d\u091a\u0947 \u0915\u0940 \u091c\u093e\u0928\u0915\u093e\u0930\u0940 \u0930\u0916\u0928\u0947 \u0915\u0940 \u0938\u0939\u092e\u0924\u093f \u0926\u0947\u0924\u093e/\u0926\u0947\u0924\u0940 \u0939\u0942\u0901\u0964\u003c/td>\u003c/tr>\u003ctr>\u003ctd width=\"100%\">\u2610&nbsp;\u092e\u0948\u0902\u0928\u0947 \u092b\u093c\u0940\u0938 \u0915\u0947 \u0928\u093f\u092f\u092e \u092a\u0922\u093c \u0932\u093f\u090f \u0939\u0948\u0902\u0964\u003c/td>\u003c/tr>\u003c/table>\u003ch2>9. \u0906\u092a\u0915\u0940 \u092e\u0930\u094d\u091c\u093c\u0940 (\u0928 \u091a\u0941\u0928\u0928\u0947 \u092a\u0930 \u0915\u094d\u0932\u093e\u0938 \u092a\u0930 \u0915\u094b\u0908 \u0905\u0938\u0930 \u0928\u0939\u0940\u0902)\u003c/h2>\u003ctable>\u003ctr>\u003ctd width=\"50%\">\u2610&nbsp;AI (Google Gemini) \u0938\u0947 \u0921\u093e\u0909\u091f \u092e\u0947\u0902 \u092e\u0926\u0926\u0964 \u092c\u091a\u094d\u091a\u0947 \u0915\u093e \u0932\u093f\u0916\u093e, \u092c\u094b\u0932\u093e \u092f\u093e \u092b\u093c\u094b\u091f\u094b \u0935\u093e\u0932\u093e \u0938\u0935\u093e\u0932 Google Gemini \u0915\u094b \u092d\u0947\u091c\u093e \u091c\u093e\u0924\u093e \u0939\u0948\u003c/td>\u003ctd width=\"50%\">\u2610&nbsp;AI (Google Gemini) \u0938\u0947 \u0932\u093f\u0916\u0947 \u0939\u0941\u090f \u091c\u0935\u093e\u092c \u0915\u0940 \u091c\u093e\u0901\u091a\u0964 \u091c\u0935\u093e\u092c \u0915\u0940 \u092b\u093c\u094b\u091f\u094b Google Gemini \u0915\u094b \u092d\u0947\u091c\u0940 \u091c\u093e\u0924\u0940 \u0939\u0948\u003c/td>\u003c/tr>\u003ctr>\u003ctd width=\"50%\">\u2610&nbsp;\u0911\u092b\u093c\u0930 \u0914\u0930 \u0928\u090f \u092c\u0948\u091a \u0915\u0940 \u091c\u093e\u0928\u0915\u093e\u0930\u0940\u003c/td>\u003ctd width=\"50%\">\u2610&nbsp;\u0915\u094b\u091a\u093f\u0902\u0917 \u091b\u094b\u0921\u093c\u0928\u0947 \u0915\u0947 \u092c\u093e\u0926 \u092d\u0940 \u0916\u093c\u092c\u0930\u0947\u0902\u003c/td>\u003c/tr>\u003ctr>\u003ctd width=\"50%\">\u2610&nbsp;\u092a\u094d\u0930\u091a\u093e\u0930 \u092e\u0947\u0902 \u092c\u091a\u094d\u091a\u0947 \u0915\u093e \u0928\u093e\u092e, \u092b\u093c\u094b\u091f\u094b \u0914\u0930 \u0930\u093f\u091c\u093c\u0932\u094d\u091f \u0926\u093f\u0916\u093e\u0928\u093e\u003c/td>\u003ctd width=\"50%\">\u003c/td>\u003c/tr>\u003c/table>\u003ch2>10. \u0939\u0938\u094d\u0924\u093e\u0915\u094d\u0937\u0930\u003c/h2>\u003ctable>\u003ctr>\u003ctd width=\"50%\">\u0905\u092d\u093f\u092d\u093e\u0935\u0915 \u0915\u0947 \u0939\u0938\u094d\u0924\u093e\u0915\u094d\u0937\u0930:\u003cbr>\u003cbr>\u003c/td>\u003ctd width=\"50%\">\u0924\u093e\u0930\u0940\u0916\u093c:\u003c/td>\u003c/tr>\u003ctr>\u003ctd width=\"50%\">\u0935\u093f\u0926\u094d\u092f\u093e\u0930\u094d\u0925\u0940 \u0915\u0947 \u0939\u0938\u094d\u0924\u093e\u0915\u094d\u0937\u0930 (\u092e\u0948\u0902\u0928\u0947 \u092b\u093c\u0949\u0930\u094d\u092e \u092a\u0922\u093c\u093e \u0939\u0948):\u003cbr>\u003cbr>\u003c/td>\u003ctd width=\"50%\">\u0924\u093e\u0930\u0940\u0916\u093c:\u003c/td>\u003c/tr>\u003c/table>\u003ch2>\u0911\u092b\u093c\u093f\u0938 \u0915\u0947 \u0932\u093f\u090f\u003c/h2>\u003ctable>\u003ctr>\u003ctd width=\"50%\">\u092a\u0939\u091a\u093e\u0928 \u0915\u0940 \u091c\u093e\u0901\u091a: \u2610&nbsp;\u0938\u093e\u092e\u0928\u0947 ID \u0926\u0947\u0916\u0915\u0930 &nbsp; \u2610&nbsp;\u0939\u0938\u094d\u0924\u093e\u0915\u094d\u0937\u0930 \u0935\u093e\u0932\u093e \u092b\u093c\u0949\u0930\u094d\u092e\u003c/td>\u003ctd width=\"50%\">\u0915\u093f\u0938\u0928\u0947 \u091c\u093e\u0901\u091a\u0940 / \u0924\u093e\u0930\u0940\u0916\u093c:\u003c/td>\u003c/tr>\u003c/table>\u003c/div>\u003cdiv class=\"pb\" style=\"page-break-before:always\" lang=\"en\">\u003ch1>Commerce Gyan \u00b7 Admission and parent consent form\u003c/h1>\u003cp class=\"sub\">Behind G.D. College, 2nd Floor, Begusarai \u00b7 9278569860 \u00b7 Version 2 (draft)\u003c/p>\u003ch2>1. Student\u003c/h2>\u003ctable>\u003ctr>\u003ctd width=\"50%\">Name:\u003c/td>\u003ctd width=\"50%\">Date of birth:\u003c/td>\u003c/tr>\u003ctr>\u003ctd width=\"50%\">Class: \u2610&nbsp;11 &nbsp; \u2610&nbsp;12\u003c/td>\u003ctd width=\"50%\">Board:\u003c/td>\u003c/tr>\u003ctr>\u003ctd width=\"50%\">School / college:\u003c/td>\u003ctd width=\"50%\">Starting date:\u003c/td>\u003c/tr>\u003ctr>\u003ctd width=\"50%\">Student's phone / Telegram:\u003c/td>\u003ctd width=\"50%\">Roll number (office fills):\u003c/td>\u003c/tr>\u003c/table>\u003ch2>2. Parent\u003c/h2>\u003ctable>\u003ctr>\u003ctd width=\"50%\">Name:\u003c/td>\u003ctd width=\"50%\">Relation to student:\u003c/td>\u003c/tr>\u003ctr>\u003ctd width=\"50%\">Phone (WhatsApp):\u003c/td>\u003ctd width=\"50%\">Second phone:\u003c/td>\u003c/tr>\u003ctr>\u003ctd width=\"50%\">Address:\u003c/td>\u003ctd width=\"50%\">\u003c/td>\u003c/tr>\u003c/table>\u003ch2>3. Course and fee\u003c/h2>\u003ctable>\u003ctr>\u003ctd width=\"50%\">Subjects: \u2610&nbsp;Accountancy &nbsp; \u2610&nbsp;Business&nbsp;Studies &nbsp; \u2610&nbsp;Economics\u003c/td>\u003ctd width=\"50%\">Plan: \u2610&nbsp;Monthly &nbsp; \u2610&nbsp;3 months &nbsp; \u2610&nbsp;12 months\u003c/td>\u003c/tr>\u003ctr>\u003ctd width=\"50%\">Agreed fee: \u20b9\u003c/td>\u003ctd width=\"50%\">Admission fee: \u20b9 &nbsp;&nbsp;&nbsp;&nbsp; Study material: \u20b9\u003c/td>\u003c/tr>\u003c/table>\u003ch2>4. Fee rules\u003c/h2>\u003cul>\u003cli>Monthly plan: the first month is charged from the starting day.\u003c/li>\u003cli>Monthly plan: if the student leaves during a month, only the days up to the last day are charged. Please tell us the leaving date.\u003c/li>\u003cli>A 3 or 12 month plan runs from its starting date and is charged in full. If the student leaves early, Gyan Sir may reduce the fee for a genuine reason.\u003c/li>\u003cli>If a fee is not paid on time, a late fee of 5% of that month's unpaid part may be charged, once.\u003c/li>\u003cli>If fees change, the new fee applies to later months. Bills already made do not change.\u003c/li>\u003cli>Take a receipt for every payment and keep it.\u003c/li>\u003c/ul>\u003ch2>5. App and studies\u003c/h2>\u003cul>\u003cli>Daily practice, notes, attendance and marks are in the Commerce Gyan app on Telegram.\u003c/li>\u003cli>A student sees only their own record, apart from the class leaderboard. Do not give your Telegram or access code to anyone.\u003c/li>\u003cli>In the student app, classmates can see my child's first name, the first letter of the surname and the study coins earned this month, if my child is among the first ten of the class. Marks, fees and phone numbers are not shown.\u003c/li>\u003cli>Notes, questions and videos are for your own study. Do not forward or sell them.\u003c/li>\u003cli>After a missed class, finish the missed work shown in the app.\u003c/li>\u003cli>Tell us if a phone number changes.\u003c/li>\u003c/ul>\u003ch2>6. What we keep and why\u003c/h2>\u003cp>The details filled in above, batch, attendance, test answers and marks, fee record and Telegram ID. We use them to run classes, follow progress, keep the fee account and talk to you about your child's studies.\u003c/p>\u003cul>\u003cli>It is kept in Google (Sheets and Drive). The app and messages work through Telegram.\u003c/li>\u003cli>We do not sell it. Each staff member sees only what their work needs.\u003c/li>\u003cli>Study records are kept until 2 years after the student leaves. Fee records are kept as long as the law requires.\u003c/li>\u003c/ul>\u003ch2>7. Your rights\u003c/h2>\u003cp>You can see the information, have it corrected, ask us to delete it, take back your consent, or complain. Call Gyan Sir on 9278569860.\u003c/p>\u003ch2>8. Required consent\u003c/h2>\u003ctable>\u003ctr>\u003ctd width=\"100%\">\u2610&nbsp;I have read this form. I agree that my child's information is kept for the purposes above.\u003c/td>\u003c/tr>\u003ctr>\u003ctd width=\"100%\">\u2610&nbsp;I have read the fee rules.\u003c/td>\u003c/tr>\u003c/table>\u003ch2>9. Your choice (classes are not affected if you leave these empty)\u003c/h2>\u003ctable>\u003ctr>\u003ctd width=\"50%\">\u2610&nbsp;Help with doubts from AI (Google Gemini). A typed, spoken or photographed question is sent to Google Gemini\u003c/td>\u003ctd width=\"50%\">\u2610&nbsp;Checking of written answers by AI (Google Gemini). A photo of the answer is sent to Google Gemini\u003c/td>\u003c/tr>\u003ctr>\u003ctd width=\"50%\">\u2610&nbsp;Offers and news of new batches\u003c/td>\u003ctd width=\"50%\">\u2610&nbsp;News after leaving the coaching\u003c/td>\u003c/tr>\u003ctr>\u003ctd width=\"50%\">\u2610&nbsp;Showing the child's name, photo and result in publicity\u003c/td>\u003ctd width=\"50%\">\u003c/td>\u003c/tr>\u003c/table>\u003ch2>10. Signatures\u003c/h2>\u003ctable>\u003ctr>\u003ctd width=\"50%\">Parent's signature:\u003cbr>\u003cbr>\u003c/td>\u003ctd width=\"50%\">Date:\u003c/td>\u003c/tr>\u003ctr>\u003ctd width=\"50%\">Student's signature (I have read the form):\u003cbr>\u003cbr>\u003c/td>\u003ctd width=\"50%\">Date:\u003c/td>\u003c/tr>\u003c/table>\u003ch2>Office use\u003c/h2>\u003ctable>\u003ctr>\u003ctd width=\"50%\">Identity checked: \u2610&nbsp;ID seen in person &nbsp; \u2610&nbsp;signed form\u003c/td>\u003ctd width=\"50%\">Checked by / date:\u003c/td>\u003c/tr>\u003c/table>\u003c/div>\u003c/body>\u003c/html>";</script><script>
 /* RIX-002: official motto under the existing brand name. Adds one text line; no approved visual is changed. */
 (function () {
   function add() {
@@ -222,10 +222,10 @@ applyTheme();render();
  * - Telegram: ready/expand, BackButton, theme and viewport events, keyboard focus (CG-12/13/14).
  * - Sensitive cache is dropped on any auth failure and after a long time hidden (CG-15).
  * Host supplies window.CG_CONNECT = {url, initData?, retryMs?, readMs?, writeMs?}. */
-/* A sheet date cell reaches the app as "Mon Jan 04 2027 00:00:00 GMT+0530 (...)". Show it plainly in IST; other text is left alone. */
+/* A sheet date cell reaches the app as "Mon Jan 04 2027 00:00:00 GMT+0530 (...)", a server time as "2026-03-01T04:00:00Z". Show it plainly in IST; other text is left alone. */
 function niceDate(v) {
   const s = String(v === undefined || v === null ? '' : v);
-  return s.replace(/(Sun|Mon|Tue|Wed|Thu|Fri|Sat) [A-Z][a-z]{2} \d\d \d{4} \d\d:\d\d:\d\d GMT[+-]\d{4}( \([^)]*\))?/g, raw => {
+  return s.replace(/(Sun|Mon|Tue|Wed|Thu|Fri|Sat) [A-Z][a-z]{2} \d\d \d{4} \d\d:\d\d:\d\d GMT[+-]\d{4}( \([^)]*\))?|\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:?\d\d)/g, raw => {
     const d = new Date(raw);
     if (isNaN(d)) return raw;
     const part = o => new Intl.DateTimeFormat('en-GB', Object.assign({ timeZone: 'Asia/Kolkata' }, o)).format(d);
@@ -251,6 +251,13 @@ function proof() {
   return cfg.initData || (tg && tg.initData) || (desktopOk && session.get(DESKTOP_KEY)) || '';
 }
 const inTelegram = () => !!(cfg.initData || tg);
+/* Answers and choices kept in this tab belong to the person who made them: the key carries their Telegram ID, so
+ * somebody else who opens the app in the same tab neither sees nor sends them (ARCH:D06). */
+function mine(key) {
+  let id = '';
+  try { id = String(JSON.parse(new URLSearchParams(cfg.initData || (tg && tg.initData) || '').get('user') || '{}').id || ''); } catch (e) { /* unreadable: one shared key, as before */ }
+  return /^\d+$/.test(id) ? key + '-' + id : key;
+}
 
 /* ---- typed errors ---- */
 const KINDS = {
@@ -299,10 +306,18 @@ function clean(s) {
 let seq = 0;
 const newRef = () => 'C-' + Date.now().toString(36).slice(-5).toUpperCase() + (++seq % 36).toString(36).toUpperCase();
 
+/* A refusal that is only a code (END_BEFORE_START) is shown as the server's message, else as words with the code kept for support. */
+function worded(detail, body) {
+  const code = String(detail || '').trim();
+  if (!/^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$/.test(code)) return clean(detail);
+  if (body && typeof body.message === 'string' && body.message) return clean(body.message);
+  const words = code.toLowerCase().replace(/_/g, ' ');
+  return `${words[0].toUpperCase()}${words.slice(1)} (${code})`;
+}
 class CGError extends Error {
   constructor(kind, detail, body) {
     const k = KINDS[kind] || KINDS.UNKNOWN;
-    const msg = kind === 'REFUSED' ? clean(detail) || 'The server did not accept this request.' : k[1];
+    const msg = kind === 'REFUSED' ? worded(detail, body) || 'The server did not accept this request.' : k[1];
     super(msg);
     this.kind = kind; this.title = k[0]; this.retry = k[2]; this.body = body || null;
     this.ref = body && typeof body.ref === 'string' && /^[A-Z]-[A-Z0-9]{4,10}$/.test(body.ref) ? body.ref : null;
@@ -516,11 +531,11 @@ function telegram({ isRoot, back, retheme }) {
 
 /* ---- pending submissions that must survive a reload or a lost connection ---- */
 const pending = {
-  list: key => { try { return JSON.parse(session.get('cg-pending-' + key) || '[]'); } catch (e) { return []; } },
-  put: (key, items) => items.length ? session.set('cg-pending-' + key, JSON.stringify(items)) : session.del('cg-pending-' + key)
+  list: key => { try { return JSON.parse(session.get(mine('cg-pending-' + key)) || '[]'); } catch (e) { return []; } },
+  put: (key, items) => items.length ? session.set(mine('cg-pending-' + key), JSON.stringify(items)) : session.del(mine('cg-pending-' + key))
 };
 
-return { skeleton, used, stale, needsRedraw, TTL_MS, CGError, classify, create, unwrap, asError, clean, redact, lifecycle, telegram, pending, session, local, proof, inTelegram, DESKTOP_KEY, tg, cfg,
+return { skeleton, used, stale, needsRedraw, TTL_MS, CGError, classify, create, unwrap, asError, clean, redact, lifecycle, telegram, pending, mine, session, local, proof, inTelegram, DESKTOP_KEY, tg, cfg,
   allowDesktop: () => { desktopOk = true; }, desktop: () => desktopOk && !inTelegram() && !!session.get(DESKTOP_KEY) };
 })();
 /* Item 13 (11 Dec): headings receive programmatic focus on every route change so screen readers
@@ -858,9 +873,9 @@ const PROTOTYPE_ONLY = ['review']; // design-review aid: never a production rout
 const protoPages = Object.assign({}, pages);
 
 /* Reads that write nothing. getDailyQuestion is not here: it issues questions to the student. */
-const SAFE_READS = ['getStudentMiniAppBootstrap', 'getNotices', 'getStudentFeeLedger', 'getStudentRecoveryStatus', 'getMyFeeStatement',
+const SAFE_READS = ['getStudentMiniAppBootstrap', 'getNotices', 'getStudentFeeLedger', 'getStudentRecoveryStatus', 'getMyFeeStatement', 'getMyFeeReceipt',
   'getReferralStatus', 'getResourceCatalogue', 'getClassNoteFile', 'getClassRecordingLink', 'getMissedClasses', 'getSyllabusTree', 'getCapabilities', 'getMyAttendance', 'getMyAssessments',
-  'getMyAttempts', 'getMyPreferences', 'getMyAccommodations', 'getMySupportTickets', 'getMyTimetable', 'getMyDppArchive', 'getMyRank', 'getMyRevision', 'getProgress', 'getHomeDashboard', 'getMyDoubts', 'getMyPrivacy', 'getNotebook', 'getExamReadiness', 'getMyWorkPlan', 'getMasteryTrend', 'getMyConceptCheck'];
+  'getMyAttempts', 'getMyPreferences', 'getMyAccommodations', 'getMySupportTickets', 'getMyTimetable', 'getMyDppArchive', 'getMyRank', 'getMyRevision', 'getMyEnrollments', 'getProgress', 'getHomeDashboard', 'getMyDoubts', 'getMyPrivacy', 'getNotebook', 'getExamReadiness', 'getMyWorkPlan', 'getMyPracticeDue', 'getMyClassCoverage', 'getMasteryTrend', 'getMyConceptCheck'];
 
 /* Network, timeouts, resend rules and typed, display-safe errors live in net.js (shared). */
 const call = CGNet.create(a => SAFE_READS.includes(a));
@@ -895,7 +910,7 @@ function load(key, action, payload) {
  * call for the server-recorded class) so the first Learn tap does not wait for a second round trip. */
 function warm(b) {
   const cls = b && b.bound && b.student && b.student.Class;
-  if (cls === undefined || cls === null || cls === '' || cache.has('syllabus')) return;
+  if (cls === undefined || cls === null || cls === '' || b.role === 'FORMER_STUDENT' || cache.has('syllabus')) return;
   setTimeout(() => { if (!cache.has('syllabus')) fetchInto('syllabus', 'getSyllabusTree', { classLevel: String(cls) }, false); }, 0);
 }
 window.cgRetry = () => { for (const [k, v] of cache) if (v.error) cache.delete(k); render(false); };
@@ -918,13 +933,20 @@ function withData(head, wants, draw) {
 }
 
 const BOOT = ['boot', 'getStudentMiniAppBootstrap'];
+/* New: published in the last three days and not opened. The server keeps what was opened; an older server sends no mark, then only this visit counts. */
+const openedNotices = new Set();
+const NOTICE_OPENS = { timetable: 'timetable', dppArchive: 'daily practice', homework: 'homework', exams: 'exam centre', resourceList: 'study material', recovery: 'missed classes', revision: 'revision' };
+const isNewNotice = n => !n.read && !openedNotices.has(String(n.id)) && Date.parse(indiaToday()) - Date.parse(String(n.startDate).slice(0, 10)) < 3 * 86400000;
 const NOTICES = cls => ['notices', 'getNotices', { classLevel: cls }];
 const txt = (v, alt = '—') => v === undefined || v === null || v === '' ? alt : esc(v);
 const rupees = v => Number.isFinite(Number(v)) && v !== '' && v !== null ? '₹' + Number(v).toLocaleString('en-IN') : '—';
 const when = v => txt(String(v || '').slice(0, 10));
+/* "11 Dec, 7:30 PM" from a server time already written in India time. */
+const byTime = v => { const m = /^\d{4}-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(String(v || ''));
+  return m ? `${+m[2]} ${'JanFebMarAprMayJunJulAugSepOctNovDec'.substr(m[1] * 3 - 3, 3)}, ${m[3] % 12 || 12}:${m[4]} ${m[3] < 12 ? 'AM' : 'PM'}` : ''; };
 const none = (h, s) => card(`<div class="empty"><span class="tile">${I('help')}</span><h2>${h}</h2><p class="sub">${s}</p></div>`);
 const link = (url, label) => /^https:\/\//i.test(String(url || ''))
-  ? `<a class="link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>` : '<span class="sub">No usable link</span>';
+  ? `<a class="link" style="display:inline-flex;align-items:center;min-height:44px" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>` : '<span class="sub">No usable link</span>';
 /* Server strings never go into inline handlers; rows are addressed by list index. */
 const nav = (icon, head, sub, route, a = '') => row(icon, head, sub, `openPage('${route}','${a}')`);
 
@@ -943,6 +965,13 @@ const group = (rows, key) => {
   return [...m].map(([name, items]) => ({ name, items }));
 };
 const LEVELS = ['Subject', 'ChapterName', 'Topic'];
+/* The book is a heading over its chapters, not a step in the route. */
+/* SAU-005: class teaching comes from the class records. It never says anything about the student's own learning. */
+const taughtText = id => {
+  const c = later('coverage', 'getMyClassCoverage'), t = c.v && (c.v.topics || {})[String(id || '').trim()];
+  return !c.v ? c.wait : !t ? 'Not recorded yet' : (t.status === 'Taught' ? 'Yes, last on ' : 'Partly, last on ') + when(t.lastDate);
+};
+const bookOf = x => String(x.Part || '').trim();
 function syllabus(head, draw) {
   return asStudent(head, s => withData('', [['syllabus', 'getSyllabusTree', { classLevel: String(s.Class) }]],
     r => draw(r.items || [])));
@@ -961,7 +990,7 @@ function walk(rows, depth) {
 /* A missing record returns to the list it came from (approved guardRecord fallbacks); nothing is substituted. */
 const BACK = { learn: ['Study Library', 'subject', 'chapter', 'topic', 'subtopic'], progress: ['Progress', 'mastery', 'masteryChapter'], notices: ['All notices', 'notice'],
   dppArchive: ['Issued practice', 'dpp', 'dppQuestion', 'solution'], attempts: ['Your attempts', 'explanation'], exams: ['Assessments', 'examDetail'], homework: ['Homework', 'homeworkDetail'],
-  recovery: ['Missed classes', 'recoveryDetail'], attendance: ['Attendance', 'attendanceDetail'], feeHistory: ['Payment history', 'receipt', 'feeAdjustment'], support: ['Support', 'ticket'],
+  recovery: ['Missed classes', 'recoveryDetail'], attendance: ['Attendance', 'attendanceDetail'], feeHistory: ['Payment history', 'receipt', 'feeAdjustment', 'officialReceipt'], support: ['Support', 'ticket'],
   doubtHistory: ['My questions', 'doubtDetail'], privacy: ['Privacy & security', 'dataRight'], notebook: ['My notebook', 'notebookItem'] };
 const missing = () => {
   if (page === 'resource') return title('RESOURCE', 'Resource unavailable') + empty('No matching record', 'This resource is not in the released list.');
@@ -972,16 +1001,58 @@ function branch(depth, kind, key, next, icon) {
   return () => syllabus('', rows => {
     const n = walk(rows, depth);
     if (!n) return missing();
+    const links = group(n.rows, key).map((g, i) => ({ book: depth === 1 ? bookOf(g.items[0]) : '', html: nav(icon, esc(g.name), flatTopic(g.items) && next === 'topic' ? '' : `${g.items.length} entr${g.items.length > 1 ? 'ies' : 'y'}`, next, `${arg}|${i}`) }));
     return title(kind, esc(n.names[depth - 1]), n.names.slice(0, -1).map(esc).join(' · ')) +
-      list(...group(n.rows, key).map((g, i) => nav(icon, esc(g.name), `${g.items.length} entr${g.items.length > 1 ? 'ies' : 'y'}`, next, `${arg}|${i}`)));
+      group(links, 'book').map(b => (b.items[0].book ? sec(esc(b.name)) : '') + list(...b.items.map(x => x.html))).join('');
   });
 }
 
+/* The syllabus may end at the topic (owner, 24 Dec 2026): then the topic page itself holds what a subtopic page would. */
+const flatTopic = items => items.length === 1 && !String(items[0].Subtopic || '').trim();
+const taughtCard = x => card((bookOf(x) ? kv('Book', esc(bookOf(x))) : '') + kv('Taught in class', taughtText(x.Canonical_Topic_ID)) + kv('Syllabus ID', txt(x.Canonical_Topic_ID))) + note('This is what was taught in class, not your own learning. Your learning is in Progress.');
+const leafButtons = x => buttons(btn('All study resources', "openPage('resourceList')", 'secondary'), reportBtn('Report a problem', `Topic: ${x.Subtopic || x.Topic} (${x.Canonical_Topic_ID})`));
+
 const catalogue = r => [
-  ...(r.classNotes || []).map(n => ({ head: n.Subject, sub: [String(n.Date || '').slice(0, 10), n.Topic], kind: 'Class notes', url: n.Class_Notes_URL, ref: n.Note_Ref, id: n.Note_Ref })),
-  ...(r.plannerResources || []).map(p => ({ head: p.topic, sub: [p.subject, p.resourceType].concat(p.updated ? ['Updated link'] : []), kind: p.resourceType, url: p.url, id: p.resourceId }))
+  ...(r.classNotes || []).map(n => ({ head: n.Subject, subject: n.Subject, sub: [String(n.Date || '').slice(0, 10), n.Topic], kind: 'Class notes', url: n.Class_Notes_URL, ref: n.Note_Ref, id: n.Note_Ref })),
+  ...(r.plannerResources || []).map(p => ({ head: p.topic, subject: p.subject, sub: [p.subject, p.resourceType].concat(p.updated ? ['Updated link'] : []), kind: p.resourceType, url: p.url, ref: p.fileRef, id: p.resourceId }))
 ];
+const siteOf = url => { try { const u = new URL(url), on = d => u.hostname === d || u.hostname.endsWith('.' + d);
+  return u.protocol !== 'https:' ? '' : on('youtube.com') || on('youtu.be') ? 'YouTube' : /(^|\.)classplus(app)?\./.test(u.hostname) ? 'Classplus' : on('drive.google.com') ? 'Google Drive' : 'Web page'; } catch (e) { return ''; } };
 const RESOURCES = ['resources', 'getResourceCatalogue'];
+/* DEC-03H: released material whose topic name is exactly this one ("Chapter › Subtopic" matches on the subtopic or the whole name).
+ * The same name in two subjects cannot be told apart here, so nothing is picked. */
+const sameName = v => String(v || '').trim().replace(/\s+/g, ' ').toLowerCase();
+/* Material of a topic (level 2) or subtopic (level 3) opened from the syllabus. `place` is [subject, chapter, topic, subtopic], `rows` the whole tree.
+ * "Chapter › Name" must name this chapter or topic. A bare name used elsewhere in the subject belongs to nobody, so it is not shown. */
+function topicNotes(level, place, rows, r) {
+  const name = sameName(place[level]), subj = sameName(place[0]), key = level === 3 ? 'Subtopic' : 'Topic';
+  const spots = new Set(rows.filter(x => sameName(x.Subject) === subj && sameName(x[key]) === name).map(x => [x.ChapterName, level === 3 ? x.Topic : ''].map(sameName).join('|')));
+  const hits = catalogue(r).map((x, i) => [x, i]).filter(([x]) => {
+    const of = sameName(x.subject), parts = String((x.kind === 'Class notes' ? x.sub[1] : x.head) || '').split('›').map(sameName), last = parts.pop();
+    if (!name || !of || !(of.includes(subj) || subj.includes(of)) || last !== name) return false;
+    return parts.length ? parts.every(p => place.slice(0, level).map(sameName).includes(p)) : spots.size === 1;
+  });
+  return hits.length ? list(...hits.map(([x, i]) => nav('file', txt(x.head), x.sub.map(v => txt(v)).join(' · '), 'resource', i))) : '';
+}
+/* The chapter a released item belongs to, by the same name rule as topicNotes; '' when none or more than one fits. */
+function chapterOf(x, tree) {
+  const of = sameName(x.subject), parts = String((x.kind === 'Class notes' ? x.sub[1] : x.head) || '').split('›').map(sameName), last = parts.pop();
+  if (!of || !last) return '';
+  const fits = new Set(tree.filter(r => {
+    const subj = sameName(r.Subject), names = [r.ChapterName, r.Topic, r.Subtopic].map(sameName);
+    return subj && (of.includes(subj) || subj.includes(of)) && names.includes(last) && parts.every(p => names.includes(p));
+  }).map(r => String(r.ChapterName || '').trim()));
+  return fits.size === 1 ? [...fits][0] : '';
+}
+function reviseList(topic, r) {
+  const names = [sameName(topic), sameName(String(topic || '').split('›').pop())].filter(Boolean);
+  const topicOf = x => x.kind === 'Class notes' ? x.sub[1] : x.head, subjectOf = x => x.kind === 'Class notes' ? x.head : x.sub[0];
+  const hits = catalogue(r).map((x, i) => [x, i]).filter(([x]) => names.includes(sameName(topicOf(x))));
+  const one = new Set(hits.map(([x]) => sameName(subjectOf(x)))).size === 1;
+  return (one ? list(...hits.map(([x, i]) => nav('file', txt(x.head), x.sub.map(v => txt(v)).join(' · '), 'resource', i)))
+    : note(hits.length ? 'This topic name is used in more than one subject. Choose from the full list.' : 'No material is released for this topic yet.')) +
+    buttons(btn('Study resources', "openPage('resourceList')", 'secondary'));
+}
 
 /* Class notes have no address (owner decision 14 Dec 2026): the server hands over the file, which is
  * held in memory for this visit only. */
@@ -1016,7 +1087,7 @@ window.cgOpenSolution = () => {
   const r = (cache.get(ARCHIVE[0]) || {}).value, x = r && dppPick(r);
   if (x) openReader('Solution', () => fetchFile(`solution:${x.p.packageId}:${x.p.version}:${x.q.qid}:${x.p.date}`, 'getPrivateDppSolution', Object.assign(solutionAsk(x.p, x.q), { document: true })));
 };
-const noteView = () => buttons(btn('Open class note', 'cgOpenNote()'));
+const noteView = x => buttons(btn(x.kind === 'Class notes' ? 'Open class note' : 'Open file', 'cgOpenNote()'));
 
 /* Daily MCQ. The questions are the server's issued set and only the server grades them. */
 const DAILY = ['daily', 'getDailyQuestion'];
@@ -1025,12 +1096,17 @@ const issued = q => (Array.isArray(q) ? q : []).filter(x => x && x.qid && x.pack
 let quiz = null;
 const blanks = () => quiz.picks.filter((p, i) => p === null && !quiz.results[i]).length;
 const clock = () => { const now = Date.now(); quiz.secs[quiz.i] += (now - quiz.since) / 1000; quiz.since = now; };
+const quizBack = () => buttons(isRecoveryPack(quiz.pack) ? btn('Back to recovery', "openPage('recovery')", 'secondary') : btn('Return to Practice', "go('practice')", 'secondary'));
 const noAttempt = () => title('PRACTICE', 'No active attempt') + none('No active attempt', 'Start today’s issued set from Practice.') + buttons(btn('Practice', "go('practice')"));
-window.cgQuizReset = () => { quiz = null; CGNet.session.del('cg-quiz'); CGNet.pending.put('answers', []); };
+window.cgQuizReset = () => { forgetQuiz(); CGNet.pending.put('answers', []); };
 /* CG-16: picks survive a reload, and answers not yet confirmed by the server stay in an outbox
  * (this tab only) that is resent when the connection returns. The server keeps the first attempt. */
 const QUIZ_KEY = 'cg-quiz';
-const saveQuiz = () => { if (quiz) CGNet.session.set(QUIZ_KEY, JSON.stringify({ pack: quiz.pack, picks: quiz.picks, secs: quiz.secs, results: quiz.results })); };
+/* A recovery test keeps its own place, so taking one never drops a daily set in hand. */
+const isRecoveryPack = pack => /^RECOVERY_/.test(String(pack || ''));
+const quizKey = pack => CGNet.mine(QUIZ_KEY + (isRecoveryPack(pack) ? '-recovery' : ''));
+const forgetQuiz = () => { quiz = null; CGNet.session.del(CGNet.mine(QUIZ_KEY)); CGNet.session.del(CGNet.mine(QUIZ_KEY + '-recovery')); };
+const saveQuiz = () => { if (quiz) CGNet.session.set(quizKey(quiz.pack), JSON.stringify({ pack: quiz.pack, picks: quiz.picks, secs: quiz.secs, results: quiz.results })); };
 let flushing = false;
 const graded = r => r && !r.error && typeof r.isCorrect === 'boolean' && Number.isInteger(r.correctOptionIndex);
 const dropPending = item => CGNet.pending.put('answers', CGNet.pending.list('answers').filter(x => x.qid !== item.qid || x.packageId !== item.packageId));
@@ -1081,20 +1157,39 @@ async function flushAnswers() {
   } catch (e) { /* stays in the outbox; tried again on the next reconnect or open */ }
   flushing = false;
   if (sent) {
-    for (const k of ['attempts', 'progress', 'revision', 'dashboard']) cache.delete(k);
+    for (const k of ['attempts', 'progress', 'revision', 'dashboard', 'trend', 'recovery']) cache.delete(k);
     if (quiz && quiz.results.every((x, i) => x || quiz.picks[i] === null)) { quiz.done = true; quiz.error = ''; }
     saveQuiz(); notify(sent === 1 ? 'Your saved answer was sent.' : `Your ${sent} saved answers were sent.`); render(false);
   }
 }
 window.addEventListener('online', () => flushAnswers());
-window.cgStartQuiz = () => {
-  const items = issued((cache.get('daily') || {}).value);
+window.cgStartQuiz = () => openQuiz(issued((cache.get('daily') || {}).value));
+/* DEC-03F/03H: a check on one missed topic. Asked for only on the tap, because the server issues the questions. */
+const indiaToday = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+const recoveryTest = { key: '', busy: false, error: '' };
+const RECOVERY_REFUSED = { NOT_ENOUGH_QUESTIONS: 'The test for this topic is not ready yet. Your teacher has been told.',
+  RETEST_NOT_OPEN: 'This retest is not open yet.', NO_OPEN_RECOVERY_TASK: 'This topic has no open recovery task.' };
+window.cgRecoveryTest = async i => {
+  const x = (((cache.get('recovery') || {}).value) || [])[i];
+  if (!x || recoveryTest.busy) return;
+  Object.assign(recoveryTest, { key: x.subtopicKey, busy: true, error: '' }); render(false);
+  let items = null;
+  try { items = issued((await call('getRecoveryTest', { subtopicKey: x.subtopicKey })).questions); if (!items.length) recoveryTest.error = RECOVERY_REFUSED.NOT_ENOUGH_QUESTIONS; }
+  catch (e) {
+    const no = (e && e.body) || {};
+    recoveryTest.error = (no.error === 'RETEST_NOT_OPEN' && no.opensOn ? `This test opens on ${when(no.opensOn)}.` : RECOVERY_REFUSED[no.error]) || 'The test did not start. ' + CGNet.asError(e).message;
+  }
+  recoveryTest.busy = false;
+  if (page !== 'recoveryDetail') return;
+  if (items && items.length) openQuiz(items); else render(false);
+};
+function openQuiz(items) {
   if (!items.length) return;
   if (!quiz || quiz.pack !== items[0].packageId) {
     const blank = v => items.map(() => v);
     quiz = { pack: items[0].packageId, items, i: 0, picks: blank(null), secs: blank(0), results: blank(null), since: Date.now(), sending: false, confirm: false, error: '', done: false };
     try {
-      const kept = JSON.parse(CGNet.session.get(QUIZ_KEY) || 'null');
+      const kept = JSON.parse(CGNet.session.get(quizKey(quiz.pack)) || 'null');
       if (kept && kept.pack === quiz.pack && kept.picks.length === items.length) Object.assign(quiz, { picks: kept.picks, secs: kept.secs, results: kept.results });
     } catch (e) { /* nothing kept */ }
     /* DR-06: answers the server already recorded (another device, or a cleared phone) show as done. */
@@ -1102,7 +1197,7 @@ window.cgStartQuiz = () => {
     quiz.done = quiz.results.every(Boolean);
   }
   openPage(quiz.done ? 'result' : 'quiz');
-};
+}
 window.cgPick = k => {
   if (!quiz || quiz.done || quiz.sending || quiz.results[quiz.i]) return;
   quiz.picks[quiz.i] = k; quiz.confirm = false; saveQuiz(); render(false);
@@ -1147,7 +1242,7 @@ async function submit(confirmed) {
     saveQuiz();
     if (failed !== null) throw failed && failed.error ? CGNet.classify(failed.error, failed) : new CGNet.CGError('UNKNOWN', 'no grade');
     run.done = true;
-    for (const k of ['attempts', 'progress', 'revision', 'dashboard']) cache.delete(k);
+    for (const k of ['attempts', 'progress', 'revision', 'dashboard', 'trend', 'recovery']) cache.delete(k);
   } catch (e) {
     const err = CGNet.asError(e);
     run.error = err.retry || err.kind === 'UNCONFIRMED' ? err.message + ' Your answers are kept on this phone and are sent again when the connection returns.' : err.message;
@@ -1160,7 +1255,7 @@ async function submit(confirmed) {
 const DOUBTS = ['doubts', 'getMyDoubts'];
 const PRIVACY = ['myPrivacy', 'getMyPrivacy'];
 const PURPOSE = { AI_DOUBT: 'AI doubt answers', AI_EVALUATION: 'AI answer checking', PROMOTIONAL: 'Offers and promotions', ALUMNI_COMMS: 'Alumni messages' };
-const PURPOSE_TEXT = { AI_DOUBT: 'Lets an AI service read your typed doubts to suggest an answer. The feature itself is currently disabled.',
+const PURPOSE_TEXT = { AI_DOUBT: 'Lets an AI service read your typed doubts to suggest an answer. It works only when AI is part of your plan.',
   AI_EVALUATION: 'Lets an AI service check your written answers. The feature itself is currently disabled.',
   PROMOTIONAL: 'Lets the institute send you course offers and promotions.', ALUMNI_COMMS: 'Lets the institute contact you after your course ends.' };
 const consentLabel = c => !c ? 'Not chosen' : c.decision === 'GRANTED' ? `Allowed${c.subject === 'GUARDIAN' ? ' by guardian' : ''}` : c.decision === 'WITHDRAWN' ? 'Withdrawn' : txt(c.decision);
@@ -1175,12 +1270,20 @@ const markFor = (e, p) => (e.records || []).find(r => r.testId && r.testId === p
 /* UIL: the five tab roots keep the approved Student V4 layout and show only server data. */
 const gridMenu = (...items) => `<div class="menuGrid">${items.map(([ic, label, act]) => `<button onclick="${act}"><span class="tile">${I(ic)}</span><span>${label}</span></button>`).join('')}</div>`;
 /* A tab draws as soon as the verified record is known; other figures fill in when their read returns. */
-const tab = (kicker, head, draw) => { const b = (load(...BOOT) || {}).value; return b && b.bound && b.student ? draw(b.student) : asStudent(title(kicker, head), () => ''); };
+/* Not named `tab`: that is the page's own current main tab, which the Telegram Back button check reads. */
+const tabScreen = (kicker, head, draw) => { const b = (load(...BOOT) || {}).value; return b && b.bound && b.student ? draw(b.student) : asStudent(title(kicker, head), () => ''); };
 const later = (key, action) => { const v = (load(key, action) || {}).value; return { v, wait: v ? '' : (cache.get(key) || {}).error ? 'Unavailable' : 'Loading…' }; };
 /* The timetable stores days as 'Mon'..'Sun'; the first three letters also match a full name. */
 const WEEK = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 const dayKey = v => String(v || '').trim().slice(0, 3).toLowerCase();
 /* The next planned slot of the weekly timetable, in institute (IST) time. */
+const istDay = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+/* Dated days from the server already leave out cancelled classes and add moved and extra ones. */
+function nextDated(days) {
+  const today = istDay(), now = new Date().toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const x = days.find(d => !d.off && (d.date > today || (d.date === today && String(d.time) >= now)));
+  return x && { x: Object.assign({ day: when(x.date) }, x), off: x.date === today ? 0 : 1 };
+}
 function nextSlot(slots) {
   const part = o => new Date().toLocaleString('en-GB', Object.assign({ timeZone: 'Asia/Kolkata' }, o));
   const today = WEEK.indexOf(dayKey(part({ weekday: 'long' }))), now = part({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -1193,19 +1296,24 @@ function nextSlot(slots) {
 
 const todayLabel = () => new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }).toUpperCase().replace(',', ' ·');
 function nextClassHero() {
-  const times = later('timetable', 'getMyTimetable'), n = times.v && nextSlot(times.v.slots);
+  const times = later('timetable', 'getMyTimetable'), n = times.v && (times.v.days ? nextDated(times.v.days) : nextSlot(times.v.slots));
   return `<div class="hero"><div class="split"><span class="eyebrow">NEXT CLASS</span>${n ? chip(n.off ? `${txt(n.x.day)} · ${txt(n.x.time)}` : txt(n.x.time)) : ''}</div>` +
     `<h2>${n ? txt(n.x.subject) : times.wait || 'No class planned'}</h2><p class="sub">${n ? `${txt(n.x.topic)} · ${txt(n.x.mode)}` : 'From the published timetable'}</p>` +
     buttons(btn(n ? 'View class plan' : 'View timetable', `openPage('${n ? 'classplan' : 'timetable'}')`)) + '</div>';
+}
+/* DEC-03Q: practice still open with its answer-by time. Asked for only when the timetable says a deadline is in force. */
+function practiceDue() {
+  const on = ((cache.get('timetable') || {}).value || {}).practiceDeadline, r = on && later('practiceDue', 'getMyPracticeDue').v;
+  return (r && r.due || []).map(x => note(`Practice of ${when(x.date)}: ${txt(x.left)} question${x.left === 1 ? '' : 's'} left. Answer by ${byTime(x.answerBy)}${x.afterLeave ? ' (extended because of your leave)' : ''}.`)).join('');
 }
 window.cgCopyCode = async () => {
   const code = String((((cache.get('coins') || {}).value) || {}).referralCode || '');
   try { await navigator.clipboard.writeText(code); notify('Code copied'); } catch { notify('Copy unavailable. Note the code down.'); }
 };
 const wired = {
-  home: () => tab('HOME', 'Your classes', s => {
+  home: () => tabScreen('HOME', 'Your classes', s => {
     const rec = (cache.get('recovery') || {}).value, open = Array.isArray(rec) ? rec.length : 0;
-    return CGPrefs.tip('home') + title(todayLabel(), `Hello, ${txt(s.Student_Name)}`, `Class ${txt(s.Class)} · ${txt(s.Board)} · ${txt(s.Status)}`) + nextClassHero() +
+    return CGPrefs.tip('home') + title(todayLabel(), `Hello, ${txt(s.Student_Name)}`, `Class ${txt(s.Class)} · ${txt(s.Board)} · ${txt(s.Status)}`) + nextClassHero() + practiceDue() +
       sec('Your next actions', "openPage('todayTasks')", 'All tasks') + `<div class="home-actions">${list(
         row('practice', 'Daily MCQ', 'Your issued questions', "go('practice')"),
         nav('file', 'Daily DPP', 'Issued questions', 'dppArchive'),
@@ -1213,7 +1321,7 @@ const wired = {
       gridMenu(['folder', 'Study library', "go('learn')"], ['bell', 'Updates', "openPage('notices')"], ['chat', 'Ask a doubt', "openPage('doubtHub')"], ['wallet', 'Fees & coins', "openPage('accountRecords')"]) +
       buttons(btn('Refresh', 'cgRefresh()', 'secondary'));
   }),
-  learn: () => CGPrefs.tip('learn') + title('LEARN', 'Study Library', 'Find the exact chapter, topic or subtopic') +
+  learn: () => CGPrefs.tip('learn') + title('LEARN', 'Study Library', 'Find the exact chapter or topic') +
     `<button class="search" onclick="openPage('search')">${I('search')}<span class="sub">Search chapters, topics, resources</span></button>` +
     sec('Subjects') + syllabus('<!-- -->', rows => {
       const subjects = group(rows, 'Subject');
@@ -1227,15 +1335,18 @@ const wired = {
   topic: () => syllabus('', rows => {
     const n = walk(rows, 3);
     if (!n) return missing();
+    const flat = flatTopic(n.rows);
     return title('TOPIC', esc(n.names[2]), n.names.slice(0, 2).map(esc).join(' · ')) +
-      list(...n.rows.map((x, i) => nav('learn', txt(x.Subtopic), txt(x.Canonical_Topic_ID), 'subtopic', `${arg}|${i}`)));
+      (flat ? taughtCard(n.rows[0]) : list(...n.rows.map((x, i) => nav('learn', txt(x.Subtopic || x.Topic), txt(x.Canonical_Topic_ID), 'subtopic', `${arg}|${i}`)))) +
+      sec('Notes for this topic') + withData('', [RESOURCES], r => topicNotes(2, n.names, rows, r) || note('No material is released for this topic yet.')) + (flat ? leafButtons(n.rows[0]) : '');
   }),
   subtopic: () => syllabus('', rows => {
     const n = walk(rows, 4), x = n && n.rows[n.leaf];
     if (!x) return missing();
-    return title('SUBTOPIC', txt(x.Subtopic), n.names.map(esc).join(' · ')) +
-      card(kv('Syllabus ID', txt(x.Canonical_Topic_ID))) + note('Classroom coverage and your learning evidence are not connected here.') +
-      buttons(btn('Study resources', "openPage('resourceList')", 'secondary'), btn('Report a problem', "openPage('newTicket')", 'secondary'));
+    return title('SUBTOPIC', txt(x.Subtopic || x.Topic), n.names.map(esc).join(' · ')) +
+      taughtCard(x) + sec('Notes for this subtopic') + withData('', [RESOURCES], r => (topicNotes(3, n.names.concat(x.Subtopic), rows, r) || note('No material is released for this subtopic yet.')) +
+        (whole => whole ? sec('Notes for the whole topic') + whole : '')(topicNotes(2, n.names, rows, r))) +
+      leafButtons(x);
   }),
   practice: () => title('PRACTICE', 'Build understanding', 'Issued work and revision') + withData('<!-- -->', [DAILY], q => {
     const items = issued(q);
@@ -1248,12 +1359,13 @@ const wired = {
     return `<div class="hero"><div class="eyebrow">TODAY’S MCQ</div><h2>Daily concept practice</h2><p class="sub">${items.length} question(s) issued to you</p>${buttons(btn(label, 'cgStartQuiz()'))}</div>`;
   }) + sec('Your work') + gridMenu(['file', 'DPP archive', "openPage('dppArchive')"], ['calendar', 'Exams', "openPage('exams')"],
     ['practice', 'Homework', "openPage('homework')"], ['target', 'Revision', "openPage('revision')"]) +
-    list(nav('refresh', 'Recovery & attempts', 'Retest and review', 'practiceHistory'), nav('chat', 'Doubts & help', 'Teacher support · AI disabled', 'doubtHub')),
+    list(nav('refresh', 'Recovery & attempts', 'Retest and review', 'practiceHistory'), nav('chat', 'Doubts & help', 'Teacher support', 'doubtHub')),
   quiz: () => {
     if (!quiz) return noAttempt();
     if (quiz.done) return wired.result();
     const q = quiz.items[quiz.i], graded = quiz.results[quiz.i], open = blanks();
-    return title('DAILY PRACTICE', `Question ${quiz.i + 1} of ${quiz.items.length}`, txt(q.date, '')) + CGPrefs.timeLine(Number(q.timeLimitMinutes || (quiz.items[0] || {}).timeLimitMinutes) || 0) +
+    return title(isRecoveryPack(quiz.pack) ? 'RECOVERY TEST' : 'DAILY PRACTICE', `Question ${quiz.i + 1} of ${quiz.items.length}`, txt(q.date, '')) + CGPrefs.timeLine(Number(q.timeLimitMinutes || (quiz.items[0] || {}).timeLimitMinutes) || 0) +
+      (q.forYou ? note('Chosen for you, from a topic you found hard.') : '') +
       card(`<h2>${txt(q.question)}</h2><div style="margin-top:14px">${q.options.map((o, k) =>
         `<button class="option ${quiz.picks[quiz.i] === k ? 'selected' : ''}" aria-pressed="${quiz.picks[quiz.i] === k}" ${graded || quiz.sending ? 'disabled' : ''} onclick="cgPick(${k})"><span class="chip">${'ABCD'[k]}</span>${txt(o)}</button>`).join('')}</div>` +
         (graded ? '<p class="sub" role="status">Saved by the server. This answer is locked.</p>' : '')) +
@@ -1263,7 +1375,7 @@ const wired = {
         buttons(btn('Submit answered only', 'cgConfirm()'), btn('Review blank questions', 'cgReview()', 'secondary')) : '') +
       (quiz.error ? `<p class="note" role="alert">Not confirmed: ${esc(quiz.error)} Your choices are kept. Submitting again cannot record a second attempt.</p>` +
         buttons(btn('Submit again', 'cgSubmit()', 'primary', quiz.sending)) : '') +
-      buttons(btn('Return to Practice', "go('practice')", 'secondary'));
+      quizBack();
   },
   result: () => {
     if (!quiz || !quiz.results.some(Boolean)) return noAttempt();
@@ -1273,7 +1385,7 @@ const wired = {
       list(...done.map(([r, i]) => row(r.isCorrect ? 'practice' : 'help', txt(quiz.items[i].question), r.duplicateIgnored ? 'Answered earlier · first attempt counts' : 'Review explanation',
         `openPage('explanation','${i}')`, chip(r.isCorrect ? 'Correct' : 'Wrong', r.isCorrect ? 'good' : 'warn')))) +
       (open ? buttons(btn('Answer blank questions', 'cgReview()')) : '') +
-      buttons(btn('Return to Practice', "go('practice')", 'secondary'));
+      quizBack();
   },
   explanation: () => {
     const i = /^\d+$/.test(arg) ? Number(arg) : -1, r = quiz && quiz.results[i];
@@ -1285,9 +1397,9 @@ const wired = {
       card(`<h2>${txt(q.question)}</h2>${q.options.map((o, k) => kv(letter(k), txt(o))).join('')}`) +
       card(`<p><b>Correct answer: ${letter(r.correctOptionIndex)}</b></p><p>Your answer: ${letter(mine)}</p><p>${txt(r.explanation, 'No explanation was provided.')}</p>` +
         (r.trapAlert ? `<p class="sub">${txt(r.trapAlert)}</p>` : '')) +
-      buttons(btn('Report this question', "openPage('newTicket')", 'secondary'));
+      buttons(btn('Ask a teacher about this', `cgAskAbout(${i})`), reportBtn('Report this question', `Question: ${q.qid}`));
   },
-  progress: () => tab('PROGRESS', 'Your learning journey', () => {
+  progress: () => tabScreen('PROGRESS', 'Your learning journey', () => {
     const att = later('attendance', 'getMyAttendance'), ex = later('exams', 'getMyAssessments'), pr = later('progress', 'getProgress');
     const t = ex.v && (ex.v.records || [])[0];
     const subjects = pr.v ? group(pr.v.chapters || [], 'subject') : [];
@@ -1300,7 +1412,7 @@ const wired = {
         ['progress', 'Results', "openPage('exams')"], ['coin', 'Leaderboard', "openPage('leaderboard')"]) +
       list(nav('refresh', 'Missed class recovery', 'Absences and recovery status', 'recovery'));
   }),
-  profile: () => tab('PROFILE', 'Your account', s => title('PROFILE', 'Your account', 'Identity, records and support') +
+  profile: () => tabScreen('PROFILE', 'Your account', s => title('PROFILE', 'Your account', 'Identity, records and support') +
     card(`<div class="row"><div class="avatar">${esc(String(s.Student_Name || '?').trim().charAt(0).toUpperCase())}</div><div class="grow"><h2>${txt(s.Student_Name)}</h2><p class="sub">${txt(s.Roll_No)} · Class ${txt(s.Class)} ${txt(s.Board)}</p>${s.Status ? chip(txt(s.Status), /^active$/i.test(String(s.Status)) ? 'good' : 'warn') : ''}</div></div>`) +
     list(nav('profile', 'Enrollment & identity', 'Verified class and board', 'identity'),
       nav('wallet', 'Fees & receipts', 'Read-only records', 'fees'),
@@ -1309,18 +1421,29 @@ const wired = {
       nav('chat', 'Help & settings', 'Support, appearance and privacy', 'accountSettings'))),
   identity: () => asStudent(title('VERIFIED PROFILE', 'Enrollment history', 'Class and Board are read-only'), s => card(
     kv('Roll number', txt(s.Roll_No)) + kv('Name', txt(s.Student_Name)) + kv('Class', txt(s.Class)) +
-    kv('Board', txt(s.Board)) + kv('Batch', txt(s.Batch_ID)) + kv('Status', txt(s.Status))) + buttons(btn('Request identity correction / rebind', "openPage('newTicket')"))),
+    kv('Board', txt(s.Board)) + kv('Batch', txt(s.Batch_ID)) + kv('Status', txt(s.Status))) + sec('Your enrolments') +
+    withData('<!-- -->', [['enrollments', 'getMyEnrollments']], r => (r.enrollments || []).length
+      ? r.enrollments.map(e => card(`<h3>${txt(e.session)}</h3>` + kv('Class and Board', `${txt(e.classLevel)} · ${txt(e.board)}`) + kv('Batch', txt(e.batchId)) +
+        kv('Period', `${when(e.from)} to ${e.to ? when(e.to) : 'date'}`) + kv('Status', txt(e.status)))).join('')
+      : note('No enrolment periods recorded.')) +
+    buttons(btn('Request identity correction / rebind', "openPage('newTicket')"))),
   accountRecords: () => title('PROFILE', 'Fees & coins') + list(
     nav('wallet', 'Fees', 'Read-only ledger', 'fees'), nav('coin', 'CG Coins & referral', 'Your ledger', 'wallet')),
   notices: () => asStudent(title('INSTITUTE', 'Notices'), s => withData('', [NOTICES(s.Class)], r => {
-    const items = r.notices || [];
-    return items.length ? list(...items.map((n, i) => nav('bell', txt(n.title), when(n.startDate), 'notice', i)))
-      : none('No current notices', 'New notices will appear here.');
+    const items = r.notices || [], past = r.past || [];
+    return (items.length ? list(...items.map((n, i) => nav('bell', txt(n.title), (isNewNotice(n) ? 'New · ' : n.read === false && !openedNotices.has(String(n.id)) ? 'Not opened · ' : '') + when(n.startDate), 'notice', i)))
+      : none('No current notices', 'New notices will appear here.')) +
+      (past.length ? sec('Earlier notices') + list(...past.map((n, i) => nav('bell', txt(n.title), when(n.startDate), 'notice', 'p' + i))) : '');
   })),
   notice: () => asStudent('', s => withData('', [NOTICES(s.Class)], r => {
-    const n = (r.notices || [])[Number(arg)];
-    return n ? title('NOTICE', txt(n.title), when(n.startDate)) + card(`<p>${txt(n.body, '')}</p>`)
-      : missing();
+    const at = /^(p?)(\d+)$/.exec(arg), n = at && ((at[1] ? r.past : r.notices) || [])[Number(at[2])];
+    if (!n) return missing();
+    if (!openedNotices.has(String(n.id))) {
+      openedNotices.add(String(n.id));
+      if (n.read === false) call('markNoticeRead', { id: n.id }).catch(() => openedNotices.delete(String(n.id)));
+    }
+    return title('NOTICE', txt(n.title), when(n.startDate)) + card(`<p>${txt(n.body, '')}</p>`) +
+      (Object.prototype.hasOwnProperty.call(NOTICE_OPENS, n.opens) ? buttons(btn('Open ' + NOTICE_OPENS[n.opens], `openPage('${n.opens}')`)) : '');
   })),
   fees: () => withData(title('FINANCE', 'Fees', 'Read-only · no payment action'), [['fees', 'getStudentFeeLedger']], f => {
     if (!f.hasLedgerRows) return none('No fee ledger yet', 'No fee entries are recorded for you. Ask the office for your balance.');
@@ -1332,9 +1455,9 @@ const wired = {
   }),
   wallet: () => withData(title('CG COINS', 'Your coin wallet', 'Own history'), [['coins', 'getReferralStatus']], r => {
     const w = r.wallet || {};
-    return `<div class="hero"><div class="eyebrow">AVAILABLE COINS</div><div class="big">${txt(w.balance)}</div><p class="sub">${w.redemptionActive === true ? 'Redemption is handled by the office' : 'Redemption disabled'}</p></div>` +
-      `<div class="grid2">${stat('Earned', txt(w.earned))}${stat('Redeemed', txt(w.redeemed))}</div>` +
-      list(nav('coin', 'Transaction history', 'Earnings, redemptions and reversals', 'walletHistory'), nav('profile', 'Referral', 'Your code and referrals', 'referral'));
+    return `<div class="hero"><div class="eyebrow">STUDY COINS</div><div class="big">${txt(w.studyCoins)}</div><p class="sub">For attendance and study. They count for your class leaderboard, not for fees.</p></div>` +
+      card(`<div class="eyebrow">REFERRAL CREDIT</div><h2>${rupees(w.referralCreditRs)}</h2><p class="sub">For friends who joined. The office uses it for your tuition fee${w.monthlyLimitRs > 0 ? `, at most ${rupees(w.monthlyLimitRs)} in one month` : ''}. It cannot be taken as cash.</p>`) +
+      list(nav('coin', 'Leaderboard', 'Top ten of your class this month', 'leaderboard'), nav('coin', 'Transaction history', 'Earnings, use and reversals', 'walletHistory'), nav('profile', 'Referral', 'Your code and referrals', 'referral'));
   }),
   walletHistory: () => withData(title('CG COINS', 'Transaction history'), [['coins', 'getReferralStatus']], r => {
     const h = (r.wallet || {}).history || [];
@@ -1345,11 +1468,14 @@ const wired = {
         `<div class="split tiny"><span>${x.ref ? txt(x.ref) : ''}</span><span>${x.balanceAfter === undefined || x.balanceAfter === '' ? '' : 'Balance ' + txt(x.balanceAfter)}</span></div></div>`; }).join('')) : none('No matching activity', 'Choose another history filter.'));
   }),
   referral: () => withData(title('REFER & EARN', 'Invite a learner', 'Reward conditions and your own referral history'), [['coins', 'getReferralStatus']], r => {
-    const p = r.pendingReferrals || [], w = r.wallet || {};
+    const p = r.pendingReferrals || [], w = r.wallet || {}, t = r.rewardsOn === true && r.terms, rs = coins => rupees(coins * w.coinValueRs);
     return card(`<div class="eyebrow">YOUR REFERRAL CODE</div><h2>${txt(r.referralCode)}</h2>` + (r.referralCode ? buttons(btn('Copy code', 'cgCopyCode()')) : ''), 'hero') +
-      `<div class="grid2">${stat('Coin balance', txt(w.balance, '0'), 'All CG Coins')}${stat('Pending', p.length, 'Referral records')}</div>` +
+      `<div class="grid2">${stat('Referral credit', rupees(w.referralCreditRs), 'For tuition fee')}${stat('Friends recorded', p.length, 'With your code')}</div>` +
+      sec('How it works') + (t ? card(kv('You get', rs(t.referrerCoins)) + kv('Your friend gets', rs(t.welcomeCoins)) + kv('Your friend must pay in total', `at least ${rupees(t.minPaymentRs)}`) + kv('Waiting time after that', `${txt(t.coolingDays)} days`) +
+        kv('Friends in one session', `up to ${txt(t.maxReferrals)}`) + (w.monthlyLimitRs > 0 ? kv('Used in one month', `at most ${rupees(w.monthlyLimitRs)}`) : '')) +
+        note('Your friend must give your code when they first ask about joining. Sir checks each referral before the credit is given. If the friend leaves or the payment is cancelled before that, there is no credit. A later change of these amounts does not change a friend already recorded. If you have paid for 3 or 12 months, Sir decides how your credit is used. Unused credit ends when you leave the coaching.')
+        : card('<p>Referral rewards are not running now.</p>')) +
       sec('Your referral activity') + (p.length ? card(p.map(x => kv(`${txt(x.status)} · ${when(x.capturedAt)}`, txt(x.statusReason, ''))).join('')) : none('No referrals yet', 'Referrals recorded against your code appear here.')) +
-      sec('How eligibility works') + card('<p>Verified referral → valid admission → qualifying payment → cooling and fraud checks → approved allocation. The applicable policy version governs the actual reward.</p>') +
       note('Other students’ names, payments and contacts stay private.');
   }),
   recovery: () => withData(title('SMART HYBRID RECOVERY', 'Missed class recovery'),
@@ -1359,9 +1485,9 @@ const wired = {
         (v.length ? card(`<div class="eyebrow">YOUR RECOVERY</div><h2>${v.length} recovery record${v.length > 1 ? 's' : ''}</h2>` +
           `<p class="sub">Review approved resources → independent evidence → targeted retest</p>` + buttons(btn('View recovery plan', "openPage('recoveryDetail','0')")), 'hero') : '') +
         sec('Missed classes') +
-        (m.length ? m.map((x, i) => card(`<h2>${txt(x.subject)}</h2><p class="sub">${when(x.date)} · ${txt(x.topic)} · ${x.status === 'L' ? 'Late' : 'Absent'}</p>` +
-          chip(x.watched ? 'Recording marked watched' : x.recordingAvailable ? 'Recording available' : 'No recording yet', x.watched ? 'good' : 'warn') +
-          (x.recordingAvailable ? buttons(btn('Watch recording', `cgRecording(${i})`) + (x.watched ? '' : btn('Mark recording watched', `cgWatched(${i})`, 'secondary'))) : ''))).join('')
+        (m.length ? m.map((x, i) => card(`<h2>${txt(x.subject)}</h2><p class="sub">${when(x.date)} · ${txt(x.topic)} · ${x.status === 'L' ? 'Late' : 'Absent'}</p>` + ((x.activities || []).length ? `<p class="sub">Done in class: ${txt(x.activities.join(', '))}</p>` : '') +
+          chip(x.watched ? 'Recording marked watched' : x.recordingAvailable ? 'Recording available' + (x.recordingOn ? ' · ' + txt(x.recordingOn) : '') : 'No recording yet', x.watched ? 'good' : 'warn') +
+          (x.recordingAvailable ? buttons(btn('Watch recording', `cgRecording(${i})`) + (x.watched ? '' : btn('Mark recording watched', `cgWatched(${i})`, 'secondary'))) : x.topic ? buttons(btn('Notes for this topic', `openPage('resourceList','missed:${i}')`, 'secondary')) : ''))).join('')
           : none('No missed classes', 'No absence is waiting for recovery.')) +
         sec('Recovery status') + (v.length ? v.map((x, i) => card(`<h2>${txt(x.topic || x.subtopicKey)}</h2>${kv('Status', txt(x.status))}${kv('Next retest', when(x.nextRetestDue))}` +
           buttons(btn('View recovery detail', `openPage('recoveryDetail','${i}')`, 'secondary')))).join('')
@@ -1383,29 +1509,42 @@ const wired = {
     const x = /^\d+$/.test(arg) && Array.isArray(rec) && rec[Number(arg)];
     if (!x) return missing();
     const val = v => v === '' || v === null || v === undefined ? 'Not recorded' : txt(String(v));
-    return title('RECOVERY SUBTOPIC', txt(x.topic || x.subtopicKey), 'Academic recovery · attendance is unchanged') +
+    return title('RECOVERY TOPIC', txt(x.topic || x.subtopicKey), 'Academic recovery · attendance is unchanged') +
       card(kv('Status', val(x.status)) + kv('Topic reference', val(x.topicKey)) + kv('Opened on', when(x.date)) +
         kv('Reason', val(x.reason)) + kv('Source', val(x.source)) +
         kv('Evidence score', x.evidencePct === '' || x.evidencePct === undefined ? 'Not recorded' : txt(String(x.evidencePct)) + '%') +
         kv('Enough evidence', val(x.adequateCoverage)) + kv('Unsuccessful retests', val(x.failCount)) + kv('Next retest', when(x.nextRetestDue))) +
-      note('Recovery is cleared by your daily question results or a teacher check.') +
+      sec('What to revise') + withData('', [RESOURCES], r => reviseList(x.topic, r)) +
+      (/^(PENDING|RETEST_ASSIGNED)$/.test(x.status) && x.subtopicKey && x.subtopicKey !== 'ACTIVE_SUBTOPIC'
+        ? sec('Check this topic') + (x.status === 'RETEST_ASSIGNED' && String(x.nextRetestDue || '') > indiaToday()
+          ? note(`Your retest opens on ${when(x.nextRetestDue)}.`)
+          : note('A short test on this topic only. The first answer to each question counts.') +
+            (recoveryTest.error && recoveryTest.key === x.subtopicKey ? `<p class="note" role="alert">${esc(recoveryTest.error)}</p>` : '') +
+            buttons(btn(recoveryTest.busy ? 'Opening…' : 'Take recovery test', `cgRecoveryTest(${Number(arg)})`, 'primary', recoveryTest.busy))) : '') +
+      note('Recovery is cleared by this test, your daily question results or a teacher check.') +
       buttons(btn('Back to recovery', "openPage('recovery')", 'secondary'));
   }),
   resourceList: () => {
+    if (/^missed:\d+$/.test(arg)) return withData('', [['missed', 'getMissedClasses'], RESOURCES], (m, r) => {
+      const x = (Array.isArray(m) ? m : [])[Number(arg.slice(7))];
+      return x ? title('LEARN', txt(x.topic), `${txt(x.subject)} · ${when(x.date)}`) + reviseList(x.topic, r) : missing();
+    });
     const kind = { 'Class notes': k => k === 'Class notes', 'Chapter notes': k => k !== 'Class notes' && /note/i.test(k), Videos: k => /video/i.test(k) }[arg];
     return withData(title('LEARN', kind ? arg : 'Study resources', 'Released for your class'), [RESOURCES], r => {
       const items = catalogue(r).map((x, i) => [x, i]).filter(([x]) => !kind || kind(String(x.kind)));
-      return items.length ? list(...items.map(([x, i]) => nav('file', txt(x.head), x.sub.map(v => txt(v)).join(' · '), 'resource', i)))
-        : none('Nothing released yet', 'Published resources for your class appear here.');
+      const soon = (r.scheduled || []).filter(x => !kind || kind(String(x.resourceType)));
+      return (items.length ? list(...items.map(([x, i]) => nav('file', txt(x.head), x.sub.map(v => txt(v)).join(' · '), 'resource', i)))
+        : none('Nothing released yet', 'Published resources for your class appear here.')) +
+        (soon.length ? sec('Opens later') + card(soon.map(x => kv([x.topic, x.subject].filter(Boolean).map(v => txt(v)).join(' · '), byTime(x.opensAt))).join('')) : '');
     });
   },
   resource: () => withData('', [RESOURCES], r => {
     const x = /^\d+$/.test(arg) && catalogue(r)[Number(arg)];
     if (!x) return missing();
     return title('RESOURCE', txt(x.head), x.sub.map(v => txt(v)).join(' · ')) +
-      card(kv('Type', txt(x.kind)) + (x.ref ? noteView() : `<p>${link(x.url, 'Open resource')}</p>`)) +
+      card(kv('Type', txt(x.kind)) + (x.ref || !siteOf(x.url) ? '' : kv('Opens in', siteOf(x.url))) + (x.ref ? noteView(x) : `<p>${link(x.url, 'Open resource')}</p>`)) +
       (x.id ? buttons(btn('Check your understanding', `openPage('conceptCheck','${Number(arg)}')`, 'secondary')) : '') +
-      buttons(btn('Report a problem', "openPage('newTicket')", 'secondary'));
+      buttons(reportBtn('Report a problem', `Resource: ${[x.head].concat(x.sub).join(', ')}`));
   }),
   access: () => asStudent(title('ENTITLEMENTS', 'Your access', 'As reported by the server'), s =>
     withData('', [['capabilities', 'getCapabilities']], c =>
@@ -1421,10 +1560,10 @@ const wired = {
         buttons(btn('Report a problem', "openPage('newTicket')", 'secondary'))),
   support: () => title('SUPPORT', 'Support') + list(nav('chat', 'Report a problem', 'Sent to the institute', 'newTicket')) + note('Past ticket history is not connected yet.'),
   newTicket: () => {
-    const t = ticket;
+    const t = ticket, about = aboutLine();
     return title('NEW SUPPORT REQUEST', 'Describe the issue') + (t.id
       ? card(`<h2>Report received</h2>${kv('Reference', esc(t.id))}<p class="sub">${t.already ? 'This report was already open; no duplicate was created.' : 'Saved by the server.'}</p>`) + buttons(btn('Write another report', 'cgNewReport()', 'secondary'))
-      : card(`<label for="cg-issue">What went wrong?</label><textarea id="cg-issue" rows="5" maxlength="1000" oninput="cgDraft(this.value)">${esc(t.draft)}</textarea>` +
+      : (about ? card(kv('About', esc(about)) + buttons(btn('Remove', 'cgReportGeneral()', 'secondary'))) : '') + card(`<label for="cg-issue">What went wrong?</label><textarea id="cg-issue" rows="5" maxlength="1000" oninput="cgDraft(this.value)">${esc(t.draft)}</textarea>` +
         (t.error ? `<p class="note" role="alert">Not confirmed: ${esc(t.error)} Your text is kept. Sending again will not create a duplicate.</p>` : '') +
         buttons(btn(t.sending ? 'Sending…' : 'Send report', 'cgSend()', 'primary', t.sending))));
   }
@@ -1440,18 +1579,53 @@ const ATT = read('attendance', 'getMyAttendance'), EXAMS = read('exams', 'getMyA
 const screen = (head, wants, draw) => () => withData(head, wants, draw);
 const one = (kind, head, want, pick, draw, gone = missing) => () => withData('', [want], r => { const x = pick(r); return x ? draw(x, r) : gone(); });
 const cap = v => { v = String(v || ''); return v ? v[0].toUpperCase() + v.slice(1) : ''; };
-const score = x => x.marks === null || x.maxMarks === null ? 'Not recorded' : `${txt(x.marks)} / ${txt(x.maxMarks)}`;
+/* The state is the server's: this phone's clock decides nothing. */
+const testState = x => ({ UPCOMING: ['Upcoming'], ACTIVE: ['In progress', 'good'], AWAITING_MARKS: ['Awaiting marks'], CANCELLED: ['Cancelled', 'warn'] })[x.state] || ['Not known'];
+const score = x => x.absent ? 'Absent' : x.marks === null || x.maxMarks === null ? 'Not recorded' : `${txt(x.marks)} / ${txt(x.maxMarks)}`;
 const accuracy = c => !c.hasData ? 'Not attempted' : !c.sufficientData ? 'Insufficient data' : `${txt(c.accuracy)}% correct`;
+/* DEC-04G: first answers against latest answers, per topic. The original result is never replaced. */
+function improvement() {
+  const all = ((later('trend', 'getMasteryTrend').v || {}).subtopics || []), ready = all.filter(x => x.comparable), rest = all.length - ready.length;
+  if (!all.length) return '';
+  const n = x => Number(x.windowSize) || 0;
+  return sec('Your improvement') + (ready.length ? card(ready.map(x => kv(txt(x.subtopic || x.topic), `${txt(x.originalPct)}% → ${txt(x.latestPct)}%`)).join('')) + note(`Your first ${n(ready[0])} answers in a topic compared with your latest ${n(ready[0])}.`) : '') +
+    (rest ? note(`${rest} ${ready.length ? 'more ' : ''}topic${rest > 1 ? 's' : ''} will show here after ${n(all[0]) * 2} answers.`) : '');
+}
+/* SUI-15: attended (present or late) out of marked classes for each subject. Leave does not count against the student. */
+function bySubject(records) {
+  const named = group(records.filter(x => x.subject), 'subject').sort((p, q) => String(p.name).localeCompare(String(q.name))), rest = records.filter(x => !x.subject).length;
+  if (!named.length) return '';
+  const line = l => { const leave = l.filter(x => x.status === 'excused').length;
+    return `Attended ${l.filter(x => x.status === 'present' || x.status === 'late').length} of ${l.length - leave}${leave ? ` · ${leave} on leave` : ''}`; };
+  return sec('By subject') + card(named.map(g => kv(esc(g.name), line(g.items))).join('') + (rest ? kv('Subject not recorded', `${rest} record${rest > 1 ? 's' : ''}`) : ''));
+}
 let attFilter = 'All', feeKind = 'All', coinKind = 'All';
 /* Wallet history types as the server writes them (referral.gs). */
+/* The words come from the amounts the server uses now, so they always match. An activity set to 0 is not shown. */
+const COIN_RULES = [['present', 'Present in class', 'once a day'], ['setDone', 'All daily questions answered on time', 'once a day, right or wrong'], ['rightAnswer', 'Each right answer', 'first try, on time'],
+  ['fastBonus', 'Fast right answer', 'extra'], ['classActivity', 'Good work in class', ''], ['mystery', 'Case study solved', 'first try'], ['recovery', 'Missed-class work passed', 'once for each class']];
+function coinBoard(b) {
+  if (!b.on) return none('Not started yet', 'The class leaderboard starts when study coins start.');
+  const me = b.me || {}, top = b.top || [], rules = b.rules || {};
+  return `<div class="hero"><div class="eyebrow">YOUR PLACE</div><div class="big">${txt(me.rank)}</div><p class="sub">${txt(me.coins, '0')} coin${me.coins === 1 ? '' : 's'} this month.${me.needed > 0 ? ` ${txt(me.needed)} more to reach the top ten.` : ''}</p></div>` +
+    (top.length ? card(top.map(x => kv(`${txt(x.rank)}. ${txt(x.name)}${x.isMe ? ' (you)' : ''}`, txt(x.coins))).join('')) : none('Nobody has coins yet', 'The first coins of this month appear here.')) +
+    sec('How to get coins') + card(COIN_RULES.filter(([k]) => rules[k] > 0).map(([k, name, how]) => kv(name + (k === 'classActivity' ? ` · most ${txt(rules.classActivityMonthMax)} a month` : how ? ' · ' + how : ''), txt(rules[k]))).join('')) +
+    note('Starts again every month. Only the first ten names are shown, as first name and initial. Only you see your own place below ten. Referral credit does not count. New coins can take ten minutes to show.');
+}
 const COIN_KINDS = { Earned: ['EARNED', 'REFERRAL_REWARD', 'REFERRAL_WELCOME'], Redeemed: ['REDEEMED'], Reversed: ['REFERRAL_REVERSAL'] };
 window.cgFeeFilter = v => { feeKind = v; render(false); };
 window.cgWalletFilter = v => { coinKind = v; render(false); };
 window.cgAttendanceFilter = v => { attFilter = v; render(false); };
 /* Only these ledger columns are shown; accounts, actor and hashes stay hidden. */
 const LEDGER = ['Entry_ID', 'Timestamp', 'Cycle', 'Charge_Code', 'Type', 'Amount_Rs', 'Mode', 'Ref_Entry', 'Reason', 'Integrity'];
-const entryCard = x => card(LEDGER.filter(k => x[k] !== undefined && x[k] !== '' && x[k] !== 'NA').map(k => kv(k.replace(/_/g, ' '), k === 'Amount_Rs' ? rupees(x[k]) : txt(x[k]))).join(''));
-const entryRow = (x, i) => nav('wallet', `${txt(x.Type)} · ${rupees(x.Amount_Rs)}`, `${txt(x.Entry_ID)} · ${when(x.Timestamp)}`, x.Ref_Entry && x.Ref_Entry !== 'NA' ? 'feeAdjustment' : 'receipt', i);
+const entryCard = x => card(LEDGER.filter(k => x[k] !== undefined && x[k] !== '' && x[k] !== 'NA').map(k => kv(k.replace(/_/g, ' '), k === 'Amount_Rs' ? rupees(x[k]) : k === 'Type' ? esc(entryWord(x)) : k === 'Reason' ? txt(String(x[k]).replace(/\s*req:\S+/g, '').trim()) : txt(x[k]))).join(''));
+/* Entry types as the server's ledger writes them (fee_service.gs, fee_billing.gs), in plain words. */
+const isPayment = x => ['PAYMENT', 'FEE_PAYMENT', 'ADMISSION_PAYMENT'].includes(x.Type), isUndo = x => ['REVERSAL', 'PAYMENT_REVERSAL'].includes(x.Type);
+const isBill = x => ['FEE_BILL', 'FEE_CHARGE', 'LATE_FEE'].includes(x.Type);
+const ENTRY_WORD = { FEE_PAYMENT: 'Payment', ADMISSION_PAYMENT: 'Admission payment', PAYMENT_REVERSAL: 'Payment reversed', FEE_BILL: 'Fee bill', FEE_CHARGE: 'Charge', FEE_CHANGE_UP: 'Correction, added', FEE_CHANGE_DOWN: 'Correction, taken off' };
+const entryWord = x => ENTRY_WORD[x.Type] || cap(String(x.Type || '').replace(/_/g, ' ').toLowerCase());
+const replaced = x => (/(?:^|\W)replaces:([\w-]+)/.exec(String(x.Reason || '')) || [])[1] || null;
+const entryRow = (x, i) => nav('wallet', `${esc(entryWord(x))} · ${rupees(x.Amount_Rs)}`, `${txt(x.Entry_ID)} · ${when(x.Timestamp)}`, x.Ref_Entry && x.Ref_Entry !== 'NA' ? 'feeAdjustment' : 'receipt', i);
 /* Held figures are not the same as none recorded: say so. */
 const held = x => !!x.integrity && x.integrity.verified === false && !(x.ledger || []).length;
 const underReview = () => none('Fee record under review', 'Your figures cannot be confirmed right now. Please contact the office.');
@@ -1459,10 +1633,17 @@ const ledgerScreen = (head, draw) => screen(title('FINANCE', head, 'Read-only ·
 const dppPick = r => { const [i, j, more] = String(arg).split('|'); const p = at(r.packages, i), q = p && at(p.questions, j); return q && more === undefined ? { p, q } : null; };
 /* A record with nothing to open: the approved row without the button and chevron. */
 const fact = (ic, h, sub, extra = '') => `<div class="rowitem"><span class="tile">${I(ic)}</span><span class="grow"><h3>${h}</h3><span class="sub">${sub}</span></span>${extra}</div>`;
+const changeText = x => x.off ? x.off.replace(/\d{4}-\d\d-\d\d/, d => when(d)) : x.note;
+const datedList = s => list(...s.map(x => fact('calendar', [when(x.date), txt(x.time), txt(x.subject), changeText(x) && esc(changeText(x))].filter(Boolean).join(' · '), `${txt(x.topic)} · ${txt(x.mode)}`)));
 const slotList = s => list(...s.map(x => fact('calendar', `${txt(x.day)} · ${txt(x.time)} · ${txt(x.subject)}`, `${txt(x.topic)} · ${txt(x.mode)}`)));
 let found = '';
 let foundKind = 'All';
 window.cgSearchKind = k => { foundKind = k; window.cgSearch(); };
+const ANY_SUBJECT = 'All subjects';
+let foundSubject = ANY_SUBJECT;
+let foundChapter = '';
+window.cgSearchSubject = k => { foundSubject = k; foundChapter = ''; window.cgSearch(); };
+window.cgSearchChapter = k => { foundChapter = k; window.cgSearch(); };
 window.cgSearch = () => {
   const el = document.querySelector('#q'), out = document.querySelector('#results');
   if (!el || !out) return;
@@ -1471,27 +1652,35 @@ window.cgSearch = () => {
   const hit = v => String(v).toLowerCase().includes(q);
   const all = catalogue((cache.get('resources') || {}).value || {}).map((x, i) => [x, i]);
   /* A type becomes a chip only when it is plain words: it is written into the button's action. */
-  const kinds = [...new Set(all.map(([x]) => String(x.kind)).filter(k => /^[A-Za-z0-9 -]+$/.test(k)))];
+  const chips = f => [...new Set(all.map(([x]) => String(x[f] || '').trim()).filter(k => /^[A-Za-z0-9 -]+$/.test(k)))];
+  const kinds = chips('kind'), subjects = chips('subject'), ofSubject = v => foundSubject === ANY_SUBJECT || String(v || '').trim() === foundSubject;
   if (!kinds.includes(foundKind)) foundKind = 'All';
-  const files = all.filter(([x]) => (foundKind === 'All' || String(x.kind) === foundKind) && (!q || hit(`${x.head} ${x.sub.join(' ')} ${x.kind}`)));
-  const tree = ((cache.get('syllabus') || {}).value || {}).items || [], rows = [];
+  if (!subjects.includes(foundSubject)) foundSubject = ANY_SUBJECT;
+  const tree = ((cache.get('syllabus') || {}).value || {}).items || [], rows = [], chapterFor = new Map();
+  if (foundSubject !== ANY_SUBJECT) all.forEach(([x, i]) => { if (ofSubject(x.subject)) chapterFor.set(i, chapterOf(x, tree)); });
+  const chapters = [...new Set(chapterFor.values())].filter(Boolean).sort();
+  if (!chapters.includes(foundChapter)) foundChapter = '';
+  const files = all.filter(([x, i]) => ofSubject(x.subject) && (!foundChapter || chapterFor.get(i) === foundChapter) && (foundKind === 'All' || String(x.kind) === foundKind) && (!q || hit(`${x.head} ${x.sub.join(' ')} ${x.kind}`)));
   if (q && foundKind === 'All') group(tree, 'Subject').forEach((a, i) => group(a.items, 'ChapterName').forEach((b, j) => group(b.items, 'Topic').forEach((c, k) => c.items.forEach((x, n) => {
-    if (hit(`${x.Subtopic} ${x.Topic}`)) rows.push(nav('learn', txt(x.Subtopic), `${txt(a.name)} · ${txt(c.name)}`, 'subtopic', `${i}|${j}|${k}|${n}`));
+    if (ofSubject(a.name) && (!foundChapter || b.name.trim() === foundChapter) && hit(`${x.Subtopic || ''} ${x.Topic}`)) rows.push(flatTopic(c.items) ? nav('learn', txt(c.name), `${txt(a.name)} · ${txt(b.name)}`, 'topic', `${i}|${j}|${k}`) : nav('learn', txt(x.Subtopic || x.Topic), `${txt(a.name)} · ${txt(c.name)}`, 'subtopic', `${i}|${j}|${k}|${n}`));
   }))));
   files.forEach(([x, i]) => rows.push(nav('file', txt(x.head), x.sub.map(v => txt(v)).join(' · '), 'resource', i)));
   out.innerHTML = (kinds.length ? filters(['All', ...kinds], foundKind, 'cgSearchKind') : '') +
+    (subjects.length > 1 ? filters([ANY_SUBJECT, ...subjects], foundSubject, 'cgSearchSubject') : '') +
+    (chapters.length ? `<label class="label" for="foundChapter">Chapter</label><select id="foundChapter" class="search" onchange="cgSearchChapter(this.value)"><option value="">All chapters</option>${chapters.map(c => `<option value="${esc(c)}" ${c === foundChapter ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>` : '') +
     (files.length ? note(`${files.length} matching resource${files.length === 1 ? '' : 's'}`) : '') +
-    (rows.length ? list(...rows.slice(0, 40)) : q ? none('No match', 'Nothing in your published syllabus or resources matches.') : '');
+    (rows.length ? list(...rows.slice(0, 40)) + (rows.length > 40 ? note('Only the first 40 are shown. Type a word or choose a subject to narrow the list.') : '')
+      : q || foundKind !== 'All' || foundSubject !== ANY_SUBJECT ? none('No match', 'Nothing in your published syllabus or resources matches.') : '');
 };
 
 Object.assign(wired, {
-  todayTasks: () => tab('TODAY', 'Today’s learning plan', s => {
+  todayTasks: () => tabScreen('TODAY', 'Today’s learning plan', s => {
     const home = later('dashboard', 'getHomeDashboard'), att = later('attendance', 'getMyAttendance'), d = home.v, t = d && d.todaySubtopic;
-    const marked = att.v ? (att.v.records || []) : null, due = d ? Number(d.revisionDueCount) || 0 : null;
+    const a = att.v, due = d ? Number(d.revisionDueCount) || 0 : null;
     return title(todayLabel(), 'Today’s learning plan', `Class ${txt(s.Class)} · ${txt(s.Board)} · ${txt(s.Status)}`) + nextClassHero() +
-      `<div class="grid2">${stat('Attendance', marked ? `${marked.filter(x => x.status === 'P').length} / ${marked.length}` : att.wait, 'Present of marked classes')}` +
+      `<div class="grid2">${stat('Attendance', a ? (a.total ? `${txt(a.counts.present)} / ${txt(a.total)}` : '—') : att.wait, 'Present of marked classes')}` +
       `${stat('Revision', due === null ? home.wait : due, 'Questions due')}</div>` +
-      card(kv('Current class topic', t ? `${txt(t.subject)} · ${txt(t.subtopic)}` : d ? 'Not recorded' : home.wait)) +
+      card(kv('Current class topic', t ? `${txt(t.subject)} · ${txt(t.topic)}` : d ? 'Not recorded' : home.wait)) +
       sec('Your next actions') + list(nav('practice', 'Daily practice', 'Your issued questions', 'practice'), nav('file', 'Daily DPP', 'Issued questions', 'dppArchive'),
         nav('target', 'Revision', due === null ? 'Questions due' : `${due} question(s) due`, 'revision'), nav('help', 'Missed class recovery', 'Absences', 'recovery'),
         nav('bell', 'Notices', 'From the institute', 'notices'));
@@ -1499,18 +1688,26 @@ Object.assign(wired, {
   learningPlan: () => title('LEARN', 'Your learning plan') + list(nav('refresh', 'Missed classes', 'Your recorded absences', 'recovery'), nav('target', 'Diagnostic & backlog', 'Mid-session backlog', 'diagnostic'), nav('shield', 'Resource access', 'As reported by the server', 'access')),
   practiceHistory: () => title('PRACTICE', 'Review and recover') + list(nav('file', 'My notebook', 'Mistakes, notes and favourites', 'notebook'), nav('refresh', 'Missed class recovery', 'Recovery records', 'recovery'), nav('progress', 'Attempt history', 'Results by day', 'attempts')),
   attempts: screen(title('PRACTICE HISTORY', 'Your attempts', 'Recorded by the server'), [read('attempts', 'getMyAttempts')], r => (r.days || []).length
-    ? list(...r.days.map(d => fact('practice', txt(d.date), `${txt(d.correct)} of ${txt(d.total)} correct · ${d.source === 'offline' ? 'Offline test (marks entered by your teacher)' : 'Online'}`, chip(`${txt(d.correct)}/${txt(d.total)}`, Number(d.correct) === Number(d.total) ? 'good' : 'warn')))) : none('No attempts yet', 'Answered questions appear here.')),
+    ? list(...r.days.map(d => fact('practice', txt(d.date), `${txt(d.correct)} of ${txt(d.total)} correct · ${d.source === 'offline' ? 'Offline test (marks entered by your teacher)' : 'Online'}${Number(d.late) > 0 ? ` · ${txt(d.late)} after the deadline` : ''}`, chip(`${txt(d.correct)}/${txt(d.total)}`, Number(d.correct) === Number(d.total) ? 'good' : 'warn')))) : none('No attempts yet', 'Answered questions appear here.')),
   revision: screen(title('TARGETED REVISION', 'Focus on weak topics', 'From your recorded revision queue'), [read('revision', 'getMyRevision')], r => (r.items || []).length
     ? list(...r.items.map(x => fact('target', txt(x.question), `${txt(x.chapter)} · ${txt(x.topic)} · Next review ${when(x.nextReview)}`, chip(txt(x.status), 'warn')))) : none('Nothing due', 'No revision item is recorded.')),
-  exams: screen(title('ASSESSMENTS', 'Exam centre', 'Recorded test results'), [EXAMS], r => note('Upcoming tests are not recorded here.') + ((r.records || []).length
-    ? list(...r.records.map((x, i) => row('check', `${txt(x.testType)} · ${txt(x.subject)}`, when(x.date), `openPage('examDetail','${i}')`, chip(score(x))))) : none('No results recorded', 'Marks appear after your teacher records them.')) +
+  exams: screen(title('ASSESSMENTS', 'Exam centre', 'Recorded test results'), [EXAMS], r => (!r.scheduled ? note('Upcoming tests are not recorded here.') : r.scheduled.length ? sec('Planned tests') +
+    list(...r.scheduled.map((x, i) => row('calendar', `${txt(x.testType)} · ${txt(x.subject)}`, `${when(x.date)} · ${txt(x.startTime)}–${txt(x.endTime)}`, `openPage('examDetail','s${i}')`, chip(...testState(x))))) + sec('Results') : note('No test is planned for your batch.')) + ((r.records || []).length
+    ? list(...r.records.map((x, i) => row('check', `${txt(x.testType)} · ${txt(x.subject)}`, when(x.date) + (x.corrected ? ' · Corrected' : ''), `openPage('examDetail','${i}')`, chip(score(x))))) : none('No results recorded', 'Marks appear after your teacher records them.')) +
     buttons(btn('Revision plan', "openPage('revision')", 'secondary'))),
-  examDetail: one('ASSESSMENT', 'Assessment', EXAMS, r => at(r.records), x => title('ASSESSMENT', `${txt(x.subject)} · ${txt(x.testType)}`, when(x.date)) +
-    card(kv('Test reference', txt(x.testId)) + kv('Chapter', txt(x.chapter)) + kv('Marks', score(x))) + buttons(btn('Report a correction', "openPage('newTicket')", 'secondary'))),
-  mastery: screen(title('MASTERY', 'Chapter evidence', 'From your recorded attempts'), [PROG], p => (p.chapters || []).length
-    ? list(...p.chapters.map((c, i) => nav('folder', txt(c.chapterName), `${txt(c.subject)} · ${accuracy(c)}`, 'masteryChapter', i))) : none('Insufficient data', 'No chapter evidence is recorded.')),
+  examDetail: one('ASSESSMENT', 'Assessment', EXAMS, r => /^s\d+$/.test(arg) ? at(r.scheduled, arg.slice(1)) : at(r.records), x => x.state ? title('PLANNED TEST', `${txt(x.subject)} · ${txt(x.testType)}`, when(x.date)) +
+    card(kv('State', testState(x)[0]) + kv('Time', `${txt(x.startTime)}–${txt(x.endTime)}`) + kv('Chapter', txt(x.chapter)) + kv('Full marks', txt(x.maxMarks))) +
+    (x.compulsory && x.state !== 'CANCELLED' ? note('Compulsory test. A missed test is recorded as absent and has no second sitting.') : '') + note('Held in class. Your teacher records the marks.') : title('ASSESSMENT', `${txt(x.subject)} · ${txt(x.testType)}`, when(x.date)) +
+    card(kv('Test reference', txt(x.testId)) + kv('Chapter', txt(x.chapter)) + kv('Marks', score(x)) + (x.corrected ? kv('First recorded', score({ ...x, marks: x.firstMarks, absent: x.firstMarks === null })) : '') +
+    kv('Class average', x.classAveragePct === null || x.classAveragePct === undefined ? 'Shown when enough students have marks' : `${txt(x.classAveragePct)}%`)) + (x.feedback ? sec('Teacher’s feedback') + card(`<p>${txt(x.feedback)}</p>`) : '') + buttons(reportBtn('Report a correction', `Test: ${x.testId}, ${x.date}`))),
+  mastery: screen(title('MASTERY', 'Chapter evidence', 'From your recorded attempts'), [PROG], p => ((p.chapters || []).length
+    ? list(...p.chapters.map((c, i) => nav('folder', txt(c.chapterName), `${txt(c.subject)} · ${accuracy(c)}`, 'masteryChapter', i))) : none('Insufficient data', 'No chapter evidence is recorded.')) + improvement()),
   masteryChapter: one('CHAPTER PROGRESS', 'Chapter', PROG, p => at(p.chapters), c => title('CHAPTER PROGRESS', txt(c.chapterName), txt(c.subject)) +
-    card(kv('Evidence', accuracy(c)) + kv('Questions attempted', txt(c.attempted)) + kv('Answered correctly', txt(c.correct)))),
+    card(kv('Evidence', accuracy(c)) + kv('Questions attempted', txt(c.attempted)) + kv('Answered correctly', txt(c.correct))) + syllabus('<!-- -->', rows => {
+      const subjects = group(rows, 'Subject'), i = subjects.findIndex(g => sameName(g.name) === sameName(c.subject));
+      const j = i < 0 ? -1 : group(subjects[i].items, 'ChapterName').findIndex(g => sameName(g.name) === sameName(c.chapterName));
+      return j < 0 ? '' : buttons(btn('Study this chapter', `openPage('chapter','${i}|${j}')`));
+    })),
   readiness: screen(title('EXAM READINESS', 'What needs attention', 'Evidence only · no forecast of board marks'), [READY], r => ((r.subjects || []).length
     ? r.subjects.map(x => { const d = (v, f) => v.status === 'OK' ? f(v) : 'Insufficient data';
       return sec(txt(x.subject)) + card(kv('Syllabus taught', d(x.syllabus, v => `${txt(v.taught)} of ${txt(v.total)} topics`)) +
@@ -1518,14 +1715,14 @@ Object.assign(wired, {
         kv('Retention after a week', d(x.retention, v => `${txt(v.kept)} of ${txt(v.sample)} kept`)) + kv('Typical answer time', d(x.timing, v => `${txt(v.medianSeconds)} sec`)) +
         kv('Latest formal test', d(x.tests, v => `${txt(v.latestPct)}%`))); }).join('')
     : none('Insufficient data', 'No syllabus, practice or test evidence is recorded yet.')) + buttons(btn('Open revision', "openPage('revision')"))),
-  attendance: screen(title('ATTENDANCE', 'Class attendance', 'Subject is not recorded with attendance'), [ATT], a => {
+  attendance: screen(title('ATTENDANCE', 'Class attendance', 'Older records do not name the subject'), [ATT], a => {
     const rows = (a.records || []).map((x, i) => [x, i]).filter(([x]) => attFilter === 'All' || cap(x.status) === attFilter);
-    return `<div class="grid2">${stat('Present', txt(a.counts.present), 'All records')}${stat('Absent', txt(a.counts.absent), 'All records')}</div>` + filters(['All', 'Present', 'Absent', 'Late', 'Excused'], attFilter, 'cgAttendanceFilter') +
-      (rows.length ? list(...rows.map(([x, i]) => row('calendar', when(x.date), x.status === 'late' && x.minutesLate ? `${txt(x.minutesLate)} min late` : '', `openPage('attendanceDetail','${i}')`, chip(esc(cap(x.status)), x.status === 'present' ? 'good' : 'warn')))) : none('No records', 'Nothing matches.'));
+    return `<div class="grid2">${stat('Present', txt(a.counts.present), 'All records')}${stat('Absent', txt(a.counts.absent), 'All records')}</div>` + bySubject(a.records || []) + filters(['All', 'Present', 'Absent', 'Late', 'Excused'], attFilter, 'cgAttendanceFilter') +
+      (rows.length ? list(...rows.map(([x, i]) => row('calendar', when(x.date), [x.subject && txt(x.subject), x.status === 'late' && x.minutesLate && `${txt(x.minutesLate)} min late`, x.leftEarlyAt && `left at ${txt(x.leftEarlyAt)}`, x.absenceReason && `Reason: ${txt(x.absenceReason)}`].filter(Boolean).join(' · '), `openPage('attendanceDetail','${i}')`, chip(esc(cap(x.status)), x.status === 'present' ? 'good' : 'warn')))) : none('No records', 'Nothing matches.'));
   }),
   attendanceDetail: one('ATTENDANCE RECORD', 'Record', ATT, a => at(a.records), x => title('ATTENDANCE RECORD', when(x.date), 'As recorded') +
-    card(kv('Status', esc(cap(x.status))) + kv('Minutes late', txt(x.minutesLate)) + kv('Topic reference', txt(x.topicKey))) +
-    buttons(btn('View recovery', "openPage('recovery')"), btn('Request attendance correction', "openPage('newTicket')", 'secondary'))),
+    card((x.subject ? kv('Subject', txt(x.subject)) : '') + kv('Status', esc(cap(x.status))) + kv('Minutes late', txt(x.minutesLate)) + (x.leftEarlyAt ? kv('Left early', txt(x.leftEarlyAt)) : '') + (x.absenceReason ? kv('Reason', txt(x.absenceReason)) : '') + kv('Topic reference', txt(x.topicKey))) +
+    buttons(btn('View recovery', "openPage('recovery')"), reportBtn('Request attendance correction', `Attendance: ${[x.date, x.subject].filter(Boolean).join(', ')}`))),
   diagnostic: screen(title('ONBOARDING', 'Diagnostic & backlog', 'Mid-session backlog assigned to you'), [RECOVERY], v => {
     const rows = (Array.isArray(v) ? v : []).map((x, i) => [x, i]).filter(([x]) => x.source === 'MID_SESSION_BACKLOG');
     return rows.length ? list(...rows.map(([x, i]) => nav('target', txt(x.topic || x.subtopicKey), txt(x.status), 'recoveryDetail', i))) : none('No backlog assigned', 'No mid-session backlog is recorded for you.');
@@ -1533,6 +1730,7 @@ Object.assign(wired, {
   dppArchive: screen(title('ISSUED PRACTICE', 'DPP archive', 'Exact paired question and solution package'), [ARCHIVE], r => (r.packages || []).length
     ? list(...r.packages.map((p, i) => nav('file', `${txt(p.date)} · ${p.kind === 'WRITTEN' ? 'Written' : 'MCQ'}`, `${p.questions.length} question(s)`, 'dpp', i))) : none('Nothing issued yet', 'Issued papers appear here.')),
   dpp: one('DAILY PRACTICE PAPER', 'Paper', ARCHIVE, r => at(r.packages), p => title('DAILY PRACTICE PAPER', txt(p.date), txt(p.packageId)) +
+    (byTime(p.answerBy) ? note(`Answer by ${byTime(p.answerBy)}. Late answers are accepted and marked late.`) : '') +
     list(...p.questions.map((q, j) => nav('file', txt(q.question), `Question ${j + 1}`, 'dppQuestion', `${arg}|${j}`)))),
   dppQuestion: one('QUESTION PAPER', 'Question', ARCHIVE, dppPick, ({ p, q }) => title('QUESTION PAPER', txt(p.date), txt(q.qid)) +
     card(`<h2>${txt(q.question)}</h2>${(q.options || []).map((o, k) => kv('ABCD'[k], txt(o))).join('')}`) + buttons(btn('View paired solution', `openPage('solution','${esc(arg)}')`))),
@@ -1540,14 +1738,16 @@ Object.assign(wired, {
     [[`solution:${p.packageId}:${p.version}:${q.qid}:${p.date}`, 'getPrivateDppSolution', solutionAsk(p, q)]],
     s => note('Assisted mode · No competitive coins') + card(`<p>${txt(s.answerText, 'No written answer text.')}</p>${kv('Marks', txt(s.marksBreakdown))}${s.commonMistakes ? kv('Common mistakes', txt(s.commonMistakes)) : ''}`) + (s.hasDocument ? buttons(btn('Open solution document', 'cgOpenSolution()')) : ''))),
   noPractice: () => title('TOPIC PRACTICE', 'No issued questions') + none('No issued questions', 'Nothing is issued for this topic.') + buttons(btn('Return to learning library', "go('learn')")),
-  leaderboard: screen(title('ACADEMIC STANDINGS', 'Your standing'), [read('rank', 'getMyRank')], r => r.ranked
-    ? card(kv('Your rank', txt(r.rank)) + kv('Score', txt(r.score))) : none('Not ranked', 'No ranking is recorded for you.')),
+  leaderboard: screen(title('THIS MONTH', 'Class leaderboard', 'Study coins in your class'), [read('board', 'getCoinBoard'), read('rank', 'getMyRank')], (b, r) => coinBoard(b) + sec('Your study rank') + (r.ranked || r.week || r.month
+    ? [['This week', r.week], ['This month', r.month], ['Since April', r.ranked ? r : null]].map(([name, x]) => sec(name) +
+        card(x ? kv('Your rank in your class', txt(x.rank)) + kv('Points', txt(x.score)) : '<p>No rank yet.</p>')).join('') + note('1 point for each daily question you get right first time and on time, plus your offline test marks. Updated every night. Only you see this; equal scores share a rank.') : none('Not ranked', 'Answer your daily questions on time to get a rank. Ranks are updated every night.'))),
   classplan: screen(title('TODAY’S CLASS', 'Planned for today', 'Timetable plan, not a record of a held class'), [TIMES], r => {
     const day = new Date().toLocaleDateString('en-US', { weekday: 'long', timeZone: 'Asia/Kolkata' });
-    const s = (r.slots || []).filter(x => dayKey(x.day) === dayKey(day));
-    return (s.length ? slotList(s) : none('No class planned today', 'The timetable has no slot for today.')) + buttons(btn('View timetable', "openPage('timetable')", 'secondary'));
+    const s = r.days ? r.days.filter(x => x.date === istDay()) : (r.slots || []).filter(x => dayKey(x.day) === dayKey(day));
+    return (s.length ? (r.days ? datedList : slotList)(s) : none('No class planned today', 'The timetable has no slot for today.')) + buttons(btn('View timetable', "openPage('timetable')", 'secondary'));
   }),
-  timetable: screen(title('SCHEDULE', 'Class timetable', 'Planned weekly slots'), [TIMES], r => (r.slots || []).length ? slotList(r.slots) : none('No timetable published', 'Ask the office.')),
+  timetable: screen(title('SCHEDULE', 'Class timetable', 'Planned weekly slots'), [TIMES], r => { const c = (r.days || []).filter(x => x.off || x.note);
+    return ((r.slots || []).length ? slotList(r.slots) : none('No timetable published', 'Ask the office.')) + (c.length ? sec('Changes to the usual week') + datedList(c) : ''); }),
   search: () => syllabus(title('SEARCH', 'Find learning material', 'Your syllabus and released resources'), () => withData('', [RESOURCES], () => {
     setTimeout(window.cgSearch, 0);
     return `<label class="label" for="q">Search library</label><input id="q" class="search" type="search" value="${esc(found)}" oninput="cgSearch()" placeholder="e.g. National Income"><div id="results"></div>`;
@@ -1557,12 +1757,18 @@ Object.assign(wired, {
   privacy: screen(title('ACCOUNT SAFETY', 'Privacy & security'), [read('capabilities', 'getCapabilities'), PRIVACY], (c, pv) => card(kv('Identity binding', 'Resolved by the server') +
     kv('Board and class', 'From your enrollment record') + kv('Features not enabled', txt((c.gatedFeatures || []).join(', ')))) +
     sec('Privacy notice') + card(kv('Approved notice version', pv.noticeVersion ? esc(pv.noticeVersion) : 'Not yet approved') + kv('Consent recording', pv.captureOpen ? 'Open' : 'Not open yet')) +
+    list(nav('file', 'Admission and parent consent form', pv.form ? txt(pv.form.version) : 'Draft, for reading only', 'consentForm')) +
     (pv.minor ? '<div class="notice">You are under 18 (or your date of birth is not recorded). Optional permissions need your parent or guardian, verified by the office.</div>' : '') +
     sec('Optional permissions') + note('Each choice is separate. Nothing is preselected. You can withdraw at any time.') +
     list(...(pv.optionalPurposes || []).map((p, i) => nav('shield', PURPOSE[p] || esc(p), consentLabel((pv.consents || {})[p]), 'consentChoice', i))) +
     sec('Your data rights') + list(...RIGHTS.map((r, i) => nav('file', r[1], r[2], 'dataRight', i))) +
     sec('Your requests') + ((pv.requests || []).length ? list(...pv.requests.map(r => row('file', `${txt(r.type)} · ${txt(r.status)}`, txt(r.requestId), ''))) : none('No requests yet', 'Requests you send appear here with their status.')) +
     buttons(btn('Request account assistance', "openPage('newTicket')", 'secondary'))),
+  /* The owner's file when one is approved, else the draft built into the app. The frame runs no script. */
+  consentForm: screen(title('CONSENT', 'Consent form', 'For you and your parent'), [PRIVACY], pv => pv.form
+    ? card(kv('Version', txt(pv.form.version)) + link(pv.form.url, 'Open the form')) + note('Your parent reads and signs the form at the office.')
+    : '<div class="notice">This is a draft for reading only. Please do not sign it. The office will tell you when the final form is ready.</div>' +
+      `<div class="card"><iframe title="Consent form draft" sandbox="" style="width:100%;height:70vh;border:0;background:#fff" srcdoc="${esc(window.CG_CONSENT_DRAFT || '')}"></iframe></div>`),
   consentChoice: one('PERMISSION', 'Permission', PRIVACY, pv => { const p = at(pv.optionalPurposes); return p ? { p, pv } : null; }, ({ p, pv }) => {
     const cur = (pv.consents || {})[p], cs = consent;
     return title('PERMISSION', PURPOSE[p] || esc(p), consentLabel(cur)) + card(`<p>${PURPOSE_TEXT[p] || ''}</p>` + kv('Current', consentLabel(cur)) + (cur ? kv('Recorded', when(cur.at)) + kv('Notice version', txt(cur.noticeVersion)) : '')) +
@@ -1590,23 +1796,26 @@ Object.assign(wired, {
     card(kv('Status', txt(t.status)) + kv('Reported', txt(t.reportedAt)) + `<p>${txt(t.description)}</p>`)),
   doubtHub: () => title('ACADEMIC HELP', 'Doubts & support', 'Ask about an enrolled subject') + list(
     nav('chat', 'Ask a teacher', 'Typed academic question', 'doubtCompose'), nav('file', 'My doubts', 'Your questions and teacher replies', 'doubtHistory'),
-    row('lock', 'AI tools', 'Red Pen, AI doubts & voice · Disabled', "openPage('ai')", chip('Gated', 'warn')), nav('shield', 'Account support', 'Fees, access and corrections', 'support')),
-  ai: () => title('FEATURE AVAILABILITY', 'AI tools', 'Not enabled for students') +
-    card(kv('Typed AI Doubt Solver', 'Disabled') + kv('Red Pen Check', 'Photo-only workflow · disabled') + kv('Voice doubt', 'Disabled')) +
-    '<div class="notice">Student-facing AI requires verified privacy, consent, provider eligibility and acceptance. No photo or voice is collected.</div>' +
-    buttons(btn('Ask a teacher instead', "openPage('doubtCompose')")),
-  doubtCompose: () => title('ACADEMIC DOUBT', 'Ask a teacher', 'AI answers are disabled') + (doubt.id
+    nav('chat', 'AI help', 'See if AI is part of your plan', 'ai'), nav('shield', 'Account support', 'Fees, access and corrections', 'support')),
+  ai: screen(title('AI HELP', 'AI tools', 'Part of a plan'), [PRIVACY], r => { const a = r.ai || {};
+    return card(kv('Typed doubts', a.doubts ? 'On' : 'Off') + (a.inPlan && a.validUntil ? kv('In your plan until', when(a.validUntil)) : '') + kv('Copy checking', 'Off') + kv('Voice doubts', 'Off')) +
+      `<div class="notice">${a.doubts ? 'AI can make mistakes. Check with your teacher when something looks wrong.' : a.inPlan ? (a.why === 'CONSENT_REQUIRED' ? 'AI is in your plan. It starts after your permission, and your parent\'s if you are under 18, is recorded.' : 'AI is in your plan. It is not started yet.') : 'AI is not part of your plan. Ask the office if you want it.'}</div>` +
+      buttons(btn('Ask a question', "openPage('doubtCompose')")); }),
+  doubtCompose: () => title('ACADEMIC DOUBT', 'Ask a teacher', 'Your teacher replies in the app') + (doubt.ai
+    ? card(`<h2 role="status">AI answer</h2><p><b>${esc(doubt.asked)}</b></p><p>${esc(doubt.ai).replace(/\n/g, '<br>')}</p>`) + note('Written by AI. It can be wrong.') +
+      buttons(btn(doubt.sending ? 'Sending…' : 'Ask my teacher too', 'cgDoubtSend()', 'primary', doubt.sending), btn('Ask another', 'cgNewDoubt()', 'secondary')) + (doubt.error ? `<p class="note" role="alert">Not confirmed: ${esc(doubt.error)}</p>` : '')
+    : doubt.id
     ? card(`<h2 role="status">Saved for your teacher</h2>${kv('Reference', esc(doubt.id))}${doubt.already ? '<p class="sub">This question was already waiting. No duplicate was created.</p>' : ''}`) +
       buttons(btn('My questions', "openPage('doubtHistory')"), btn('Ask another', 'cgNewDoubt()', 'secondary'))
-    : card(`<label class="label" for="doubtSubject">Your enrolled subject</label><select id="doubtSubject" class="search" onchange="cgDoubtDraft('subject',this.value)">${SUBJECTS.map(x => `<option ${doubt.subject === x ? 'selected' : ''}>${x}</option>`).join('')}</select>` +
-        `<label class="label" for="doubtTopic">Topic (optional)</label><input id="doubtTopic" class="search" maxlength="100" placeholder="e.g. Fixed capital" value="${esc(doubt.topic)}" oninput="cgDoubtDraft('topic',this.value)">` +
+    : (aboutQ() ? card(kv('About this question', esc(doubt.about)) + buttons(btn('Remove', 'cgNewDoubt(true)', 'secondary'))) : '') + card((aboutQ() ? '' : `<label class="label" for="doubtSubject">Your enrolled subject</label><select id="doubtSubject" class="search" onchange="cgDoubtDraft('subject',this.value)">${SUBJECTS.map(x => `<option ${doubt.subject === x ? 'selected' : ''}>${x}</option>`).join('')}</select>` +
+        `<label class="label" for="doubtTopic">Topic (optional)</label><input id="doubtTopic" class="search" maxlength="100" placeholder="e.g. Fixed capital" value="${esc(doubt.topic)}" oninput="cgDoubtDraft('topic',this.value)">`) +
         `<label class="label" for="doubtQuestion">Question</label><textarea id="doubtQuestion" class="search" rows="4" maxlength="500" placeholder="What are you finding difficult?" oninput="cgDoubtDraft('question',this.value)">${esc(doubt.question)}</textarea>`) +
       (doubt.error ? `<p class="note" role="alert">Not confirmed: ${esc(doubt.error)} Your question is kept. Sending the same text again does not create a duplicate.</p>` : '') +
-      buttons(btn(doubt.sending ? 'Sending…' : 'Send to teacher', 'cgDoubtSend()', 'primary', doubt.sending)) + note('Saved in the app for your teacher. No message is sent from this screen.')),
+      buttons(btn(doubt.sending ? 'Sending…' : 'Send to teacher', 'cgDoubtSend()', 'primary', doubt.sending), !aboutQ() && myAi() ? btn('Ask AI', 'cgDoubtSend(true)', 'secondary', doubt.sending) : '') + note('Send to teacher saves your question in the app for your teacher.')),
   doubtHistory: screen(title('ACADEMIC DOUBTS', 'My questions', 'As recorded by the server'), [DOUBTS], r => buttons(btn('New question', "openPage('doubtCompose')")) + ((r.doubts || []).length
     ? list(...r.doubts.map((d, i) => row('chat', txt(d.subject), txt(d.question), `openPage('doubtDetail','${i}')`, chip(doubtState(d), d.teacherReply ? 'good' : 'warn')))) : none('No questions yet', 'Questions you send to your teacher appear here.'))),
   doubtDetail: one('ACADEMIC QUESTION', 'Question', DOUBTS, r => at(r.doubts), d => title('ACADEMIC QUESTION', txt(d.subject), txt(d.id)) +
-    card(kv('Status', doubtState(d)) + kv('Asked', txt(niceDate(d.askedAt))) + `<p>${txt(d.question)}</p>`) +
+    card(kv('Status', doubtState(d)) + kv('Asked', txt(niceDate(d.askedAt))) + (d.aboutQuestion ? kv('About this question', esc(d.aboutQuestion)) : '') + `<p>${txt(d.question)}</p>`) +
     (d.teacherReply ? sec('Teacher reply') + card(`<p>${esc(d.teacherReply)}</p>${kv('Replied', txt(niceDate(d.repliedAt)))}`) : note('No reply yet.')) +
     buttons(btn('My questions', "openPage('doubtHistory')", 'secondary')),
     () => title('ACADEMIC QUESTION', 'Question') + empty('Question unavailable', 'Return to your question history.', "openPage('doubtHistory')", 'My questions')),
@@ -1627,27 +1836,30 @@ Object.assign(wired, {
   fees: screen(title('FINANCE', 'Fees & receipts', 'Read-only · no payment action'), [FEES], f => {
     if (held(f)) return underReview();
     if (!f.hasLedgerRows) return none('No fee ledger yet', 'No fee entries are recorded for you. Ask the office for your balance.');
-    const d = f.pendingDues || {}, l = f.ledger || [];
-    const undone = new Set(l.filter(x => x.Type === 'REVERSAL').map(x => x.Ref_Entry));
-    const paid = l.map((x, i) => ({ x, i })).filter(e => e.x.Type === 'PAYMENT' && !undone.has(e.x.Entry_ID))
+    const d = f.pendingDues || {}, bills = f.bills || [], l = f.ledger || [];
+    const undone = new Set(l.filter(isUndo).map(x => x.Ref_Entry));
+    const paid = l.map((x, i) => ({ x, i })).filter(e => isPayment(e.x) && !undone.has(e.x.Entry_ID))
       .sort((a, b) => String(b.x.Timestamp).localeCompare(String(a.x.Timestamp)))[0];
     return (d.known ? card(`<div class="eyebrow">OUTSTANDING</div><div class="big">${d.isPending ? rupees(d.amount) : 'Nothing pending'}</div>` +
       (d.isPending ? `<p class="sub">Due ${when(d.dueDate)}</p>` : ''), 'hero') : note('Pending dues are not confirmed by the ledger. Ask the office.')) +
       gridMenu(['file', 'Payment history', "openPage('feeHistory')"], ['calendar', 'Monthly allocation', "openPage('feeMonths')"],
         ['wallet', 'Reconciliation', "openPage('feeTotals')"], ['file', 'Prior sessions', "openPage('pastFees')"]) +
+      (bills.length ? sec('Your bills') + card(bills.map(b => kv(`${esc(b.name)} · ${when(b.dueDate)}`, `${b.amountINR < 0 ? '− ' : ''}${rupees(Math.abs(b.amountINR))}` + (b.amountINR > 0 ? (b.unpaidINR > 0 ? ` · ${rupees(b.unpaidINR)} to pay` : ' · paid') : ''))).join('')) : '') +
       sec('Latest payment') + (paid ? list(entryRow(paid.x, paid.i)) : note('No current payment in the ledger.')) +
       list(nav('chat', 'Report payment issue', 'Correction request', 'newTicket'));
   }),
   feeHistory: ledgerScreen('Payment history', l => {
+    const kinds = l.some(isBill) ? ['All', 'Payments', 'Bills', 'Adjustments'] : ['All', 'Payments', 'Adjustments'], kindOf = x => isPayment(x) ? 'Payments' : isBill(x) && kinds.length === 4 ? 'Bills' : 'Adjustments';
     // 'Coins used' and 'Partial' are not offered: the ledger read carries neither.
-    const keep = l.map((x, i) => ({ x, i })).filter(e => feeKind === 'All' || (e.x.Type === 'PAYMENT') === (feeKind === 'Payments'));
-    return filters(['All', 'Payments', 'Adjustments'], feeKind, 'cgFeeFilter') + (keep.length ? list(...keep.map(e => entryRow(e.x, e.i))) : none('No matching activity', 'Choose another history filter.'));
+    const keep = l.map((x, i) => ({ x, i })).filter(e => feeKind === 'All' || kindOf(e.x) === feeKind);
+    return filters(kinds, feeKind, 'cgFeeFilter') + (keep.length ? list(...keep.map(e => entryRow(e.x, e.i))) : none('No matching activity', 'Choose another history filter.'));
   }),
   feeMonths: ledgerScreen('Entries by month', l => note('Entries are grouped, not totalled.') + group(l.map((x, i) => ({ x, i, Cycle: x.Cycle })), 'Cycle').map(g => sec(esc(g.name)) + list(...g.items.map(e => entryRow(e.x, e.i)))).join('')),
   feeTotals: screen(title('FINANCE', 'Session reconciliation', 'Current session · read-only'), [STATEMENT], st => {
     if (held(st)) return underReview();
     const cur = (st.sessions || [])[0];
-    if (cur) return card(kv('Session', esc(cur.session)) + kv('Billed', rupees(cur.billedINR)) + kv('Settled', rupees(cur.settledINR)) + kv('Outstanding', rupees(cur.outstandingINR), 'total'));
+    const extra = ((st.billing || {}).adjustments || []).map(a => kv(`${cap(String(a.type || '').replace(/_/g, ' ').toLowerCase())} · ${when(a.date)}`, rupees(a.amountINR))).join('') + (st.advanceINR > 0 ? kv('Advance held', rupees(st.advanceINR)) : '') + (st.paymentPromise ? kv('Payment promised by', when(st.paymentPromise.until)) : '');
+    if (cur) return card(kv('Session', esc(cur.session)) + kv('Billed', rupees(cur.billedINR)) + kv('Settled', rupees(cur.settledINR)) + kv('Outstanding', rupees(cur.outstandingINR), 'total')) + (extra ? sec('Discounts, advance and promise') + card(extra) : '');
     if (!st.billing || !st.billing.known) return none('Billing not recorded', 'The office has not recorded a fee agreement for your account yet.');
     return card(kv('Billed', rupees(st.billing.billedINR)) + kv('Settled', rupees(st.settledINR)) + kv('Outstanding', rupees(st.outstandingINR), 'total') + (st.advanceINR > 0 ? kv('Unapplied advance', rupees(st.advanceINR)) : ''));
   }),
@@ -1657,13 +1869,21 @@ Object.assign(wired, {
     return prior.length ? list(...prior.map(s => row('file', esc(s.session), `${rupees(s.settledINR)} settled of ${rupees(s.billedINR)} billed`, "openPage('feeHistory')")))
       : none('No earlier session records', 'Previous-session records appear here once the office enrols you in a new session.');
   }),
-  receipt: one('LEDGER ENTRY', 'Entry', FEES, f => at(f.ledger), x => title('LEDGER ENTRY', txt(x.Type), txt(x.Entry_ID)) + entryCard(x) +
-    note('This is a ledger entry, not an official receipt.') + buttons(btn('Report this entry', "openPage('newTicket')", 'secondary'))),
+  receipt: one('LEDGER ENTRY', 'Entry', FEES, f => at(f.ledger), (x, f) => title('LEDGER ENTRY', esc(entryWord(x)), txt(x.Entry_ID)) + entryCard(x) +
+    (linked => linked.length ? sec('Linked entries') + list(...linked) : '')(f.ledger.map((y, i) => y.Ref_Entry === x.Entry_ID ? entryRow(y, i) : '').filter(Boolean)) +
+    ['Replaces', 'Replaced by'].map((t, back) => (l => l.length ? sec(t) + list(...l) : '')(f.ledger.map((y, i) => (back ? replaced(y) === x.Entry_ID : replaced(x) === y.Entry_ID) ? entryRow(y, i) : '').filter(Boolean))).join('') +
+    note('This is a ledger entry, not an official receipt.') + (isPayment(x) ? buttons(btn('Official receipt', `openPage('officialReceipt','${Number(arg)}')`)) : '') + buttons(reportBtn('Report this entry', `Fee entry: ${x.Entry_ID}`))),
+  /* Own receipt only: the server finds it by number for the signed-in student. The frame runs no script. */
+  officialReceipt: one('RECEIPT', 'Receipt', FEES, f => at(f.ledger), x => !isPayment(x) ? missing() : withData(title('FINANCE', 'Official receipt', txt(x.Entry_ID)), [['receipt_' + x.Entry_ID, 'getMyFeeReceipt', { receiptId: x.Entry_ID }]], r =>
+    `<div class="card"><iframe id="cg-receipt" title="Official receipt" sandbox="allow-modals allow-same-origin" style="width:100%;height:70vh;border:0" srcdoc="${esc(String(r.html || '').replace(/<button[\s\S]*?<\/button>/gi, ''))}"></iframe></div>` +
+    buttons(btn('Print', 'cgPrintReceipt()', 'secondary')) + note('Made by the server from the fee ledger. Opening it changes nothing.'))),
   feeAdjustment: one('LINKED ENTRY', 'Entry', FEES, f => at(f.ledger), (x, f) => {
     const o = f.ledger.findIndex(y => y.Entry_ID === x.Ref_Entry);
-    return title('LINKED ENTRY', txt(x.Type), txt(x.Entry_ID)) + entryCard(x) + (o >= 0 ? list(nav('file', 'Linked original', txt(x.Ref_Entry), 'receipt', o)) : note('No linked original is in your ledger.'));
+    return title('LINKED ENTRY', esc(entryWord(x)), txt(x.Entry_ID)) + entryCard(x) + (o >= 0 ? list(nav('file', 'Linked original', txt(x.Ref_Entry), 'receipt', o)) : note('No linked original is in your ledger.'));
   })
 });
+
+window.cgPrintReceipt = () => { try { const w = document.getElementById('cg-receipt').contentWindow; w.focus(); w.print(); } catch (e) { notify('Printing is not available here.'); } };
 
 /* Privacy (BA-05): one purpose per call, explicit decision, only the server's record id counts as saved. */
 const consent = { purpose: '', sending: false, done: '', error: '' };
@@ -1691,26 +1911,40 @@ window.cgRightSend = async type => {
 };
 
 /* Typed doubts go to a teacher. Only the server's escalation reference counts as sent. */
-const doubt = { subject: SUBJECTS[0], topic: '', question: '', sending: false, id: '', already: false, error: '' };
+const doubt = { subject: SUBJECTS[0], topic: '', question: '', sending: false, id: '', already: false, error: '', qid: '', about: '', ai: '', asked: '' };
+/* Ask AI is offered only when the server says it works for this student. */
+const myAi = () => { const v = (load(...PRIVACY) || {}).value; return !!(v && v.ai && v.ai.doubts); };
 window.cgDoubtDraft = (k, v) => { if (['subject', 'topic', 'question'].includes(k)) doubt[k] = v; };
-window.cgNewDoubt = () => { Object.assign(doubt, { topic: '', question: '', id: '', already: false, error: '' }); render(false); };
-window.cgDoubtSend = async () => {
+window.cgNewDoubt = keep => { Object.assign(doubt, { id: '', already: false, error: '', qid: '', about: '', ai: '', asked: '' }, keep ? {} : { topic: '', question: '' }); render(false); };
+const aboutQ = () => arg === 'about' ? doubt.qid : ''; // a general doubt never carries an old question
+/* LC-13: only the question's ID is sent; the server adds the wording from its own record. */
+window.cgAskAbout = i => { const q = quiz && quiz.items[i]; if (!q) return;
+  Object.assign(doubt, { topic: '', question: '', id: '', already: false, error: '', ai: '', asked: '', qid: String(q.qid), about: String(q.question || '') }); openPage('doubtCompose', 'about'); };
+window.cgDoubtSend = async ai => {
   if (doubt.sending) return;
-  const question = doubt.question.trim(), topic = doubt.topic.trim();
+  const question = doubt.question.trim(), topic = doubt.topic.trim(), qid = aboutQ();
   if (!question) return notify('Write your question first.');
   Object.assign(doubt, { sending: true, error: '' }); render(false);
   try {
-    const r = await call('askDoubt', { question: topic ? `[${topic}] ${question}` : question, subject: doubt.subject });
-    if (r.status !== 'EscalatedToTeacher' || !r.doubtId) throw new Error('The server did not confirm a teacher reference.');
-    Object.assign(doubt, { id: String(r.doubtId), already: !!r.already, topic: '', question: '' });
+    const r = await call('askDoubt', { question: topic && !qid ? `[${topic}] ${question}` : question, subject: doubt.subject, ...(qid ? { questionId: qid } : {}), ...(ai === true ? { useAi: true } : {}) });
+    if (ai === true && r.answer && r.status !== 'EscalatedToTeacher') Object.assign(doubt, { ai: String(r.answer), asked: question }); // the text is kept, so it can still go to the teacher
+    else {
+      if (r.status !== 'EscalatedToTeacher' || !r.doubtId) throw new Error('The server did not confirm a teacher reference.');
+      Object.assign(doubt, { id: String(r.doubtId), already: !!r.already, topic: '', question: '', qid: '', about: '', ai: '', asked: '' });
+    }
     cache.delete('doubts');
   } catch (e) { doubt.error = e.message; }
   doubt.sending = false; render(false);
 };
 
-const ticket = { draft: '', sending: false, id: '', already: false, error: '' };
+const ticket = { draft: '', sending: false, id: '', already: false, error: '', about: '' };
+/* SUI-20: what a report is about. Only a report opened from a record carries it; any other opening of the form does not. */
+const aboutLine = () => arg === 'about' ? ticket.about : '';
+const reportBtn = (label, about) => btn(label, 'cgReport(this)', 'secondary').replace('<button ', () => `<button data-about="${esc(about)}" `);
+window.cgReport = el => { Object.assign(ticket, { about: String(el.dataset.about || '').slice(0, 200), id: '', error: '' }); openPage('newTicket', 'about'); };
+window.cgReportGeneral = () => { ticket.about = ''; render(false); };
 window.cgDraft = v => { ticket.draft = v; };
-window.cgNewReport = () => { Object.assign(ticket, { draft: '', id: '', error: '' }); render(false); };
+window.cgNewReport = () => { Object.assign(ticket, { draft: '', id: '', error: '', about: '' }); render(false); };
 /* NB-01: Notebook. Mistakes come from server grading (first attempt, issued version, shuffle-mapped);
  * favourites and notes are written only through the server, which checks owner and eligibility. */
 const NOTEBOOK = read('notebook', 'getNotebook');
@@ -1769,13 +2003,13 @@ window.cgNotebookNote = () => {
 
 window.cgSend = async () => {
   if (ticket.sending) return;
-  const description = ticket.draft.trim();
-  if (!description) return notify('Write the problem first.');
+  const written = ticket.draft.trim(), about = aboutLine(), description = (about ? `[${about}] ` : '') + written;
+  if (!written) return notify('Write the problem first.');
   Object.assign(ticket, { sending: true, error: '' }); render(false);
   try {
     const r = await call('reportIssue', { category: 'GENERAL', description });
     if (!r.issueId) throw new Error('No reference number came back.');
-    Object.assign(ticket, { id: r.issueId, already: !!r.already, draft: '' });
+    Object.assign(ticket, { id: r.issueId, already: !!r.already, draft: '', about: '' });
     cache.delete('tickets');
   } catch (e) { ticket.error = e.message; }
   ticket.sending = false; render(false);
@@ -1800,7 +2034,7 @@ window.cgCheckSubmit = async () => {
   check.sending = false; render(false);
 };
 Object.assign(wired, {
-  conceptCheck: () => {
+  conceptCheck: () => withData('', [RESOURCES], () => {
     const x = checkTarget();
     if (!x) return missing();
     if (check.id !== x.id) Object.assign(check, { id: x.id, picks: {}, error: '', result: null, sending: false });
@@ -1818,7 +2052,7 @@ Object.assign(wired, {
           `<button class="option ${check.picks[q.checkId] === k ? 'selected' : ''}" aria-pressed="${check.picks[q.checkId] === k}" ${check.sending ? 'disabled' : ''} onclick="cgCheckPick('${esc(q.checkId)}','${k}')"><span class="chip">${k}</span>${txt(q.options[k])}</button>`).join('')}</div>`)).join('') +
         (check.error ? `<p class="note" role="alert">Not confirmed: ${esc(check.error)} Your answers are kept on this screen.</p>` : '') +
         buttons(btn(check.sending ? 'Submitting…' : 'Submit answers', 'cgCheckSubmit()', 'primary', check.sending)));
-  }
+  })
 });
 
 /* The code is held only while typing; it is never cached or shown after the server accepts it. */
@@ -1837,7 +2071,7 @@ window.cgClaim = async () => {
     const r = await call('bindStudentClaimCode', { claimCode });
     if (!r.bound || !r.rollNo) throw new Error('The server did not confirm the link.');
     Object.assign(claim, { draft: '', roll: String(r.rollNo) });
-    cache.clear(); quiz = null; CGNet.session.del(QUIZ_KEY); Object.assign(doubt, { topic: '', question: '', id: '', error: '' }); // another identity: nothing from before is kept
+    cache.clear(); forgetQuiz(); Object.assign(doubt, { topic: '', question: '', id: '', error: '', qid: '', about: '' }); // another identity: nothing from before is kept
   } catch (e) { claim.error = e.message; }
   claim.sending = false; render(false);
 };
@@ -1875,6 +2109,19 @@ for (const key of Object.keys(pages)) delete pages[key];
 for (const key of PROTOTYPE_ONLY) delete protoPages[key];
 for (const key of Object.keys(protoPages)) pages[key] = wired[key] || (LOCAL_ONLY.includes(key) ? protoPages[key] : notConnected);
 for (const key of Object.keys(wired)) pages[key] = wired[key];
+/* SUI-19: after leaving, Home is the student's own records and class work is closed. The server decides who has left and refuses the rest. */
+const hasLeft = () => ((cache.get('boot') || {}).value || {}).role === 'FORMER_STUDENT';
+const leftScreens = {
+  home: () => tabScreen('HOME', 'Your records', s => title('YOUR RECORDS', `Hello, ${txt(s.Student_Name)}`, `Status: ${txt(s.Status)}`) +
+    note('Your course has ended. Your own records stay here and cannot be changed.') +
+    list(nav('calendar', 'Attendance', 'Your class record', 'attendance'), nav('file', 'Test results', 'Your recorded marks', 'exams'),
+      nav('progress', 'Attempt history', 'Your recorded answers', 'attempts'), nav('file', 'My notebook', 'Your notes and favourites', 'notebook'),
+      nav('wallet', 'Fees & receipts', 'Read-only records', 'fees'), nav('profile', 'Enrollment & identity', 'Your enrolment periods', 'identity'),
+      nav('chat', 'Support', 'Ask the institute', 'support'))),
+};
+for (const key of ['learn', 'practice', 'progress', 'todayTasks']) leftScreens[key] = () => title('COURSE ENDED', 'Your course has ended', 'Class work is open to current students only') +
+  buttons(btn('Open your records', "go('home')"), btn('Contact the institute', "openPage('newTicket')", 'secondary'));
+for (const key of Object.keys(leftScreens)) { const current = pages[key]; pages[key] = () => (hasLeft() ? leftScreens[key] : current)(); }
 updateSearch = () => cgSearch();
 report = () => openPage('newTicket');
 blocked = () => false; // the prototype's demo lifecycle switch; real access is decided by the server
@@ -1887,7 +2134,7 @@ if (banner) banner.textContent = cfg.label || 'Staging build • not production'
 const syncTelegram = CGNet.telegram({ isRoot: () => !reader && !stack.length && page === tab, back: () => reader ? reader.close() : back(), retheme: () => { applyTheme(); render(false); } });
 const drawn = render;
 render = function (top) { drawn(top); syncTelegram(); };
-CGNet.lifecycle({ clear: () => { if (reader) reader.close(); cache.clear(); files.forEach(f => f.url && URL.revokeObjectURL(f.url)); files.clear(); quiz = null; CGNet.session.del(QUIZ_KEY); }, redraw: () => render(false) });
+CGNet.lifecycle({ clear: () => { if (reader) reader.close(); cache.clear(); files.forEach(f => f.url && URL.revokeObjectURL(f.url)); files.clear(); forgetQuiz(); }, redraw: () => render(false) });
 go('home');
 flushAnswers();
 })();
