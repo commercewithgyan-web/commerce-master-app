@@ -1894,7 +1894,8 @@ Object.assign(wired, {
   classplan: screen(title('TODAY’S CLASS', 'Planned for today', 'Timetable plan, not a record of a held class'), [TIMES], r => {
     const day = new Date().toLocaleDateString('en-US', { weekday: 'long', timeZone: 'Asia/Kolkata' });
     const s = r.days ? r.days.filter(x => x.date === istDay()) : (r.slots || []).filter(x => dayKey(x.day) === dayKey(day));
-    return (s.length ? (r.days ? datedList : slotList)(s) : none('No class planned today', 'The timetable has no slot for today.')) + buttons(btn('View timetable', "openPage('timetable')", 'secondary'));
+    const n = r.days ? nextDated(r.days) : nextSlot(r.slots); // Home's card opens this page, so the class it named is here too
+    return (s.length ? (r.days ? datedList : slotList)(s) : none('No class planned today', 'The timetable has no slot for today.')) + (n && n.off ? sec('Next class') + (r.days ? datedList : slotList)([n.x]) : '') + buttons(btn('View timetable', "openPage('timetable')", 'secondary'));
   }),
   timetable: screen(title('SCHEDULE', 'Class timetable', 'Planned weekly slots'), [TIMES], r => { const c = (r.days || []).filter(x => x.off || x.note);
     return ((r.slots || []).length ? slotList(r.slots) : none('No timetable published', 'Ask the office.')) + (c.length ? sec('Changes to the usual week') + datedList(c) : '') +

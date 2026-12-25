@@ -2102,7 +2102,7 @@ window.cgRecord = () => {
 /* ============ System ============ */
 views.O23 = () => withData(heading('System settings', 'Owner and admin only'), [['getAppConfig', {}]], c =>
   `<div class="deskgrid"><div>${list(row('settings', 'Versioned policies', 'Status, conflicts, approval', "openPage('O24')"), row('chat', 'Message templates', 'Drafts and activation', "openPage('O25')"), row('users', 'Roles and feature gates', 'Server enforced', "openPage('O26')"))}</div><div>` +
-  list(row('alert', 'Monitoring and audit', 'Health and audit log', "openPage('O27')"), row('chat', 'Failed messages and timers', 'Send again, or stop', "openPage('O83')"), row('file', 'Backup and restore', 'Create a copy; restore disabled', "openPage('O28')"), row('book', 'Academic and operational settings', 'Per-setting editor', "openPage('O37')"), row('settings', 'Desktop sign-in', 'Use OPS on a computer', "openPage('O46')")) + '</div></div>' +
+  list(row('alert', 'Monitoring and audit', 'Health and audit log', "openPage('O27')"), row('chat', 'Failed messages and timers', 'Send again, or stop', "openPage('O83')"), row('file', 'Backup and restore', 'Create a copy; restore disabled', "openPage('O28')"), row('book', 'Academic and operational settings', 'Per-setting editor', "openPage('O37')"), row('settings', 'Desktop sign-in', 'Use OPS on a computer', "openPage('O46')"), ...teacherRow()) + '</div></div>' +
   sec('Governance') + `<div class="deskgrid"><div>${list(row('settings', 'Feature control centre', 'Phases, activation, emergency disable', "openPage('O41')"), row('file', 'Privacy requests and retention', 'Data rights, legal holds, dry run', "openPage('O43')"))}</div><div>${list(row('users', 'Guardian verification and consent', 'Staff-recorded guardian decisions', "openPage('O44')"), row('chat', 'AI for each student', 'On or off, student by student', "openPage('O69')"), row('calendar', 'Controlled pilot', 'Roster and enforcement', "openPage('O45')"))}</div></div>` +
   sec('Your settings') + CGPrefs.settingsCard() +
   sec('Application settings') + table(['Key', 'Value'], Object.entries(c.config || {}).map(([k, v]) => [k, /token|secret|key|password/i.test(k) ? 'Hidden' : v])));
@@ -3651,8 +3651,9 @@ window.cgOnlineClose = () => write({ title: 'Mark this test and show the results
 
 views.O53 = () => heading('More', 'Support and system settings') + list(row('chat', 'Support', 'Issues, corrections and review requests', "openPage('O20')"),
   row('settings', 'System settings', 'Owner and admin configuration', "openPage('O23')"),
-  ...(CGNet.inTelegram() ? [row('users', 'Open Teacher', 'What you save there is real. To come back: More, then Open OPS.', 'cgOpenTeacher()')] : []));
+  ...teacherRow());
 /* The entry page asks the server for the role again, then opens the current Teacher page. Teacher has no desktop sign-in. */
+function teacherRow() { return CGNet.inTelegram() ? [row('users', 'Open Teacher', 'What you save there is real. To come back: More, then Open OPS.', 'cgOpenTeacher()')] : []; }
 window.cgOpenTeacher = () => location.replace('./?app=teacher');
 /* Phone bar: five items, Support and System Settings inside More. Desktop sidebar lists them directly. */
 /* ============ Failed messages and timers, year close, exam support, merging inquiries (S08-FR-004b, S08-FR-004c, S02-FR-003g, S09-FR-002f, S01-FR-001d) ============ */
