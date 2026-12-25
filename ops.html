@@ -534,7 +534,8 @@ function create(safeReads) {
   const isRead = a => (typeof safeReads === 'function' ? safeReads(a) : safeReads.has ? safeReads.has(a) : safeReads.includes(a));
   /* Resend (twice at most) only when safe: the server said nothing was saved, or the call is a read.
    * A write that times out is never resent and never reported as failed: it is UNCONFIRMED. */
-  async function call(action, payload = {}) {
+  /* after: {reads: [{action, payload}], got(results)}. Reads sent along with a save; an older server ignores them. */
+  async function call(action, payload = {}, after = null) {
     if (!cfg.url) throw new CGError('NOT_CONFIGURED');
     const given = proof();
     if (!given) throw new CGError('NO_TELEGRAM');
@@ -545,10 +546,10 @@ function create(safeReads) {
     const first = data && auth === data ? tradeRecord(data) : null;
     const read = isRead(action);
     try {
-      try { return await send(action, payload, auth, read, first); } catch (e) {
+      try { return await send(action, payload, auth, read, first, after); } catch (e) {
         // Refused before anything ran, so sending the same request again is safe, writes included.
         if (!(e.exchange && data && auth === data)) throw e;
-        return await send(action, payload, await trade(data), read);
+        return await send(action, payload, await trade(data), read, null, after);
       }
     } catch (e) {
       if (e.auth) { if (data) keep(null); onAuthFail(e); }
@@ -576,7 +577,7 @@ function trade(data) {
   }
   return trading;
 }
-async function send(action, payload, auth, read, first) {
+async function send(action, payload, auth, read, first, after) {
   const quiet = action === 'readMany'; // loading ahead is not something the user waits for
   for (let attempt = 0, timeouts = 0; ; attempt++) {
     const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), read ? READ_MS : SLOW_WRITES.includes(action) ? WRITE_MS * 3 : WRITE_MS);
@@ -585,7 +586,7 @@ async function send(action, payload, auth, read, first) {
       // text/plain keeps the request "simple": Apps Script cannot answer a CORS preflight.
       if (!quiet) netBusy(1);
       const res = await fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action, payload, initData: auth, ...(first ? { clientKey: first.key } : {}) }), signal: ctl.signal });
+        body: JSON.stringify({ action, payload, initData: auth, ...(first ? { clientKey: first.key } : {}), ...(after && after.reads.length ? { after: after.reads } : {}) }), signal: ctl.signal });
       const text = await res.text();
       try { body = JSON.parse(text); } catch (e) { unusable = true; refused = PLATFORM_REFUSAL.test(text); page = pageTitle(text, res.status); throw e; }
     } catch (e) {
@@ -602,7 +603,11 @@ async function send(action, payload, auth, read, first) {
     if (slow) continue;
     if (first && body && typeof body.tgSession === 'string') keep({ launch: first.launch, key: first.key, token: body.tgSession });
     const busy = body && body.code === 'SERVER_BUSY' && body.retryable === true;
-    if (!unusable && !(busy && attempt < RETRIES)) return unwrap(body);
+    if (!unusable && !(busy && attempt < RETRIES)) {
+      const data = unwrap(body);
+      if (after && Array.isArray(body.after)) after.got(body.after);
+      return data;
+    }
     await new Promise(r => setTimeout(r, RETRY_MS * (attempt + 1) * (1 + Math.random())));
   }
 }
@@ -650,7 +655,7 @@ function ahead({ cache, call, wants, lanes = 1, got: answered = () => {}, refuse
       let value;
       /* Refused: a saved copy must not stay on screen, unless the server was only busy. The tab then asks and explains. */
       try { value = unwrap(got[i]); } catch (e) { if (was && !e.retry) { refused(w[0], e); cache.delete(w[0]); } return; }
-      cache.set(w[0], { t0: Date.now(), at: Date.now(), value });
+      cache.set(w[0], { t0: Date.now(), at: Date.now(), ask: { action: w[1], payload: w[2] || {} }, value });
       answered(w[0], value, was);
     });
   }
@@ -889,7 +894,7 @@ const loadAhead = CGNet.ahead({ cache, call, lanes: 4, wants: () => mainTabs().m
  * UI-RESP-02: an entry older than CGNet.TTL_MS keeps its value on screen while it is refreshed in the background. */
 const lateDraw = () => render(false);
 function fetchInto(key, action, payload, background) {
-  const entry = { t0: Date.now() }, prev = cache.get(key);
+  const entry = { t0: Date.now(), ask: { action, payload } }, prev = cache.get(key);
   if (background && prev) { entry.value = prev.value; entry.at = prev.at; entry.refreshing = true; }
   cache.set(key, entry);
   if (!background) setTimeout(() => { if (cache.get(key) === entry && !('value' in entry) && !entry.error) CGNet.whenFree(lateDraw); }, 6500);
@@ -902,9 +907,11 @@ function fetchInto(key, action, payload, background) {
     .finally(() => { if (cache.get(key) === entry && CGNet.needsRedraw(key, background, prev && prev.value, entry.value)) CGNet.whenFree(lateDraw); setTimeout(loadAhead, 0); });
   return entry;
 }
+let onScreen = new Set(); // the reads the screen now shown was drawn from
 function load(action, payload = {}) {
   safeReads.add(action);
   const key = action + JSON.stringify(payload);
+  onScreen.add(key);
   CGNet.used(key);
   const hit = cache.get(key);
   if (!hit) return fetchInto(key, action, payload, false);
@@ -988,12 +995,17 @@ function write(spec) {
     if (sending) return;
     sending = true; flash = ''; render(false);
     try {
-      const result = await call(spec.action, spec.payload);
+      const keys = [...onScreen].filter(k => (cache.get(k) || {}).ask).slice(0, 8), asks = keys.map(k => cache.get(k).ask);
+      let fresh = [];
+      const result = await call(spec.action, spec.payload, { reads: asks, got: list => { fresh = list; } });
       sending = false;
       if (!spec.keep) draft = {};
       cache.clear();
+      /* This screen's own data came back with the save. A read that did not is asked again by the screen itself. */
+      keys.forEach((k, i) => { try { if (fresh[i]) cache.set(k, { t0: Date.now(), at: Date.now(), ask: asks[i], value: unwrap(fresh[i]) }); } catch (e) { /* asked again */ } });
       flash = spec.done ? spec.done(result) : 'Saved by the server.';
       render(false);
+      setTimeout(loadAhead, 0);
     } catch (e) {
       sending = false;
       const handled = spec.refused && spec.refused(e.body || {});
@@ -1054,7 +1066,7 @@ function install(roleText, shell) {
   };
   if (wide) wide.addEventListener('change', () => render(false));
   render = function (top = true) {
-    renderCount++; nav();
+    renderCount++; onScreen = new Set(); nav();
     let content;
     try { content = views[current](); }
     catch (e) { content = heading('This screen could not be drawn') + notice(e.message); }
@@ -1150,6 +1162,8 @@ window.cgFind = v => {
 const rows = (items, make) => items.length ? finder() + `<div class="found">${list(...items.slice(0, 200).map(make))}</div>` +
   (items.length > 200 ? note(`Showing 200 of ${items.length}.`) : '') : empty('No records from the server.');
 const set = (k, v) => { ui[k] = v; ui.find = ''; render(false); };
+/* Someone chosen far down a list: the page goes to what was opened, which is drawn at the top or in #chosen. */
+const choosePerson = (k, v) => { set(k, v); const at = $('chosen'); if (at) at.scrollIntoView({ block: 'start' }); else $('content').scrollTop = 0; };
 
 /* ---- inquiry context ---- */
 const leadsOf = crm => (crm.inquiries || []).filter(l => !str(l.Merged_Into));
@@ -1159,7 +1173,7 @@ function leadList(items, fn) {
   ui.leads = items;
   return rows(items, (l, i) => row('users', leadTitle(l), leadSub(l), `${fn}(${i})`));
 }
-window.cgLead = i => { const l = ui.leads[i]; if (l) set('lead', str(l.Enquiry_ID)); };
+window.cgLead = i => { const l = ui.leads[i]; if (l) choosePerson('lead', str(l.Enquiry_ID)); };
 window.cgLeadFilter = f => set('leadFilter', f);
 window.cgClaimStatus = s => set('claimStatus', s);
 window.cgOpenLead = i => { const l = ui.leads[i]; if (l) { ui.lead = str(l.Enquiry_ID); ui.preview = null; openPage('O03'); } };
@@ -1172,7 +1186,7 @@ function onLead(title, sub, wants, draw) {
   return withData(head, [LEADS], crm => {
     const all = leadsOf(crm), l = all.find(x => str(x.Enquiry_ID) === ui.lead);
     if (!l) return sec('Choose an inquiry') + leadList(all, 'cgLead');
-    return card(kv('Inquiry', leadTitle(l)) + kv('Stage', l.Conversion_Status) + actions(btn('Change inquiry', "cgClear('lead')", 'secondary'))) +
+    return card(kv('Inquiry', leadTitle(l)) + kv('Stage', l.Conversion_Status) + actions(btn('Choose another inquiry', "cgClear('lead')", 'secondary'))) +
       withData('', wants.map(w => [w, { enquiryId: ui.lead }]), (...got) => draw(l, ...got));
   });
 }
@@ -1183,7 +1197,7 @@ function studentList(items, fn) {
   ui.students = items;
   return rows(items, (s, i) => row('users', studentTitle(s), [s.Class && 'Class ' + s.Class, s.Board, s.Batch_ID, s.Status].filter(Boolean).join(' · '), `${fn}(${i})`));
 }
-window.cgRoll = i => { const s = ui.students[i]; if (s) { ui.code = null; set('roll', str(s.Roll_No)); } };
+window.cgRoll = i => { const s = ui.students[i]; if (s) { ui.code = null; choosePerson('roll', str(s.Roll_No)); } };
 function onStudent(title, sub, wants, draw) {
   return withData(heading(title, sub), [CRM], crm => {
     ui.students = crm.students || [];
@@ -1193,7 +1207,7 @@ function onStudent(title, sub, wants, draw) {
       withData('', wants.map(w => w(ui.roll)), (...got) => draw(s, crm, ...got));
   });
 }
-window.cgFeeRoll = i => { const r = ui.feeRolls[i]; if (r) set('feeRoll', r); };
+window.cgFeeRoll = i => { const r = ui.feeRolls[i]; if (r) choosePerson('feeRoll', r); };
 function feeList(overview) {
   ui.feeRolls = (overview.students || []).map(s => str(s.rollNo));
   return rows(overview.students || [], (s, i) => row('wallet', `${str(s.name)} · ${str(s.rollNo)}`,
@@ -1273,6 +1287,8 @@ views.O01 = () => withData(heading('Admissions', 'Inquiry → demo → enrollmen
 
 /* Stage 01 C8: edit reuses the approved New-inquiry form. Only approved editable fields; the
    server re-validates everything, keeps old and new values in history, and refuses a stale screen. */
+const SAME = { PHONE_MATCH: 'same phone number', NAME_CLASS_SESSION: 'same name, class and session', inquiryId: 'same inquiry', studentId: 'same student', telegramId: 'same Telegram account' };
+const sameWhy = c => (c.reasons || []).map(r => SAME[r] || str(r)).join(', ');
 const EDIT_FIELDS = [['studentName', 'Student_Name'], ['parentName', 'Parent_Name'], ['contactNumber', 'Contact_Number'], ['parentMobile', 'Parent_Mobile'],
   ['classLevel', 'Class'], ['board', 'Board'], ['session', 'Session'], ['courseInterest', 'Course_Interest'], ['contactPreference', 'Contact_Preference'],
   ['schoolCollege', 'School_College'], ['locality', 'Locality'], ['preferredBatch', 'Preferred_Batch'], ['leadSource', 'Lead_Source'], ['notes', 'Notes']];
@@ -1282,7 +1298,7 @@ const editView = () => withData(heading('Edit inquiry', 'Changes are checked aga
   if (!l) { ui.editLead = null; return empty('This inquiry is not available.') + actions(goBtn('Back to Admissions', 'O01')); }
   ui.editOrig = Object.fromEntries(EDIT_FIELDS.map(([k, c]) => [k, str(l[c])]));
   const v = ui.editOrig, pairs = list_ => (list_ || []).map(x => [str(x), x === 'UNDECIDED' ? 'Undecided' : str(x)]);
-  const dup = ui.dup ? card(`<h2>Possible duplicates</h2>` + ui.dup.candidates.map(c => kv(`${c.type} · ${c.id}`, `${c.name} · ${(c.reasons || []).join(', ')}`)).join('') +
+  const dup = ui.dup ? card(`<h2>Possible duplicates</h2>` + ui.dup.candidates.map(c => kv(`${c.type} · ${c.id}`, `${c.name} · ${sameWhy(c)}`)).join('') +
     input('edDupReason', 'Why this is a different person') + actions(btn('Save as a separate person', 'cgSaveEdit(true)'), btn('Discard duplicate check', "cgClear('dup')", 'secondary')), 'hero') : '';
   return dup + card(kv('Inquiry', leadTitle(l)) + kv('Stage', l.Conversion_Status)) +
     form(`<div class="pay-fields">` + input('edName', 'Student name', 'text', '', v.studentName) + input('edParent', 'Parent / guardian', 'text', '', v.parentName) +
@@ -1314,7 +1330,7 @@ window.cgSaveEdit = separate => {
 };
 views.O02 = () => ui.editLead ? editView() : withData(heading('New inquiry', 'Essential fields first. Possible duplicates are shown before saving.'), [['getIntakeOptions', {}]], o => {
   const pairs = list_ => (list_ || []).map(x => [str(x), x === 'UNDECIDED' ? 'Undecided' : str(x)]);
-  const dup = ui.dup ? card(`<h2>Possible duplicates</h2>` + ui.dup.candidates.map(c => kv(`${c.type} · ${c.id}`, `${c.name} · ${(c.reasons || []).join(', ')}`)).join('') +
+  const dup = ui.dup ? card(`<h2>Possible duplicates</h2>` + ui.dup.candidates.map(c => kv(`${c.type} · ${c.id}`, `${c.name} · ${sameWhy(c)}`)).join('') +
     input('dupReason', 'Why this is a different person') + actions(btn('Create separate inquiry', 'cgCreate(true)'), btn('Discard duplicate check', "cgClear('dup')", 'secondary')), 'hero') : '';
   return dup + form(input('leadName', 'Student name') + input('parentName', 'Parent / guardian') + input('contactNumber', 'Contact number', 'tel') +
     input('parentMobile', 'Parent mobile (optional)', 'tel') + choose('leadClass', 'Class', pairs(o.classes)) + choose('leadBoard', 'Board', pairs(o.boards)) +
@@ -2526,9 +2542,9 @@ ui.pay = null; ui.receiptId = ''; ui.receipt = null; ui.report = null;
 
 views.O11 = () => withData(heading('Finance', 'Server ledger totals'), [['getFeeStatement', {}], DASH], (all, d) => {
   const t = all.totals || {}, f = d.flags || {};
-  const chosen = ui.feeRoll ? withData(sec('Selected · ' + ui.feeRoll), [statement(ui.feeRoll), ['getStudentFeeLedger', { rollNo: ui.feeRoll }]], (s, led) =>
+  const chosen = ui.feeRoll ? `<div id="chosen">` + withData(sec('Selected · ' + ui.feeRoll), [statement(ui.feeRoll), ['getStudentFeeLedger', { rollNo: ui.feeRoll }]], (s, led) =>
     chainNote(s.ledgerChain) + heldNote(s) + grid(stat('Billed', s.billing.known ? money(s.billing.billedINR) : 'Unknown', s.billing.source ? 'From ' + words(s.billing.source).toLowerCase() : ''), stat('Settled', money(s.settledINR)), stat('Outstanding', money(s.outstandingINR)), stat('Advance', money(s.advanceINR))) +
-    table(['Date', 'Type', 'Amount'], (led.ledger || []).map(e => [dayIST(e.Date || e.Timestamp), e.Integrity ? `${words(e.Type)} · ${words(e.Integrity)}` : words(e.Type), money(e.Amount_Rs)]))) : '';
+    table(['Date', 'Type', 'Amount'], (led.ledger || []).map(e => [dayIST(e.Date || e.Timestamp), e.Integrity ? `${words(e.Type)} · ${words(e.Integrity)}` : words(e.Type), money(e.Amount_Rs)]))) + '</div>' : '';
   return chainNote(all.ledgerChain || d.ledgerChain) + heldNote(all) +
     grid(stat('Billed (billing-known students only)', money(t.billedINR), t.billingUnknown ? `${t.billingUnknown} without known billing` : ''), stat('Settled (all students)', money(t.settledAllINR != null ? t.settledAllINR : t.settledINR)), stat('Outstanding (billing-known students only)', money(t.outstandingINR))) +
     card(`<p class="sub">Owner switches</p>` + [flagPill('Record payment', f.opsRecording), flagPill('Reversal', f.reversal), flagPill('Refund', f.refund), flagPill('Telegram receipt', f.receiptTelegram), flagPill('Charges and concessions', (d.concessions || {}).enabled)].join(' ') +
@@ -3241,7 +3257,7 @@ views.O61 = () => withData(heading('Parent contact', 'Nothing is sent from here'
       input('pcFollow', 'Follow up on (optional)', 'date', `min="${todayIST()}"`) + actions(btn('Save contact', 'cgParentSave()'))) +
     sec('Earlier contacts') + (own.length ? own.slice(0, 50).map(l => card(kv(dayWords(l.Date), str(l.Channel)) + `<p>${esc(str(l.Summary))}</p>` + (l.FollowUp_Date ? kv('Follow up', dayWords(l.FollowUp_Date)) : ''))).join('') : empty('No contact is recorded.'));
 });
-window.cgParentDue = i => { const l = ui.parentDue[i]; if (l) set('roll', str(l.Roll_No)); };
+window.cgParentDue = i => { const l = ui.parentDue[i]; if (l) choosePerson('roll', str(l.Roll_No)); };
 window.cgParentCopy = async i => {
   const r = ui.parentReports[i]; if (!r) return;
   try { await navigator.clipboard.writeText(r.text); toast('Copied. Nothing was sent.'); } catch (e) { document.getElementById('pcReport_' + i)?.select(); toast('Select the text and copy it.'); }
@@ -3716,7 +3732,7 @@ ROOT.splice(0, ROOT.length, 'O52', 'O01', 'O11', 'O15', 'O53');
 const SHELL = { side: ['O52', 'O01', 'O11', 'O15', 'O20', 'O23'], under: { O53: ['Support', 'System Settings'] },
   icons: { O52: 'home', O01: 'users', O11: 'wallet', O15: 'calendar', O20: 'chat', O23: 'settings', O53: 'more' } };
 
-CG.setMainTabs(() => current === 'O52' || ROOT.includes(current) ? [LEADS, ['getFeeStatement', {}], DASH, ['getWeeklyTimetable', {}], ['getSupportQueue', {}], REQUESTS(''), ['getAppConfig', {}]] : []);
+CG.setMainTabs(() => current === 'O52' || ROOT.includes(current) ? [LEADS, ['getFeeStatement', {}], DASH, ['getWeeklyTimetable', {}], ['getSupportQueue', {}], REQUESTS(''), ['getAppConfig', {}], ['getIntakeOptions', {}]] : []);
 CGNet.allowDesktop();
 CGNet.saved.dropAll(true);
 if (!CGNet.proof() && CGNet.cfg.url) desktopSignIn();

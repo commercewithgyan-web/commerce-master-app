@@ -350,7 +350,8 @@ function create(safeReads) {
   const isRead = a => (typeof safeReads === 'function' ? safeReads(a) : safeReads.has ? safeReads.has(a) : safeReads.includes(a));
   /* Resend (twice at most) only when safe: the server said nothing was saved, or the call is a read.
    * A write that times out is never resent and never reported as failed: it is UNCONFIRMED. */
-  async function call(action, payload = {}) {
+  /* after: {reads: [{action, payload}], got(results)}. Reads sent along with a save; an older server ignores them. */
+  async function call(action, payload = {}, after = null) {
     if (!cfg.url) throw new CGError('NOT_CONFIGURED');
     const given = proof();
     if (!given) throw new CGError('NO_TELEGRAM');
@@ -361,10 +362,10 @@ function create(safeReads) {
     const first = data && auth === data ? tradeRecord(data) : null;
     const read = isRead(action);
     try {
-      try { return await send(action, payload, auth, read, first); } catch (e) {
+      try { return await send(action, payload, auth, read, first, after); } catch (e) {
         // Refused before anything ran, so sending the same request again is safe, writes included.
         if (!(e.exchange && data && auth === data)) throw e;
-        return await send(action, payload, await trade(data), read);
+        return await send(action, payload, await trade(data), read, null, after);
       }
     } catch (e) {
       if (e.auth) { if (data) keep(null); onAuthFail(e); }
@@ -392,7 +393,7 @@ function trade(data) {
   }
   return trading;
 }
-async function send(action, payload, auth, read, first) {
+async function send(action, payload, auth, read, first, after) {
   const quiet = action === 'readMany'; // loading ahead is not something the user waits for
   for (let attempt = 0, timeouts = 0; ; attempt++) {
     const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), read ? READ_MS : SLOW_WRITES.includes(action) ? WRITE_MS * 3 : WRITE_MS);
@@ -401,7 +402,7 @@ async function send(action, payload, auth, read, first) {
       // text/plain keeps the request "simple": Apps Script cannot answer a CORS preflight.
       if (!quiet) netBusy(1);
       const res = await fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action, payload, initData: auth, ...(first ? { clientKey: first.key } : {}) }), signal: ctl.signal });
+        body: JSON.stringify({ action, payload, initData: auth, ...(first ? { clientKey: first.key } : {}), ...(after && after.reads.length ? { after: after.reads } : {}) }), signal: ctl.signal });
       const text = await res.text();
       try { body = JSON.parse(text); } catch (e) { unusable = true; refused = PLATFORM_REFUSAL.test(text); page = pageTitle(text, res.status); throw e; }
     } catch (e) {
@@ -418,7 +419,11 @@ async function send(action, payload, auth, read, first) {
     if (slow) continue;
     if (first && body && typeof body.tgSession === 'string') keep({ launch: first.launch, key: first.key, token: body.tgSession });
     const busy = body && body.code === 'SERVER_BUSY' && body.retryable === true;
-    if (!unusable && !(busy && attempt < RETRIES)) return unwrap(body);
+    if (!unusable && !(busy && attempt < RETRIES)) {
+      const data = unwrap(body);
+      if (after && Array.isArray(body.after)) after.got(body.after);
+      return data;
+    }
     await new Promise(r => setTimeout(r, RETRY_MS * (attempt + 1) * (1 + Math.random())));
   }
 }
@@ -466,7 +471,7 @@ function ahead({ cache, call, wants, lanes = 1, got: answered = () => {}, refuse
       let value;
       /* Refused: a saved copy must not stay on screen, unless the server was only busy. The tab then asks and explains. */
       try { value = unwrap(got[i]); } catch (e) { if (was && !e.retry) { refused(w[0], e); cache.delete(w[0]); } return; }
-      cache.set(w[0], { t0: Date.now(), at: Date.now(), value });
+      cache.set(w[0], { t0: Date.now(), at: Date.now(), ask: { action: w[1], payload: w[2] || {} }, value });
       answered(w[0], value, was);
     });
   }
@@ -705,7 +710,7 @@ const loadAhead = CGNet.ahead({ cache, call, lanes: 4, wants: () => mainTabs().m
  * UI-RESP-02: an entry older than CGNet.TTL_MS keeps its value on screen while it is refreshed in the background. */
 const lateDraw = () => render(false);
 function fetchInto(key, action, payload, background) {
-  const entry = { t0: Date.now() }, prev = cache.get(key);
+  const entry = { t0: Date.now(), ask: { action, payload } }, prev = cache.get(key);
   if (background && prev) { entry.value = prev.value; entry.at = prev.at; entry.refreshing = true; }
   cache.set(key, entry);
   if (!background) setTimeout(() => { if (cache.get(key) === entry && !('value' in entry) && !entry.error) CGNet.whenFree(lateDraw); }, 6500);
@@ -718,9 +723,11 @@ function fetchInto(key, action, payload, background) {
     .finally(() => { if (cache.get(key) === entry && CGNet.needsRedraw(key, background, prev && prev.value, entry.value)) CGNet.whenFree(lateDraw); setTimeout(loadAhead, 0); });
   return entry;
 }
+let onScreen = new Set(); // the reads the screen now shown was drawn from
 function load(action, payload = {}) {
   safeReads.add(action);
   const key = action + JSON.stringify(payload);
+  onScreen.add(key);
   CGNet.used(key);
   const hit = cache.get(key);
   if (!hit) return fetchInto(key, action, payload, false);
@@ -804,12 +811,17 @@ function write(spec) {
     if (sending) return;
     sending = true; flash = ''; render(false);
     try {
-      const result = await call(spec.action, spec.payload);
+      const keys = [...onScreen].filter(k => (cache.get(k) || {}).ask).slice(0, 8), asks = keys.map(k => cache.get(k).ask);
+      let fresh = [];
+      const result = await call(spec.action, spec.payload, { reads: asks, got: list => { fresh = list; } });
       sending = false;
       if (!spec.keep) draft = {};
       cache.clear();
+      /* This screen's own data came back with the save. A read that did not is asked again by the screen itself. */
+      keys.forEach((k, i) => { try { if (fresh[i]) cache.set(k, { t0: Date.now(), at: Date.now(), ask: asks[i], value: unwrap(fresh[i]) }); } catch (e) { /* asked again */ } });
       flash = spec.done ? spec.done(result) : 'Saved by the server.';
       render(false);
+      setTimeout(loadAhead, 0);
     } catch (e) {
       sending = false;
       const handled = spec.refused && spec.refused(e.body || {});
@@ -870,7 +882,7 @@ function install(roleText, shell) {
   };
   if (wide) wide.addEventListener('change', () => render(false));
   render = function (top = true) {
-    renderCount++; nav();
+    renderCount++; onScreen = new Set(); nav();
     let content;
     try { content = views[current](); }
     catch (e) { content = heading('This screen could not be drawn') + notice(e.message); }
@@ -1870,7 +1882,7 @@ window.cgOfflineSave = () => {
     refused: b => /OFFLINE_EDIT_WINDOW_CLOSED/.test(String(b.error || '')) && (err('One mark is older than 7 days and cannot be changed here. Send a marks correction request.'), true) });
 };
 
-CG.setMainTabs(() => ROOT.includes(current) ? [LIVE, TABLE, ['getQuestionBankSummary', {}], ['getDoubtQueue', {}], ['listStaffRequests', {}], roster()] : []);
+CG.setMainTabs(() => ROOT.includes(current) ? [LIVE, TABLE, ['getQuestionBankSummary', {}], ['getDoubtQueue', {}], ['listStaffRequests', {}], roster(), ...['11', '12'].map(classLevel => ['getSyllabusTree', { classLevel }])] : []); // the topic lists open every teaching screen
 CG.install(() => 'Teacher daily workspace');
 render();
 })();
