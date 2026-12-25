@@ -431,6 +431,7 @@ class CGError extends Error {
 }
 function classify(raw, body) {
   const s = String(raw || '');
+  if (body && body.partial === true) return new CGError('UNCONFIRMED', s, body);
   if (body && body.maintenanceMode) return new CGError('MAINTENANCE', s, body);
   if (body && body.requiresClaimCode) return new CGError('NOT_LINKED', s, body);
   if (/SESSION_EXCHANGE_REQUIRED/.test(s)) { const e = new CGError('AUTH_INVALID', s, body); e.exchange = true; return e; }
@@ -456,7 +457,7 @@ const randomKey = () => Array.from(window.crypto.getRandomValues(new Uint8Array(
 const RETRIES = 2, TIMEOUT_RETRIES = 1, RETRY_MS = cfg.retryMs || 1500;
 const READ_MS = cfg.readMs || 25000, WRITE_MS = cfg.writeMs || 40000;
 /* An admission took 31 to 47 seconds and a bill run 25 on genuine Apps Script (25 Dec 2026): these get two minutes. */
-const SLOW_WRITES = ['convertToAdmission', 'makeDueFeeBills'];
+const SLOW_WRITES = ['convertToAdmission', 'makeDueFeeBills', 'prepareAdmissionSettings'];
 let onAuthFail = () => {};
 /* Apps Script answers a burst over its per-account limit with an HTML page (HTTP 200) before doPost
  * runs (Phase D, 6 Dec 2026: 23 of 100 simultaneous calls). */
@@ -564,7 +565,8 @@ async function send(action, payload, auth, read) {
       if (!slow && !(unusable && attempt < RETRIES && (read || refused))) {
         if (navigator.onLine === false) throw new CGError('OFFLINE', String(e));
         if (e && e.name === 'AbortError') throw new CGError(read ? 'TIMEOUT' : 'UNCONFIRMED', action + ' timed out');
-        throw new CGError(unusable ? 'BUSY' : 'OFFLINE', unusable ? 'unusable reply to ' + action : String(e));
+        // An unreadable reply to a write says nothing about whether it was saved.
+        throw new CGError(unusable ? (read || refused ? 'BUSY' : 'UNCONFIRMED') : 'OFFLINE', unusable ? 'unusable reply to ' + action : String(e));
       }
     } finally { clearTimeout(timer); netBusy(-1); }
     if (slow) continue;
