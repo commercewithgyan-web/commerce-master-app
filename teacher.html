@@ -892,7 +892,7 @@ views.T01 = () => {
       const open_ = sessionsFor(live), shown = open_.find(s => !leftOpen(s)) || open_[0] || {}, old = leftOpen(shown);
       const hero = live.live
         ? old ? `<span class="eyebrow">Class not ended</span><h2>Class ${esc(classOf(shown.class))} · ${esc(shown.subject)}</h2><p class="sub">Left open on ${esc(dayText(old))}. End it to start a new one.</p>`
-        : `<span class="eyebrow">Class in session</span><h2>Class ${esc(classOf(shown.class))} · ${esc(shown.subject)}</h2><p class="sub">Started ${esc(shown.startedAt || '')}</p>`
+        : `<span class="eyebrow">Class in session</span><h2>Class ${esc(classOf(shown.class))} · ${esc(shown.subject)}</h2><p class="sub">Started ${esc(timeText(shown.startedAt))}</p>`
         : today.length
           ? now ? `<span class="eyebrow">Timetable today</span><h2>Class ${esc(classOf(now.Class_Level))} · ${esc(now.Subject)}</h2><p class="sub">${esc([now.Time_Window, now.Batch_ID, now.Topic].filter(Boolean).join(' · '))}</p>`
             : `<span class="eyebrow">Timetable today</span><h2>Today’s classes are over</h2><p class="sub">${today.length} on the timetable</p>`
@@ -927,7 +927,7 @@ views.T02 = () => inClass(heading('Class session', sess.cls ? label() : 'One liv
       const old = leftOpen(mine);
       ui.oldClass = Boolean(old);
       return (old ? notice(`This class was left open on ${dayText(old)} and was not ended. Choose what happened that day and end it. Attendance below is for today. Add that day’s missing attendance in OPS, under Forgotten class.`) : '') +
-        card(kv('Status', old ? 'Not ended' : 'Live') + kv('Started', mine.startedAt || '') + kv('Batch', batchWord(r))) + steps +
+        card(kv('Status', old ? 'Not ended' : 'Live') + kv('Started', timeText(mine.startedAt)) + kv('Batch', batchWord(r))) + steps +
         topicsCovered(mine, pairs) +
         card(choose('outcome', 'Outcome', [['Completed', 'Completed'], ['Partly', 'Partly taught'], ['Other', 'Taught another topic instead'], ['NotTaught', 'Not taught']]) +
           choose('notesMode', 'Class notes', [['Attached', 'Attached'], ['Pending', 'Pending'], ['Skipped', 'Skipped']]) +
@@ -944,8 +944,28 @@ views.T02 = () => inClass(heading('Class session', sess.cls ? label() : 'One liv
       (pupils.length ? kv('Attendance', pupils.every(p => marked[String(p.Roll_No)]) ? 'Confirmed' : 'Not confirmed') : '')) +
       (others ? notice('Also live now: ' + others) : '') +
       (pairs.length ? card(pick('topic', 'Topic to teach', pairs, pairs.some(p => p[0] === nextId) ? nextId : pairs[0][0]) + input('startTime', 'Already started? Real start time (optional)', 'time')) + actions(btn('Start class', 'cgStart()'))
-        : blank('No syllabus topics', 'This class and subject has no topics in the syllabus.')) + steps;
+        : blank('No syllabus topics', 'This class and subject has no topics in the syllabus.')) + tellAbsent(live, r) + steps;
   });
+/* After a class ends, the teacher may message its absent and late students. Nothing goes out until it is confirmed, and the server never sends the same class twice. */
+function tellAbsent(live, r) {
+  const ended = classesToday(live).filter(s => !sessionsFor(live).includes(s) && s.outcome !== 'NotTaught');
+  const last = ended[ended.length - 1];
+  if (!last) return '';
+  const count = k => new Set((r.attendance || []).filter(a => dayIST(a.Date) === todayIST() && String(a.Session_ID || '') === String(last.sessionId) && String(a.Status || '').toUpperCase() === k).map(a => String(a.Roll_No))).size;
+  const absent = count('A'), late = count('L');
+  if (!absent && !late) return '';
+  ui.tell = { sessionId: last.sessionId, absent, late };
+  return sec('Last class') + card(kv('Class started', timeText(last.startedAt)) + kv('Absent', absent) + kv('Late', late)) +
+    actions(btn('Message absent and late students', 'cgTellAbsent()', 'secondary'));
+}
+window.cgTellAbsent = () => {
+  const t = ui.tell;
+  if (!t) return;
+  write({ title: 'Message students', body: `${t.absent} absent, ${t.late} late. Each gets one Telegram message naming the class they missed. A student already messaged for this class is not messaged again.`,
+    action: 'sendClassMissedNotices', payload: { sessionId: t.sessionId },
+    done: x => `${x.sent || 0} message(s) sent.` + (x.notLinked ? ` ${x.notLinked} student(s) have not linked Telegram.` : '') +
+      (x.deferred ? ` ${x.deferred} not sent because the server was busy. Send again.` : '') + (x.unconfirmed ? ` ${x.unconfirmed} could not be confirmed.` : '') });
+};
 window.cgStart = () => {
   const id = val('topic'), startTime = val('startTime');
   if (!id) return err('Choose the topic to teach.');
