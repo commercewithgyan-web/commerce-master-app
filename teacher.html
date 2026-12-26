@@ -778,7 +778,7 @@ const planWeeks = topics => {
   return { weeks: [...weeks.entries()], undated: left.length - dated.length, left: left.length };
 };
 const planWeekCards = (topics, max = 8) => { const p = planWeeks(topics);
-  return p.weeks.slice(0, max).map(([monday, list_]) => `<h2>Week of ${esc(planDay(monday))}</h2>` + card(list_.map(t => kv(`${planDay(t.expectedOn)} · ${t.topic}`, MODE_WORDS[t.mode] || 'Not planned')).join(''))).join('') +
+  return p.weeks.slice(0, max).map(([monday, list_]) => `<h2>Week of ${esc(planDay(monday))}</h2>` + card(list_.map(t => `<div class="kv"><span>${esc(`${planDay(t.expectedOn)} · ${t.topic}`)}</span><b style="flex:none">${esc(MODE_WORDS[t.mode] || 'Not planned')}</b></div>`).join(''))).join('') +
     (p.weeks.length > max ? note(`${p.weeks.length - max} more weeks follow.`) : '') + (p.undated ? note(`${p.undated} topic${p.undated === 1 ? ' has' : 's have'} no expected day yet. A day needs a timetable for this subject.`) : '') + (p.left ? note('Expected days follow your present speed. They move when classes move.') : ''); };
 const text = (id, label, def = '') => area(id, label, q(id, def));
 /* pairs: [[value,label], …] or plain strings. after() runs on change, for screens that depend on it. */
@@ -976,7 +976,7 @@ const rollPairs = list => list.map(s => [String(s.Roll_No), `${nameOf(s)} · ${s
 const batchesOf = r => [...new Set(inClassOf(r).map(s => String(s.Batch_ID || '')).filter(Boolean))];
 /* No batch chosen means the class is held for every batch of that class. */
 const batchWord = r => sess.batch || (batchesOf(r).length > 1 ? 'All batches together' : 'Not chosen');
-const label = () => `Class ${sess.cls} · ${sess.subject}${sess.batch ? ' · ' + sess.batch : ''}`;
+const label = () => ['Class ' + sess.cls, sess.subject, sess.batch].filter(Boolean).join(' · ');
 const leaves = items => (items || []).filter(t => String(t.Subject || '') === sess.subject && t.Canonical_Topic_ID);
 const topicPairs = items => leaves(items).map(t => [String(t.Canonical_Topic_ID), `${t.ChapterName || ''} › ${t.Subtopic || t.Topic || t.Canonical_Topic_ID}`]);
 /* A closed box cuts a long topic name, so the whole name is written under it. */
