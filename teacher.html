@@ -769,6 +769,17 @@ const q = (id, def = '') => draft[id] === undefined ? def : draft[id];
 const val = id => { const e = document.getElementById(id); return e ? String(e.value).trim() : ''; };
 /* Some browsers draw today's date in an empty date box. `required` lets the style below mark it as empty; nothing is sent by it. */
 const input = (id, label, type = 'text', extra = '', def = '') => field(id, label, q(id, def), type, /^(date|time|datetime-local|month)$/.test(type) ? extra + ' required' : extra);
+/* Topics with an expected day, grouped by week (Monday first). Shared by the OPS and Teacher plan pages. */
+const MODE_WORDS = { OFFLINE: 'Offline class', ANDROID_APP: 'Android app', YOUTUBE: 'YouTube' };
+const planDay = iso => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(iso + 'T00:00:00Z'));
+const planWeeks = topics => {
+  const left = topics.filter(t => !/^completed$/i.test(t.status)), dated = left.filter(t => t.expectedOn).sort((a, b) => a.expectedOn < b.expectedOn ? -1 : a.expectedOn > b.expectedOn ? 1 : 0), weeks = new Map();
+  dated.forEach(t => { const d = new Date(t.expectedOn + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7); const k = d.toISOString().slice(0, 10); weeks.set(k, [...(weeks.get(k) || []), t]); });
+  return { weeks: [...weeks.entries()], undated: left.length - dated.length, left: left.length };
+};
+const planWeekCards = (topics, max = 8) => { const p = planWeeks(topics);
+  return p.weeks.slice(0, max).map(([monday, list_]) => `<h2>Week of ${esc(planDay(monday))}</h2>` + card(list_.map(t => kv(`${planDay(t.expectedOn)} · ${t.topic}`, MODE_WORDS[t.mode] || 'Not planned')).join(''))).join('') +
+    (p.weeks.length > max ? note(`${p.weeks.length - max} more weeks follow.`) : '') + (p.undated ? note(`${p.undated} topic${p.undated === 1 ? ' has' : 's have'} no expected day yet. A day needs a timetable for this subject.`) : '') + (p.left ? note('Expected days follow your present speed. They move when classes move.') : ''); };
 const text = (id, label, def = '') => area(id, label, q(id, def));
 /* pairs: [[value,label], …] or plain strings. after() runs on change, for screens that depend on it. */
 function pick(id, label, pairs, def = '', after = '') {
@@ -933,7 +944,7 @@ function openAsked() {
   openPage(want); return true;
 }
 
-return { call, openAsked, load, withData, withCounts, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, resultRows, install, DAYS, weekSlots, slotsToday, slotNow, taskState, taskChange,
+return { call, openAsked, load, withData, withCounts, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, resultRows, install, DAYS, weekSlots, slotsToday, slotNow, taskState, taskChange, planWeeks, planWeekCards,
   setMainTabs: f => { mainTabs = f; }, clearCache: () => cache.clear(), setFlash: m => { flash = m; } };
 })();
 </script><script>
@@ -942,7 +953,7 @@ return { call, openAsked, load, withData, withCounts, write, ask, q, val, input,
  * handlers; rows are addressed by list index. */
 (() => {
 'use strict';
-const { load, withData, withCounts, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, resultRows, weekSlots, slotsToday, slotNow, taskState, taskChange } = CG;
+const { load, withData, withCounts, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, resultRows, weekSlots, slotsToday, slotNow, taskState, taskChange, planWeeks, planWeekCards } = CG;
 CGPrefs.init({ role: 'teacher', call: CG.call, rerender: () => render(false) });
 CGPrefs.load();
 const sess = { cls: '', subject: '', batch: '', student: '' };
@@ -1172,7 +1183,7 @@ window.cgStart = () => {
   const pickedTopic = document.getElementById('topic'), topicName = pickedTopic && pickedTopic.selectedIndex >= 0 ? pickedTopic.options[pickedTopic.selectedIndex].text : id;
   if (!id) return err('Choose the topic to teach.');
   write({ title: 'Start class', body: `Start ${label()}${sess.batch ? '' : ' for all batches together'} on ${topicName}.`, action: 'startClassSession',
-    payload: { subtopicId: id, deliveryMode: 'Offline', batchId: sess.batch, ...(startTime ? { startTime } : {}) }, done: () => 'Class started.',
+    payload: { subtopicId: id, batchId: sess.batch, ...(startTime ? { startTime } : {}) }, done: () => 'Class started.',
     refused: b => (b.sameSessionId || (b.data || {}).sameSessionId) ? 'This class is already started.' : false });
 };
 const TOPIC_STATUS = [['Taught', 'Taught'], ['Partly', 'Partly taught']];
@@ -1344,6 +1355,7 @@ views.T04 = () => withData(heading('Teach', sess.cls ? label() : 'One daily clas
   adopt(live);
   const items = list(row('book', 'Lesson coverage', 'Record what was actually taught', "openPage('T05')"),
     row('book', 'Before class', 'What the class got wrong, and your notes', "openPage('T38')"),
+    row('calendar', 'Topic plan', 'What comes when, and how it is taught', "openPage('T42')"),
     row('calendar', 'Next class plan', 'Your own notes for the next topic', "openPage('T29')"),
     row('file', 'Class notes', 'Notes link for the class', "openPage('T06')"),
     row('file', 'Recording and replay', 'Replay link for the class', "openPage('T07')"),
@@ -1364,6 +1376,10 @@ views.T29 = () => inClass(heading('Next class plan', sess.cls ? label() : ''), [
   const old = (Array.isArray(plans) ? plans : plans.plans || []).find(p => p.lessonId === 'NEXT-' + t.Canonical_Topic_ID);
   return card(kv('Next topic', `${t.ChapterName} › ${t.Subtopic || t.Topic}`) + (old ? kv('Last saved', old.updatedAt) : '')) + card(text('planBody', 'What you will do in this class', old ? old.body : '')) + actions(btn('Save plan', 'cgSavePlan()')) + note('Only for you. Coverage is recorded separately after the class.');
 });
+/* Q05: how each coming topic will be taught, week by week. Planned by the owner in OPS. */
+Object.assign(SCREENS, { T42: ['Teach', 'Topic plan', 'What comes when, and how it is taught', 'getModePlan', 'Final Syllabus Planner: Teaching_Mode; Weekly_Timetable'] });
+views.T42 = () => inClass(heading('Topic plan', sess.cls ? label() : ''), [['getModePlan', { classLevel: sess.cls, subject: sess.subject, withDays: true }]], (live, r, p) => !p.topics.length ? blank('No syllabus topics', 'This class and subject has no topics in the syllabus.') :
+  planWeeks(p.topics).left ? (p.dated ? '' : notice('The expected days could not be worked out now.')) + planWeekCards(p.topics) + note('To change how a topic is taught, open OPS, then Teaching mode plan.') : blank('No topic is waiting', 'Every topic of this subject is marked taught.'));
 window.cgSavePlan = () => { const t = ui.planTopic, body = val('planBody'); if (!t || !body) return err('Write the plan first.'); if (body.length > 2000) return err('Keep the plan under 2,000 letters.');
   write({ title: 'Save this plan?', body: `${t.Subtopic || t.Topic}, Class ${sess.cls}.`, action: 'saveLessonPlan', payload: { lessonId: 'NEXT-' + t.Canonical_Topic_ID, subject: sess.subject, topicId: String(t.Canonical_Topic_ID), title: t.Subtopic || t.Topic, unit: t.ChapterName, body }, done: () => 'Plan saved.' }); };
 
@@ -1445,14 +1461,14 @@ window.cgCover = () => {
   const subtopicId = val('coverTopic'), status = val('coverStatus');
   if (!subtopicId || !status) return err('Choose the topic and how much was taught.');
   write({ title: 'Save coverage', body: `${subtopicId}: ${status === 'Completed' ? 'completed' : 'partly taught'}.`,
-    action: 'logLessonProgress', payload: { subtopicId, deliveryMode: 'Offline', status }, done: () => 'Coverage saved.' });
+    action: 'logLessonProgress', payload: { subtopicId, status }, done: () => 'Coverage saved.' });
 };
 window.cgCoverWhole = () => {
   const t = (ui.wholeTopics || [])[Number(val('coverWhole') || 0)];
   if (!t) return err('Choose the topic.');
   const ids = t.left.map(x => String(x.Canonical_Topic_ID)), last = ids.pop();
   write({ title: 'Confirm whole topic', body: `${t.name}. These ${t.left.length} will be marked completed: ${t.left.map(x => x.Subtopic || x.Topic || x.Canonical_Topic_ID).join(', ')}. Confirm only if all of them were taught.`,
-    action: 'logLessonProgress', payload: Object.assign({ subtopicId: last, deliveryMode: 'Offline', status: 'Completed' }, ids.length ? { also: ids.map(subtopicId => ({ subtopicId, status: 'Completed' })) } : {}), done: () => 'Coverage saved.' });
+    action: 'logLessonProgress', payload: Object.assign({ subtopicId: last, status: 'Completed' }, ids.length ? { also: ids.map(subtopicId => ({ subtopicId, status: 'Completed' })) } : {}), done: () => 'Coverage saved.' });
 };
 
 /* Suggestions from the syllabus, in the form the student app files material under. A syllabus that did not load only means no suggestions. */

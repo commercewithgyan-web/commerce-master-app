@@ -953,6 +953,17 @@ const q = (id, def = '') => draft[id] === undefined ? def : draft[id];
 const val = id => { const e = document.getElementById(id); return e ? String(e.value).trim() : ''; };
 /* Some browsers draw today's date in an empty date box. `required` lets the style below mark it as empty; nothing is sent by it. */
 const input = (id, label, type = 'text', extra = '', def = '') => field(id, label, q(id, def), type, /^(date|time|datetime-local|month)$/.test(type) ? extra + ' required' : extra);
+/* Topics with an expected day, grouped by week (Monday first). Shared by the OPS and Teacher plan pages. */
+const MODE_WORDS = { OFFLINE: 'Offline class', ANDROID_APP: 'Android app', YOUTUBE: 'YouTube' };
+const planDay = iso => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(iso + 'T00:00:00Z'));
+const planWeeks = topics => {
+  const left = topics.filter(t => !/^completed$/i.test(t.status)), dated = left.filter(t => t.expectedOn).sort((a, b) => a.expectedOn < b.expectedOn ? -1 : a.expectedOn > b.expectedOn ? 1 : 0), weeks = new Map();
+  dated.forEach(t => { const d = new Date(t.expectedOn + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7); const k = d.toISOString().slice(0, 10); weeks.set(k, [...(weeks.get(k) || []), t]); });
+  return { weeks: [...weeks.entries()], undated: left.length - dated.length, left: left.length };
+};
+const planWeekCards = (topics, max = 8) => { const p = planWeeks(topics);
+  return p.weeks.slice(0, max).map(([monday, list_]) => `<h2>Week of ${esc(planDay(monday))}</h2>` + card(list_.map(t => kv(`${planDay(t.expectedOn)} · ${t.topic}`, MODE_WORDS[t.mode] || 'Not planned')).join(''))).join('') +
+    (p.weeks.length > max ? note(`${p.weeks.length - max} more weeks follow.`) : '') + (p.undated ? note(`${p.undated} topic${p.undated === 1 ? ' has' : 's have'} no expected day yet. A day needs a timetable for this subject.`) : '') + (p.left ? note('Expected days follow your present speed. They move when classes move.') : ''); };
 const text = (id, label, def = '') => area(id, label, q(id, def));
 /* pairs: [[value,label], …] or plain strings. after() runs on change, for screens that depend on it. */
 function pick(id, label, pairs, def = '', after = '') {
@@ -1117,7 +1128,7 @@ function openAsked() {
   openPage(want); return true;
 }
 
-return { call, openAsked, load, withData, withCounts, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, resultRows, install, DAYS, weekSlots, slotsToday, slotNow, taskState, taskChange,
+return { call, openAsked, load, withData, withCounts, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, resultRows, install, DAYS, weekSlots, slotsToday, slotNow, taskState, taskChange, planWeeks, planWeekCards,
   setMainTabs: f => { mainTabs = f; }, clearCache: () => cache.clear(), setFlash: m => { flash = m; } };
 })();
 </script><script>
@@ -1127,7 +1138,7 @@ return { call, openAsked, load, withData, withCounts, write, ask, q, val, input,
  * grant) is a review proposal or a disabled control. Nothing here sends a message. */
 (() => {
 'use strict';
-const { load, withData, withCounts, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, resultRows, DAYS, weekSlots, taskState, taskChange } = CG;
+const { load, withData, withCounts, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, resultRows, DAYS, weekSlots, taskState, taskChange, planWeeks, planWeekCards } = CG;
 CGPrefs.init({ role: 'admin', call: CG.call, rerender: () => render(false) });
 CGPrefs.load();
 const ui = { lead: '', roll: '', feeRoll: '', issue: '', cfgKey: '', adm: {}, dup: null, preview: null, quote: {}, resume: {},
@@ -1774,13 +1785,20 @@ views.O34 = () => withData(heading('Referral review queue', 'The server decides 
     (claims.length ? (() => {
       const i = claims[ui.pick] ? ui.pick : 0, c = claims[i];
       return cols(list(...claims.map((x, j) => row('users', x.referralId, [x.status, x.statusReason].filter(Boolean).join(': '), `cgPick(${j})`, j === i ? pill('Selected') : ''))), card(kv(c.referralId, c.status) + kv('Referrer → referred', `${c.referrerRollNo || '—'} → ${c.referredRollNo || '—'}`) + kv('Reward', c.policyVersion || '—') + kv('Classes the friend attended', c.classesAttended === undefined ? '—' : c.classesAttended) +
-      `<p class="sub">${esc(c.statusReason || '')}</p>` + input('claimReason_' + i, 'Reason') +
+      `<p class="sub">${esc(c.statusReason || '')}</p>` + input('claimReason_' + i, 'Reason') + (claimOpen(c) ? input('claimNew_' + i, 'Right referrer’s roll number, only if it is wrong', 'text', 'maxlength="20"') : '') +
       actions(...(c.status === 'Coins Credited' ? [btn('Review reversal', `cgClaim(${i},'reverse')`, 'secondary')]
         : c.status === 'Verified' ? [btn('Evaluate reward', `cgClaim(${i},'evaluate')`), btn('Reject claim', `cgClaim(${i},'REJECT')`, 'secondary')]
-          : /Reversed|Rejected/i.test(c.status) ? [] : [btn('Verify claim', `cgClaim(${i},'VERIFY')`), btn('Reject claim', `cgClaim(${i},'REJECT')`, 'secondary')]))));
+          : /Reversed|Rejected/i.test(c.status) ? [] : [btn('Verify claim', `cgClaim(${i},'VERIFY')`), btn('Reject claim', `cgClaim(${i},'REJECT')`, 'secondary')]), ...(claimOpen(c) ? [btn('Change referrer', `cgClaimFix(${i})`, 'secondary')] : []))));
     })() : empty('No claims for this filter.'));
 });
 window.cgPick = i => { ui.pick = i; render(false); };
+/* REF-10: the referrer can be corrected until coins are given. */
+const claimOpen = c => !/Coins Credited|Reversed|Rejected|Cancelled/i.test(c.status) && c.statusReason !== 'STAFF_REJECTED';
+window.cgClaimFix = i => { const c = claims[i], to = val('claimNew_' + i).toUpperCase(), reason = val('claimReason_' + i); if (!c) return;
+  if (!to || !reason) return refuse('Write the right roll number and the reason.');
+  if (to === str(c.referrerRollNo).toUpperCase()) return refuse('This is already the referrer.');
+  send({ title: 'Change the referrer?', body: `${c.referralId}: ${c.referrerRollNo || 'none'} becomes ${to}. The claim must be verified again. The old name is kept in history.`, action: 'correctReferralClaim', payload: { referralId: c.referralId, newReferrerRollNo: to, reason }, done: r => `The referrer is now ${r.referrer}. Verify the claim again.` });
+};
 window.cgClaim = (i, what) => {
   const c = claims[i]; if (!c) return;
   const reason = val('claimReason_' + i);
@@ -1803,7 +1821,7 @@ window.cgDiff = i => { ui.claim = differences[i].referralId; openPage('O34'); };
 views.O15 = () => withCounts(heading('Academic operations', 'Long-term setup lives here'), [['getWeeklyTimetable', {}]], (tt, waiting) =>
   cols(sec('Classes') + list(row('calendar', 'Calendar and batch schedules', waiting ? 'Weekly timetable' : `${(tt.timetable || []).length} timetable slots`, "openPage('O16')"), row('calendar', 'Academic calendar', 'Holidays, exams and events', "openPage('O77')"), row('clock', 'Forgotten class', 'Record a class or attendance from an earlier day', "openPage('O60')"),
       row('check', 'Classplus tasks', 'Manual confirmation', "openPage('O19')")) +
-    sec('Syllabus and material') + list(row('calendar', 'Teaching outlook', 'Will the syllabus finish on time, and which topics need questions', "openPage('O89')"), row('book', 'Syllabus list', 'Add, remove or rename topics', "openPage('O62')"), row('check', 'Compare with the board', 'Find chapters that differ', "openPage('O88')"), row('book', 'Curriculum review', 'Topic IDs and earlier records', "openPage('O17')"),
+    sec('Syllabus and material') + list(row('calendar', 'Teaching outlook', 'Will the syllabus finish on time, and which topics need questions', "openPage('O89')"), row('clock', 'Teaching mode plan', 'Offline class, Android app or YouTube, in advance', "openPage('O106')"), row('book', 'Syllabus list', 'Add, remove or rename topics', "openPage('O62')"), row('check', 'Compare with the board', 'Find chapters that differ', "openPage('O88')"), row('book', 'Curriculum review', 'Topic IDs and earlier records', "openPage('O17')"),
       row('book', 'Curriculum versions', 'Earlier syllabus versions and rollback', "openPage('O59')"), row('file', 'Resource catalogue', 'Draft and publish', "openPage('O18')")),
     sec('Questions') + list(row('book', 'Question bank', 'Search, approve, add, import and export', "openPage('O73')"), row('practice', 'Practice Lab', 'Entries students build line by line', "openPage('O94')"), row('book', 'Chapter links', 'Which chapter to repair first', "openPage('O96')"), row('alert', 'Mistake reasons', 'Why each wrong option is wrong', "openPage('O97')"), row('check', 'Thinking levels', 'Know, apply or analyse', "openPage('O104')"), row('file', 'Saturday cases', 'Commerce Detective, optional for students', "openPage('O99')"), row('chat', 'Hindi explanations', 'For the questions most students got wrong', "openPage('O100')")) +
     sec('Tests') + list(row('calendar', 'Test schedule', 'Plan a class test or cancel one', "openPage('O70')"), row('settings', 'Paper patterns', 'Sections and marks', "openPage('O80')"), row('file', 'Test papers', 'Made from approved questions', "openPage('O81')"), row('check', 'Student test results', 'Online and offline results together', "openPage('O57')")) +
@@ -1949,7 +1967,7 @@ views.O18 = () => withData(heading('Resource catalogue', 'Draft, then publish'),
     sec('Teaching mode') + note('A proposal comes from published Classplus or YouTube resources. Nothing is set until you approve it, and an approved mode is reused.') +
     teaching.map((x, i) => card(kv([x.subject, x.topic].filter(Boolean).join(' · '), x.mode ? modeName(x.mode) : 'Proposed: ' + modeName(x.proposed)) +
       (x.mode ? '' : actions(btn('Approve mode', `cgTeachingMode(${i})`, 'secondary'))))).join('') +
-    form(input('tmTopic', 'Canonical topic ID') + choose('tmMode', 'Mode', TEACH_MODES) + actions(btn('Approve for topic', 'cgTeachingModeSet()', 'secondary')));
+    actions(goBtn('Plan a whole subject', 'O106')) + form(input('tmTopic', 'Canonical topic ID') + choose('tmMode', 'Mode', TEACH_MODES) + actions(btn('Approve for topic', 'cgTeachingModeSet()', 'secondary')));
 });
 const approveMode = (topicId, mode) => write({ title: 'Approve this teaching mode?', body: `${topicId}: ${modeName(mode)}. Later sessions of this topic show it.`,
   action: 'approveTeachingMode', payload: { topicId, mode }, done: () => 'Teaching mode approved.' });
@@ -3217,14 +3235,22 @@ views.O62 = () => {
 /* S04-FR-001c: the board's list for a session against ours. It only compares: nothing is saved or changed. */
 Object.assign(SCREENS, { O88: ['Academic operations', 'Compare with the board', 'The board’s list for this session against ours', 'getSyllabusTree', 'Syllabus workbook: Master_Syllabus'] });
 const nameKey = x => str(x).toLowerCase().replace(/&/g, ' and ').replace(/^\s*(chapter|unit|ch)?\s*[-.:]?\s*\d+\s*[-.:)]*\s*/, '').replace(/\([^)]*\)/g, ' ').replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
-views.O88 = () => withData(heading('Compare with the board', 'Once a year, when the board prints its syllabus'), BOTH_CLASSES, (a, b) => {
+views.O88 = () => withData(heading('Compare with the board', 'Once a year, when the board prints its syllabus'), [...BOTH_CLASSES, ['getSyllabusSources', {}]], (a, b, src) => {
   const all = liveTopics(a, b), tracks = [...new Set(all.map(x => x.track))], track = tracks.includes(q('cbTrack')) ? q('cbTrack') : tracks[0], level = q('cbLevel', 'chapter'), c = ui.boardCheck;
   return form(pick('cbBoard', 'Board', ['CBSE', 'BSEB']) + input('cbSession', 'Session', 'text', 'maxlength="9" placeholder="2027-28"') + pick('cbTrack', 'Class and subject', tracks, track) + pick('cbLevel', 'Compare', [['chapter', 'Chapters'], ['topic', 'Topics']], level) +
       text('cbList', 'The board’s list, one name on each line') + actions(btn('Compare', 'cgBoardCheck()'))) +
     (c ? sec(`${c.board} ${c.session} · ${c.track}`) + grid(stat('Same', c.same), stat('Only in the board’s list', c.missing.length), stat('Only in ours', c.extra.length)) +
       (c.missing.length ? sec('In the board’s list, not in ours') + card(c.missing.map(x => `<p>${esc(x)}</p>`).join('')) : '') + (c.extra.length ? sec('In ours, not in the board’s list') + card(c.extra.map(x => `<p>${esc(x)}</p>`).join('')) : '') +
-      (c.missing.length + c.extra.length ? note('A name written differently shows in both parts. Check those by eye.') : note('Both lists have the same names.')) + actions(goBtn('Change the syllabus', 'O62')) : '') + note('Comparing changes nothing.');
+      (c.missing.length + c.extra.length ? note('A name written differently shows in both parts. Check those by eye.') : note('Both lists have the same names.')) + actions(goBtn('Change the syllabus', 'O62')) : '') + note('Comparing changes nothing.') + sourceForm(track, src.sources || []);
 });
+/* S04-T-002: which official document a syllabus was checked against. */
+const trackParts = t => { const m = /^Class (\d+) (.*)$/.exec(str(t)) || []; return { classLevel: m[1] || '', subject: m[2] || '' }; };
+const sourceForm = (track, all) => { const p = trackParts(track), mine = all.filter(x => x.classLevel === p.classLevel && x.subject === p.subject);
+  return sec('Official source of this subject') + (mine.length ? mine.map(x => card(`<h2>${esc(`${x.board} ${x.session}`)}</h2>` + kv('Document', x.document) + kv('Checked on', niceDate(x.checkedOn)) + (x.note ? kv('Note', x.note) : '') + (x.link ? link(x.link, 'Open document') : ''))).join('') : empty('No official document is recorded for this subject.')) +
+    form(pick('srBoard', 'Board', ['CBSE', 'BSEB']) + input('srSession', 'Session', 'text', 'maxlength="7" placeholder="2026-27"') + input('srDoc', 'Name of the document', 'text', 'maxlength="160"') + input('srLink', 'Link (optional)', 'url') + input('srOn', 'Checked on', 'date', '', todayIST()) + input('srNote', 'Note (optional)', 'text', 'maxlength="300"') + actions(btn('Save source', 'cgSource()', 'secondary'))); };
+window.cgSource = () => { if (!need([['srSession', 'The session'], ['srDoc', 'The name of the document'], ['srOn', 'The day']])) return;
+  const el = $('cbTrack'), p = trackParts(val('cbTrack') || (el && el.value)), payload = { ...p, board: val('srBoard'), session: val('srSession'), document: val('srDoc'), link: val('srLink'), checkedOn: val('srOn'), note: val('srNote') };
+  write({ title: 'Save this source?', body: `Class ${p.classLevel} ${p.subject}, ${payload.board} ${payload.session}: ${payload.document}. The syllabus itself does not change.`, action: 'saveSyllabusSource', payload, keep: true, done: r => { clearDraft(/^sr/); return r.replaced ? 'Source corrected.' : 'Source saved.'; } }); };
 window.cgBoardCheck = () => { if (!need([['cbSession', 'The session'], ['cbList', 'The board’s list']])) return;
   const track = val('cbTrack'), key = val('cbLevel'), got = k => (load(BOTH_CLASSES[k][0], BOTH_CLASSES[k][1]).value || {}), names = [...new Set(liveTopics(got(0), got(1)).filter(x => x.track === track).map(x => x[key]))];
   const theirs = [...new Map(val('cbList').split('\n').map(x => x.trim()).filter(x => nameKey(x)).map(x => [nameKey(x), x])).entries()], ours = new Map(names.map(x => [nameKey(x), x])), has = new Set(theirs.map(x => x[0]));
@@ -3427,7 +3453,7 @@ views.O73 = () => {
       sec(`${r.found} question${r.found === 1 ? '' : 's'}`) + (ui.bankItems.length ? ui.bankItems.map(bankCard).join('') : empty('No question matches.')) +
       (r.pages > 1 ? actions(btn('Earlier', `cgBankPage(${r.page - 1})`, 'secondary', r.page < 1) + btn('Later', `cgBankPage(${r.page + 1})`, 'secondary', r.page >= r.pages - 1)) + note(`Page ${r.page + 1} of ${r.pages}`) : '') +
       (ui.bankItems.length ? sec('Change the ticked questions') + form((ui.bankItems.length > 1 ? actions(btn(`Tick all ${ui.bankItems.length} on this page`, 'cgBankAll(true)', 'secondary'), btn('Clear ticks', 'cgBankAll(false)', 'secondary')) : '') + choose('bankDo', 'What to do', [['APPROVED', 'Approve'], ['HOLD', 'Put on hold'], ['DRAFT', 'Return to draft'], ['RETIRED', 'Retire']]) + input('bankWhy', 'Reason (not needed to approve)', 'text', 'maxlength="300"') +
-        actions(btn('Review the change', 'cgBankSet()'))) + note('Work already given to students keeps its questions. To change the answer of an approved question and re-mark old answers, use a question correction request.') : '');
+        actions(btn('Review the change', 'cgBankSet()'))) + note('Work already given to students keeps its questions. To change the answer of an approved question and mark old answers again, use Correct the answer on that question.') : '');
   });
 };
 function bankCard(x, i) {
@@ -3435,7 +3461,7 @@ function bankCard(x, i) {
   return card(`<label class="checkboxline"><input type="checkbox" id="bankTick_${i}"> <b>${esc(x.qid)}</b></label><p class="tiny">${esc(label)} · ${esc(x.type)} · ${esc(x.marks)} mark${x.marks === '1' ? '' : 's'} · ${esc(x.difficulty)}</p><p>${esc(x.question)}</p>` +
     (x.type.toUpperCase().includes('MCQ') ? `<p class="sub">${['a', 'b', 'c', 'd'].map(k => `${k.toUpperCase()}. ${esc(x[k])}`).join('<br>')}</p>` : '') +
     `<details><summary style="min-height:44px;display:flex;align-items:center;cursor:pointer">Answer and details</summary>${kv('Answer', x.answer)}${kv('Marking', x.scheme)}${kv('Explanation', x.explanation)}${kv('Trap alert', x.trap)}${kv('Chapter', x.chapter)}${kv('Topic', x.topic + (x.topicKnown ? '' : ' (not in the present syllabus)'))}${kv('Quality check', x.quality || 'No result')}</details>` +
-    (can ? actions(btn('Change text', `cgBankEdit(${i})`, 'secondary')) : ''));
+    (can ? actions(btn('Change text', `cgBankEdit(${i})`, 'secondary')) : x.state === 'APPROVED' && x.type.toUpperCase().includes('MCQ') ? actions(btn('Correct the answer', `cgBankFix(${i})`, 'secondary')) : ''));
 }
 window.cgBankAll = on => document.querySelectorAll('#content [id^="bankTick_"]').forEach(b => { b.checked = on; });
 window.cgBankFind = () => { ui.bank = { page: 0, search: val('bankSearch'), state: val('bankState'), topic: val('bankTopic') }; render(false); };
@@ -3936,6 +3962,39 @@ window.cgTagBook = () => { const c = val('mtClass'), s = val('mtSubject'); ui.ta
 window.cgTagSave = () => { const r = load(...TAG_WANT()).value; if (!r) return; const items = r.questions.map((x, i) => ({ qid: x.qid, reasons: Object.fromEntries(x.options.map(o => [o.option, val(`mt_${i}_${o.option}`)])) }));
   write({ title: `Save reasons for ${items.length} questions?`, body: 'Students see only a count of their own reasons, never this list.', action: 'saveMistakeTags', payload: { items }, done: x => { clearDraft(/^mt_/); return `${x.saved} saved.`; } }); };
 /* ADD-2: thinking levels. */
+Object.assign(SCREENS, { O106: ['Academic operations', 'Teaching mode plan', 'Offline class, Android app or YouTube for each topic', 'getModePlan; saveModePlan', 'Final Syllabus Planner: Teaching_Mode'],
+  O107: ['Academic operations', 'Correct a question', 'Change the answer and re-mark past answers', 'correctQuestion', 'Question_Corrections; Regrade_Results'] });
+/* Q05: the mode of every topic of one subject, saved in advance. A choice is only on the screen until it is saved. */
+const PLAN_WANT = () => ['getModePlan', { classLevel: ui.tagClass, subject: ui.tagSubject, ...(ui.planView === 'By week' ? { withDays: true } : {}) }], planShown = t => q('mtp_' + t.topicId, t.mode || t.suggested || 'OFFLINE');
+const planChapters = topics => [...topics.reduce((m, t) => m.set(t.chapter, [...(m.get(t.chapter) || []), t]), new Map()).entries()];
+views.O106 = () => heading('Teaching mode plan', 'Decide in advance how each topic is taught') + form(pick('mtClass', 'Class', [['11', 'Class 11'], ['12', 'Class 12']], ui.tagClass, 'cgTagBook()') + pick('mtSubject', 'Subject', bookSubjects().map(s => [s, s]), ui.tagSubject, 'cgTagBook()')) +
+  withData('', [PLAN_WANT()], r => {
+    if (!r.topics.length) return empty('This subject has no topics in the syllabus.');
+    const week = ui.planView === 'By week', open = r.topics.filter(t => planShown(t) !== t.mode).length;
+    return grid(...TEACH_MODES.map(([k, n]) => stat(n, r.count[k])), stat('Not planned', r.count.NONE)) + filters(['By chapter', 'By week'], week ? 'By week' : 'By chapter', 'cgModeView') +
+      (week ? (r.dated ? '' : notice('The expected days could not be worked out now.')) + (planWeeks(r.topics).left ? planWeekCards(r.topics, 60) : empty('Every topic of this subject is marked taught.')) + note('This view shows only what is saved.') :
+        note('A topic with no saved mode shows Offline class, or what its published material suggests. Nothing counts until you save.') +
+        planChapters(r.topics).map(([name, list_], i) => { const same = list_.every(t => planShown(t) === planShown(list_[0])) ? planShown(list_[0]) : '';
+          return form(`<h2>${esc(name)}</h2><p class="sub">${esc(count_(list_.length, 'topic'))} · ${list_.filter(t => t.mode).length} saved</p>` + pick(`mtc_${i}`, 'Whole chapter', [['', 'Mixed'], ...TEACH_MODES], same, `cgModeChapter(${i})`) +
+            `<details${same ? '' : ' open'}><summary style="min-height:44px;display:flex;align-items:center;cursor:pointer">Choose topic by topic</summary>${list_.map(t => pick('mtp_' + t.topicId, t.topic, TEACH_MODES, planShown(t), 'render(false)')).join('')}</details>`); }).join('') +
+        (open ? actions(btn(`Save this plan (${open} topic${open === 1 ? '' : 's'})`, 'cgModeSave()', 'primary')) : note('Every topic of this subject is planned.')));
+  });
+window.cgModeView = v => { ui.planView = v; render(false); };
+window.cgModeChapter = i => { const r = load(...PLAN_WANT()).value, m = val(`mtc_${i}`), c = r && planChapters(r.topics)[i]; delete draft[`mtc_${i}`]; if (c && m) c[1].forEach(t => { draft['mtp_' + t.topicId] = m; }); clearDraft(/^mtc_/); render(false); };
+window.cgModeSave = () => { const r = load(...PLAN_WANT()).value; if (!r) return;
+  const items = r.topics.filter(t => planShown(t) !== t.mode).map(t => ({ topicId: t.topicId, mode: planShown(t) })), n = k => items.filter(x => x.mode === k).length;
+  write({ title: `Save the plan for ${count_(items.length, 'topic')}?`, body: `Class ${ui.tagClass} ${ui.tagSubject}: ${TEACH_MODES.filter(([k]) => n(k)).map(([k, w]) => `${n(k)} ${w}`).join(', ')}. No topic is marked taught, and no message is sent. You can change it later.`, action: 'saveModePlan', payload: { items }, keep: true, done: x => { clearDraft(/^mt[pc]_/); return `${x.saved} saved.`; } }); };
+/* DEC-04F, DEC-04G: a wrong answer key the owner finds without a student's report. */
+window.cgBankFix = i => { ui.fixQ = (ui.bankItems || [])[i]; clearDraft(/^fx/); openPage('O107'); };
+views.O107 = () => { const x = ui.fixQ;
+  if (!x) return heading('Correct a question', 'Past answers are marked again') + empty('Choose an approved question in the question bank first.') + actions(goBtn('Open question bank', 'O73'));
+  return heading('Correct a question', 'Past answers are marked again') + card(`<h2>${esc(x.question)}</h2><p class="sub">${['a', 'b', 'c', 'd'].map(k => `${k.toUpperCase()}. ${esc(x[k])}`).join('<br>')}</p>` + kv('Question ID', x.qid) + kv('Answer in the bank', x.answer)) +
+    form(choose('fxType', 'What is wrong', [['KEY_CHANGE', 'The answer is wrong'], ['GRACE', 'Give everyone the mark'], ['CANCEL', 'Cancel the question']], '', 'render(false)') + (q('fxType') === 'KEY_CHANGE' ? choose('fxAnswer', 'Right answer', ['A', 'B', 'C', 'D'].map(k => [k, `${k}. ${x[k.toLowerCase()]}`])) : '') + input('fxReason', 'Reason', 'text', 'maxlength="300"') + actions(btn('Correct and mark again', 'cgFixSave()'))) +
+    note('The first results are kept in history. Coins do not change.'); };
+window.cgFixSave = () => { const x = ui.fixQ, type = val('fxType'), answer = type === 'KEY_CHANGE' ? val('fxAnswer') : ''; if (!x || !need([['fxType', 'What is wrong'], ...(type === 'KEY_CHANGE' ? [['fxAnswer', 'The right answer']] : []), ['fxReason', 'A reason']])) return;
+  if (answer && answer === str(x.answer).trim().toUpperCase()) return refuse('That is already the answer in the bank.');
+  write({ title: 'Correct this question?', body: `${x.qid}: ${type === 'KEY_CHANGE' ? 'the right answer becomes ' + answer : type === 'GRACE' ? 'everyone who answered gets the mark' : 'the question is cancelled for everyone'}. Every past answer is marked again now.`, action: 'correctQuestion', payload: { qid: x.qid, correction: type, newAnswer: answer, reason: val('fxReason') }, keep: true,
+    done: r => { clearDraft(/^fx/); return `Question corrected. Now right: ${r.nowCorrect}. Now wrong: ${r.nowWrong}. Cancelled: ${r.cancelled}.${r.unresolved ? ` Could not be marked again: ${r.unresolved}.` : ''}`; } }); };
 Object.assign(SCREENS, { O104: ['Academic operations', 'Thinking levels', 'Know, apply or analyse', 'getLevelWork; saveQuestionLevels', 'Question_Levels'] });
 const LEVELS = [['KNOW', 'Know and understand'], ['APPLY', 'Apply'], ['ANALYSE', 'Analyse']], LEVEL_WANT = () => ['getLevelWork', { classLevel: ui.tagClass, subject: ui.tagSubject }];
 views.O104 = () => heading('Thinking levels', 'Know, apply or analyse') + form(pick('mtClass', 'Class', [['11', 'Class 11'], ['12', 'Class 12']], ui.tagClass, 'cgTagBook()') + pick('mtSubject', 'Subject', bookSubjects().map(s => [s, s]), ui.tagSubject, 'cgTagBook()')) +
