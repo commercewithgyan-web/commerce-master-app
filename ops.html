@@ -462,7 +462,7 @@ const randomKey = () => Array.from(window.crypto.getRandomValues(new Uint8Array(
 const RETRIES = 2, TIMEOUT_RETRIES = 1, RETRY_MS = cfg.retryMs || 1500;
 const READ_MS = cfg.readMs || 25000, WRITE_MS = cfg.writeMs || 40000;
 /* An admission took 31 to 47 seconds and a bill run 25 on genuine Apps Script (25 Dec 2026): these get two minutes. */
-const SLOW_WRITES = ['convertToAdmission', 'makeDueFeeBills', 'prepareAdmissionSettings'];
+const SLOW_WRITES = ['convertToAdmission', 'makeDueFeeBills', 'prepareAdmissionSettings', 'executeYearClose'];
 let onAuthFail = () => {};
 /* Apps Script answers a burst over its per-account limit with an HTML page (HTTP 200) before doPost
  * runs (Phase D, 6 Dec 2026: 23 of 100 simultaneous calls). */
@@ -1611,12 +1611,14 @@ views.O10 = () => onStudent('Student lifecycle', 'Promotion, re-enrolment, compl
     openRequests = [];
     const st = rec.student, active = /^(active|grace|trial_active)?$/i.test(str(st.Status)), cls = classOf(st.Class);
     const known = tt.batches || [], batch = (label, to) => known.length ? choose('lifeBatch', label, known.filter(b => !to || classOf(b.classLevel) === to).map(b => [b.id, `${b.id} · Class ${b.classLevel}`])) : input('lifeBatch', label);
+    // The year close changes the class only; the batch is chosen here.
+    const own = known.find(b => str(b.id) === str(st.Batch_ID)), oldBatch = cls === '12' && !!own && classOf(own.classLevel) === '11';
     const started = parsed(approved(fs)), leaving = started && started.countEntriesFrom <= todayIST()
       ? sec('Leaving') + card('<p class="sub">Enter the last day in the student fee account. The enrolment and the student\'s access end; the fee record stays.</p>' + actions(btn('Open student fee account', 'cgLeaveHere()', 'secondary'))) : '';
     const move = form(kv('Permanent ID', st.Student_ID || '—') + kv('Roll', st.Roll_No) + kv('Status', st.Status ? words(st.Status) : '—') + kv('Board / class', `${st.Board || ''} ${st.Class || ''}`) +
       kv('Batch', st.Batch_ID || '—') + kv('Alumni', alumni.academicStatus === 'COMPLETED' ? 'Yes' : 'No') + kv('Financial balance', 'Read the fee ledger; not assumed') +
       (active && cls === '11' ? batch('New Class XII batch', '12') + actions(btn('Promote', "cgPromote('12')"))
-        : active && cls === '12' ? actions(btn('Complete course', 'cgComplete()'))
+        : active && cls === '12' ? (oldBatch ? notice('This student is in Class 12 but still in a Class 11 batch.') + batch('New Class XII batch', '12') + actions(btn('Set batch', "cgPromote('12')")) : '') + actions(btn('Complete course', 'cgComplete()', oldBatch ? 'secondary' : ''))
           : choose('lifeClass', 'Class for re-enrolment', ['11', '12'], '', 'render(false)') + batch('New batch', q('lifeClass')) + actions(btn('Re-enroll', "cgPromote('')"))));
     return cols(move + (alumni.academicStatus === 'COMPLETED' && alumni.claimWindowOpen ? actions(btn('Give completion coins', 'cgDoneCoins()', 'secondary')) + note(`Can be given within ${alumni.claimWindowDays} days of completion, once. Coins only, never cash.`) : '') + note('Graduated and withdrawn are distinct. Academic completion does not clear fees or release cash.') + history(reqs), leaving || sec('Withdrawal settlement review') +
       form(input('wdEnrollment', 'Enrollment ID') + input('wdDue', 'Assessed outstanding payable (₹)', 'number', 'min="0" step="0.01"') + input('wdAdvance', 'Unapplied advance (₹)', 'number', 'min="0" step="0.01"') +
