@@ -1026,7 +1026,7 @@ function load(key, action, payload) {
 }
 /* The student's own last screens stay on their phone, so the app opens at once (owner decision, 25 Dec 2026).
  * Not kept: phone numbers, fees, practice questions, and anything while staff look at a student's app. */
-const ON_PHONE = ['timetable', 'attendance', 'exams', 'progress', 'coverage', 'syllabus', 'week'];
+const ON_PHONE = ['timetable', 'attendance', 'exams', 'progress', 'coverage', 'syllabus', 'week', 'missed', 'recovery', 'readiness'];
 const NAME_ONLY = ['Student_Name', 'Roll_No', 'Class', 'Board', 'Batch_ID', 'Status'];
 function keepOnPhone(key, v) {
   const e = cache.get('boot') || {}, b = e.saved ? null : e.value; // until the server has answered who this is, nothing is saved
@@ -1057,10 +1057,13 @@ function savedNote() {
   return `<div class="notice" role="status">Saved copy from ${esc(at)}. ${navigator.onLine === false ? 'You are offline.' : old.some(e => e.refreshing) ? 'Updating…' : 'It could not be updated yet.'}</div>`;
 }
 /* UI-RESP-03: once the open screen has its data, the other tabs' reads are fetched together (net.js, ahead). */
+/* The slow pages one tap away from these two tabs are asked for only once the student is on that tab. */
+const NEXT_PAGES = { progress: [['readiness', 'getExamReadiness'], ['recovery', 'getStudentRecoveryStatus'], ['missed', 'getMissedClasses'], ['board', 'getCoinBoard'], ['rank', 'getMyRank']],
+  profile: [['fees', 'getStudentFeeLedger']] };
 const loadAhead = CGNet.ahead({ cache, call, lanes: 2, refused: forgetOnPhone, got: (key, v, was) => { keepOnPhone(key, v); if (was && CGNet.needsRedraw(key, true)) CGNet.whenFree(lateDraw); }, wants: () => {
   const b = (cache.get('boot') || {}).value, cls = b && b.bound && b.student && b.student.Class;
   if (!cls || b.role === 'FORMER_STUDENT') return [];
-  return [['syllabus', 'getSyllabusTree', { classLevel: String(cls) }], ['progress', 'getProgress'], ['attendance', 'getMyAttendance'], ['exams', 'getMyAssessments'],
+  return [...(NEXT_PAGES[page] || []), ['syllabus', 'getSyllabusTree', { classLevel: String(cls) }], ['progress', 'getProgress'], ['attendance', 'getMyAttendance'], ['exams', 'getMyAssessments'],
     ['coverage', 'getMyClassCoverage'], ['timetable', 'getMyTimetable']];
 } });
 window.cgRetry = () => { for (const [k, v] of cache) if (v.error) cache.delete(k); render(false); };
@@ -1257,7 +1260,7 @@ const isRecoveryPack = pack => /^RECOVERY_/.test(String(pack || ''));
 const isOwnPack = pack => /^PRACTICE_/.test(String(pack || ''));
 const quizKey = pack => CGNet.mine(QUIZ_KEY + (isRecoveryPack(pack) ? '-recovery' : isOwnPack(pack) ? '-own' : ''));
 const forgetQuiz = () => { quiz = null; CGNet.session.del(CGNet.mine(QUIZ_KEY)); CGNet.session.del(CGNet.mine(QUIZ_KEY + '-recovery')); CGNet.session.del(CGNet.mine(QUIZ_KEY + '-own')); };
-const saveQuiz = () => { if (quiz) CGNet.session.set(quizKey(quiz.pack), JSON.stringify({ pack: quiz.pack, picks: quiz.picks, secs: quiz.secs, results: quiz.results })); };
+const saveQuiz = () => { if (quiz) CGNet.session.set(quizKey(quiz.pack), JSON.stringify({ pack: quiz.pack, picks: quiz.picks, secs: quiz.secs, results: quiz.results, sure: quiz.sure })); };
 let flushing = false;
 const graded = r => r && !r.error && typeof r.isCorrect === 'boolean' && Number.isInteger(r.correctOptionIndex);
 const dropPending = item => CGNet.pending.put('answers', CGNet.pending.list('answers').filter(x => x.qid !== item.qid || x.packageId !== item.packageId));
@@ -1339,10 +1342,10 @@ function openQuiz(items) {
   if (!items.length) return;
   if (!quiz || quiz.pack !== items[0].packageId) {
     const blank = v => items.map(() => v);
-    quiz = { pack: items[0].packageId, items, i: 0, picks: blank(null), secs: blank(0), results: blank(null), since: Date.now(), sending: false, confirm: false, error: '', done: false };
+    quiz = { pack: items[0].packageId, items, i: 0, picks: blank(null), secs: blank(0), results: blank(null), sure: blank(null), since: Date.now(), sending: false, confirm: false, error: '', done: false };
     try {
       const kept = JSON.parse(CGNet.session.get(quizKey(quiz.pack)) || 'null');
-      if (kept && kept.pack === quiz.pack && kept.picks.length === items.length) Object.assign(quiz, { picks: kept.picks, secs: kept.secs, results: kept.results });
+      if (kept && kept.pack === quiz.pack && kept.picks.length === items.length) Object.assign(quiz, { picks: kept.picks, secs: kept.secs, results: kept.results, sure: kept.sure || blank(null) });
     } catch (e) { /* nothing kept */ }
     /* DR-06: answers the server already recorded (another device, or a cleared phone) show as done. */
     items.forEach((x, n) => { if (graded(x.saved) && !quiz.results[n]) { quiz.results[n] = x.saved; quiz.picks[n] = x.saved.firstSelectedIndex; } });
@@ -1353,6 +1356,11 @@ function openQuiz(items) {
 window.cgPick = k => {
   if (!quiz || quiz.done || quiz.sending || quiz.results[quiz.i]) return;
   quiz.picks[quiz.i] = k; quiz.confirm = false; saveQuiz(); render(false);
+};
+/* BP-F13: optional, and only said before the answer is sent. */
+window.cgSure = v => {
+  if (!quiz || quiz.done || quiz.sending || quiz.results[quiz.i] || quiz.picks[quiz.i] === null) return;
+  quiz.sure[quiz.i] = quiz.sure[quiz.i] === v ? null : v; saveQuiz(); render(false);
 };
 window.cgStep = d => {
   if (!quiz || quiz.sending) return;
@@ -1376,7 +1384,7 @@ async function submit(confirmed) {
   clock();
   Object.assign(run, { sending: true, confirm: false, error: '' }); render(false);
   const payloadOf = i => { const q = run.items[i]; return { qid: q.qid, selectedIndex: run.picks[i], timeTakenSec: Math.round(run.secs[i]),
-    date: q.date, packageId: q.packageId, packageVersion: q.packageVersion }; };
+    date: q.date, packageId: q.packageId, packageVersion: q.packageVersion, ...(typeof run.sure[i] === 'boolean' ? { sure: run.sure[i] } : {}) }; };
   const others = CGNet.pending.list('answers').filter(x => x.packageId !== run.pack || !todo.some(i => run.items[i].qid === x.qid));
   CGNet.pending.put('answers', others.concat(todo.map(payloadOf)));
   saveQuiz();
@@ -1541,6 +1549,7 @@ const wired = {
       (q.forYou ? note('Chosen for you, from a topic you found hard.') : q.oldTopic ? note('Chosen for you, from an older topic, so that you remember it.') : '') +
       card(`<h2>${txt(q.question)}</h2><div style="margin-top:14px">${q.options.map((o, k) =>
         `<button class="option ${quiz.picks[quiz.i] === k ? 'selected' : ''}" aria-pressed="${quiz.picks[quiz.i] === k}" ${graded || quiz.sending ? 'disabled' : ''} onclick="cgPick(${k})"><span class="chip">${'ABCD'[k]}</span>${txt(o)}</button>`).join('')}</div>` +
+        (!graded && quiz.picks[quiz.i] !== null ? `<div class="grid2" role="group" aria-label="How sure are you? Optional.">${[[true, 'I am sure'], [false, 'Not sure']].map(([v, w]) => `<button class="option ${quiz.sure[quiz.i] === v ? 'selected' : ''}" aria-pressed="${quiz.sure[quiz.i] === v}" ${quiz.sending ? 'disabled' : ''} onclick="cgSure(${v})">${w}</button>`).join('')}</div>` : '') +
         (graded ? '<p class="sub" role="status">Saved by the server. This answer is locked.</p>' : '')) +
       `<div class="grid2">${btn('Previous', 'cgStep(-1)', 'secondary', quiz.i === 0 || quiz.sending)}${quiz.i < quiz.items.length - 1 ? btn('Next', 'cgStep(1)', 'primary', quiz.sending)
         : btn(quiz.sending ? 'Submitting…' : 'Submit answers', 'cgSubmit()', 'primary', quiz.sending)}</div>` +
@@ -1555,7 +1564,7 @@ const wired = {
     const done = quiz.results.map((r, i) => [r, i]).filter(x => x[0]), open = quiz.items.length - done.length;
     return title('ATTEMPT RESULT', `${done.filter(x => x[0].isCorrect).length} of ${done.length} correct`, 'Graded by the server') +
       (open ? note(`${open} not submitted.`) : '') +
-      list(...done.map(([r, i]) => row(r.isCorrect ? 'practice' : 'help', txt(quiz.items[i].question), r.duplicateIgnored ? 'Answered earlier · first attempt counts' : 'Review explanation',
+      list(...done.map(([r, i]) => row(r.isCorrect ? 'practice' : 'help', txt(quiz.items[i].question), r.duplicateIgnored ? 'Answered earlier · first attempt counts' : !r.isCorrect && quiz.sure[i] === true ? 'You were sure. Read this one first.' : r.isCorrect && quiz.sure[i] === false ? 'Right, but you were not sure. Read why.' : 'Review explanation',
         `openPage('explanation','${i}')`, chip(r.isCorrect ? 'Correct' : 'Wrong', r.isCorrect ? 'good' : 'warn')))) +
       (open ? buttons(btn('Answer blank questions', 'cgReview()')) : '') +
       (done.some(x => !x[0].isCorrect) ? buttons(btn('See topics to repair', "openPage('repair')")) : '') +
@@ -2295,7 +2304,7 @@ Object.assign(wired, { repair: () => title('PRACTICE', 'Repair weak topics', 'No
   sec('Old topics') + card('<h2>Keep old topics fresh</h2><p class="sub">Up to five questions from taught topics whose turn has come.</p>' + focusBtn('Start old topics', 'OLD')) +
   sec('Topics to repair') + withData('', [['repairs', 'getMyRepairs']], r => (r.repairs || []).length ? r.repairs.map(x => { const b = x.base; return card(`<h2>${txt(x.topic)}</h2><p class="sub">${txt(x.chapter)} · ${x.right} of ${x.of} right</p>` +
     (b ? `<p><b>Start with ${txt(b.chapter)}${b.classLevel === '11' ? ' (Class 11)' : ''}.</b> ${txt(b.why)} ${b.state === 'WEAK' ? `You had ${b.right} of ${b.of} right there.` : 'It has not been checked yet.'}</p>` + focusBtn('Check that chapter', 'CHAPTER', b.linkId) + focusBtn('Practise this topic', 'TOPIC', x.topicId, 'secondary') : focusBtn('Practise this topic', 'TOPIC', x.topicId))); }).join('') : note(`No weak topic was found. A topic is judged after ${txt(r.min)} answers in it.`)) +
-  (() => { const m = later('mistakes', 'getMyMistakes').v; return m && (m.reasons || []).length ? sec('Why answers were wrong') + card(m.reasons.map(x => { const w = MISTAKE[x.reason]; return w ? kv(w[0], x.count) : ''; }).join('') + `<p class="sub">${(MISTAKE[m.reasons[0].reason] || ['', ''])[1]}</p>`) + note(`From ${m.counted} wrong answers in ${m.days} days.`) : ''; })() });
+  (() => { const m = later('mistakes', 'getMyMistakes').v; return m && (m.reasons || []).length ? sec('Why answers were wrong') + card(m.reasons.map(x => { const w = MISTAKE[x.reason]; return w ? kv(w[0], x.count) : ''; }).join('') + `<p class="sub">${(MISTAKE[m.reasons[0].reason] || ['', ''])[1]}</p>`) + note(`From ${m.counted} wrong answers in ${m.days} days.`) : ''; })() + (() => { const m = later('mistakes', 'getMyMistakes').v, s = m && m.sure; return s ? sec('How sure you were') + card(kv('Sure, but wrong', s.sureWrong) + kv('Not sure, but right', s.unsureRight)) + note(`From ${s.of} answers in ${m.days} days. Read the ones you were sure about first.`) : ''; })() });
 
 /* BP-N4: one optional case a weekend. The proof comes only after a choice. */
 const detective = { id: '', pick: 0, busy: false, error: '' };
@@ -2501,7 +2510,7 @@ function viewNote() {
   return `<div class="notice" role="status">You are looking at the app of ${esc(s.Student_Name || 'a student')} (${esc(cfg.viewAs)}). Nothing can be done or saved here.</div>` + buttons(btn('Back to OPS', 'cgBackToOps()', 'secondary'));
 }
 window.cgBackToOps = () => location.replace('./?app=ops');
-render = function (top) { drawn(top); const n = viewNote() + savedNote(); if (n) $('main').insertAdjacentHTML('afterbegin', n); syncTelegram(); };
+render = function (top) { drawn(top); const n = viewNote() + savedNote(); if (n) $('main').insertAdjacentHTML('afterbegin', n); syncTelegram(); if (NEXT_PAGES[page]) setTimeout(loadAhead, 0); };
 CGNet.lifecycle({ clear: why => { if (reader) reader.close(); cache.clear(); if (why === 'hidden') fromPhone(); files.forEach(f => f.url && URL.revokeObjectURL(f.url)); files.clear(); forgetQuiz(); }, redraw: () => render(false) });
 fromPhone();
 go('home');

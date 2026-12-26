@@ -1108,8 +1108,21 @@ views.T02 = () => inClass(heading('Class session', sess.cls ? label() : 'One liv
       (pupils.length ? kv('Attendance', pupils.every(p => marked[String(p.Roll_No)]) ? 'Confirmed' : 'Not confirmed') : '')) +
       (others ? notice('Also live now: ' + others) : '') +
       (pairs.length ? card(topicPick('topic', 'Topic to teach', pairs, pairs.some(p => p[0] === nextId) ? nextId : pairs[0][0]) + input('startTime', 'Already started? Real start time (optional)', 'time')) + actions(btn('Start class', 'cgStart()'))
-        : blank('No syllabus topics', 'This class and subject has no topics in the syllabus.')) + tellAbsent(live, r) + steps;
+        : blank('No syllabus topics', 'This class and subject has no topics in the syllabus.')) + tellAbsent(live, r) + reopenForm(live) + steps;
   });
+/* ADD-1: a class of today that was ended by mistake. */
+const reopenForm = live => {
+  const batchFits = s => !s.batchId || !sess.batch || s.batchId === sess.batch;
+  const ended = [...((live.endedToday || [])), ...((live.notTaughtToday || []))].filter(s => classOf(s.class) === sess.cls && s.subject === sess.subject && batchFits(s)); ui.ended = ended;
+  if (!ended.length) return '';
+  const word = { Completed: 'Completed', Partly: 'Partly taught', NotTaught: 'Not taught' };
+  return sec('Ended by mistake?') + card(pick('reopenClass', 'Class ended today', ended.map(s => [String(s.sessionId), `${timeText(s.startedAt)} · ${word[s.outcome] || s.outcome}`]), String(ended[ended.length - 1].sessionId)) + input('reopenReason', 'Reason')) + actions(btn('Open this class again', 'cgReopen()', 'secondary'));
+};
+window.cgReopen = () => {
+  const s = (ui.ended || []).find(x => String(x.sessionId) === val('reopenClass')), reason = val('reopenReason');
+  if (!s) return; if (!reason) return err('Write the reason.');
+  write({ title: 'Open this class again?', body: 'Attendance stays. The missed-class work it gave is closed, and is given again when you end the class. End it again today, or it counts as not held.', action: 'reopenClassSession', payload: { sessionId: s.sessionId, reason }, done: () => 'The class is live again. End it when it is finished.' });
+};
 /* BP-F1: the usual end of a class on one page. Everyone not yet marked is Present until changed; the server saves both together. */
 Object.assign(SCREENS, { T39: ['Teach', 'Finish class', 'Attendance, topic and notes in one save', 'closeClass', 'Attendance_Logs; Class_Sessions; REC_01_Recovery_Options'] });
 views.T39 = () => inClass(heading('Finish class', sess.cls ? label() : ''), [tree()], (live, r, syl) => {
@@ -1972,7 +1985,7 @@ window.cgOfflineSave = () => {
     refused: b => /OFFLINE_EDIT_WINDOW_CLOSED/.test(String(b.error || '')) && (err('One mark is older than 7 days and cannot be changed here. Send a marks correction request.'), true) });
 };
 
-CG.setMainTabs(() => ROOT.includes(current) ? [LIVE, TABLE, ['getQuestionBankSummary', {}], ['getDoubtQueue', {}], ['listStaffRequests', {}], roster(), ...['11', '12'].map(classLevel => ['getSyllabusTree', { classLevel }])] : []); // the topic lists open every teaching screen
+CG.setMainTabs(() => ROOT.includes(current) ? [LIVE, TABLE, ['getQuestionBankSummary', {}], ['getDoubtQueue', {}], ['listStaffRequests', {}], roster(), ...['11', '12'].map(classLevel => ['getSyllabusTree', { classLevel }]), ...(sess.cls && sess.subject ? [['getResourceCatalogue', { classLevel: sess.cls, subject: sess.subject }]] : [])].slice(0, 8) : []); // the topic lists open every teaching screen
 CG.install(() => 'Teacher daily workspace');
 if (!CG.openAsked()) render();
 })();
