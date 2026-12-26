@@ -1416,7 +1416,7 @@ const DOUBTS = ['doubts', 'getMyDoubts'];
 const PRIVACY = ['myPrivacy', 'getMyPrivacy'];
 const PURPOSE = { AI_DOUBT: 'AI doubt answers', AI_EVALUATION: 'AI answer checking', PROMOTIONAL: 'Offers and promotions', ALUMNI_COMMS: 'Alumni messages' };
 const PURPOSE_TEXT = { AI_DOUBT: 'Lets an AI service read your typed doubts to suggest an answer. It works only when AI is part of your plan.',
-  AI_EVALUATION: 'Lets an AI service check your written answers. The feature itself is currently disabled.',
+  AI_EVALUATION: 'Lets an AI service read a photo of your written answer and explain the mistakes.',
   PROMOTIONAL: 'Lets the institute send you course offers and promotions.', ALUMNI_COMMS: 'Lets the institute contact you after your course ends.' };
 const consentLabel = c => !c ? 'Not chosen' : c.decision === 'GRANTED' ? `Allowed${c.subject === 'GUARDIAN' ? ' by guardian' : ''}` : c.decision === 'WITHDRAWN' ? 'Withdrawn' : txt(c.decision);
 const RIGHTS = [['ACCESS', 'Get a copy of my data', 'What the institute holds about you', 'The office checks your identity before sharing anything.'],
@@ -1986,6 +1986,7 @@ Object.assign(wired, {
   ai: screen(title('AI HELP', 'AI tools', 'Part of a plan'), [PRIVACY], r => { const a = r.ai || {};
     return card(kv('Typed doubts', a.doubts ? 'On' : 'Off') + (a.inPlan && a.validUntil ? kv('In your plan until', when(a.validUntil)) : '') + kv('Copy checking', 'Off') + kv('Voice doubts', 'Off')) +
       `<div class="notice">${a.doubts ? 'AI can make mistakes. Check with your teacher when something looks wrong.' : a.inPlan ? (a.why === 'CONSENT_REQUIRED' ? 'AI is in your plan. It starts after your permission, and your parent\'s if you are under 18, is recorded.' : 'AI is in your plan. It is not started yet.') : 'AI is not part of your plan. Ask the office if you want it.'}</div>` +
+      (a.inPlan && a.why === 'CONSENT_REQUIRED' ? aiPermission(r) : '') +
       buttons(btn('Ask a question', "openPage('doubtCompose')")); }),
   doubtCompose: () => title('ACADEMIC DOUBT', 'Ask a teacher', 'Your teacher replies in the app') + (doubt.ai
     ? card(`<h2 role="status">AI answer</h2><p><b>${esc(doubt.asked)}</b></p><p>${esc(doubt.ai).replace(/\n/g, '<br>')}</p>`) + note('Written by AI. It can be wrong.') +
@@ -2073,6 +2074,22 @@ window.cgPrintReceipt = () => { try { const w = document.getElementById('cg-rece
 
 /* Privacy (BA-05): one purpose per call, explicit decision, only the server's record id counts as saved. */
 const consent = { purpose: '', sending: false, done: '', error: '' };
+/* One tap for a student of 18 or more. Under 18 the parent answers the office on WhatsApp. */
+const aiPermission = pv => sec('Your permission') + card('<p>If you agree, an AI service may read the doubts you type and the answer photos you send, only to explain them to you. Your teacher can see both. You can stop this at any time in Privacy.</p>') +
+  (!pv.captureOpen || !pv.noticeVersion ? '<div class="notice">Permission cannot be saved yet. The office will tell you when it opens.</div>'
+    : pv.minor ? '<div class="notice">You are under 18, or your date of birth is not recorded. The office will ask your parent on WhatsApp. If you are 18 or more, tell the office your date of birth.</div>'
+    : (consent.error ? `<p class="note" role="alert">Not saved: ${esc(consent.error)}</p>` : '') + buttons(btn(consent.sending ? 'Saving…' : 'I agree', 'cgAiAgree()', 'primary', consent.sending)));
+window.cgAiAgree = async () => {
+  if (consent.sending) return;
+  Object.assign(consent, { purpose: 'AI', sending: true, done: '', error: '' }); render(false);
+  try {
+    for (const [purpose, decision] of [['NOTICE_ACK', 'ACKNOWLEDGED'], ['AI_DOUBT', 'GRANTED'], ['AI_EVALUATION', 'GRANTED']]) {
+      const r = await call('setMyConsent', { purpose, decision, explicit: true });
+      if (!r.recordId) throw new Error('The server did not confirm a record.');
+    }
+  } catch (e) { consent.error = e.message; }
+  cache.delete('myPrivacy'); consent.sending = false; render(false);
+};
 window.cgConsent = async (purpose, decision) => {
   if (consent.sending) return;
   Object.assign(consent, { purpose, sending: true, done: '', error: '' }); render(false);

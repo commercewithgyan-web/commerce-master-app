@@ -2422,19 +2422,56 @@ window.cgDryRun = () => {
 
 let consentView = null;
 views.O44 = () => withData(heading('Guardian verification and consent', 'Guardian decisions are recorded by staff after verifying the guardian'), [OVERVIEW], o =>
-  (o.consentCaptureOn ? '' : notice('Consent recording is off (privacy.consent_capture). The server refuses every consent until it is activated in the feature control centre.')) +
-  (o.notice ? '' : notice('No privacy notice version is approved. Consent cannot be recorded until one is approved.')) +
+  (o.consentCaptureOn && o.notice ? '' : notice((o.consentCaptureOn ? '' : 'Consent recording is off. ') + (o.notice ? '' : 'No privacy notice is approved. ') + 'No permission can be saved yet.') +
+    card(`<h2>What a student or parent agrees to</h2><p>${AI_NOTICE}</p>`) + actions(btn(opening ? 'Opening…' : 'Open permission saving', 'cgOpenConsent()', 'primary', opening))) +
+  (opened ? card(`<h2 role="status">${opened}</h2>`) : '') +
   sec('Consent form') + (o.consentForm ? card(kv('Version', o.consentForm.version) + link(o.consentForm.url, 'Open the form'))
     : notice('The app shows the draft below. It is for reading only: do not collect signatures on it.') + (ui.cfOpen ? `<div class="card"><iframe id="cfFrame" title="Consent form draft" sandbox="allow-modals allow-same-origin" style="width:100%;height:70vh;border:0;background:#fff" srcdoc="${esc(window.CG_CONSENT_DRAFT || '')}"></iframe></div>` + actions(btn('Print the draft', 'cgConsentPrint()', 'secondary'), btn('Close the draft', "cgClear('cfOpen')", 'secondary')) : actions(btn('Read the draft', 'cgConsentDraft()', 'secondary')))) +
   list(row('file', o.consentForm ? 'Change the consent form' : 'Add your own form', 'Paste the Google Drive link of your PDF', "openPage('O68')")) +
   form(input('gcRoll', 'Roll number') + actions(btn('Look up consent', 'cgLookupConsent()', 'secondary'))) +
   (consentView ? sec(`Consent for ${consentView.rollNo}`) + card(kv('Under 18', consentView.minor ? (consentView.dobRecorded ? 'Yes' : 'Assumed (no date of birth)') : 'No') + kv('Notice version', consentView.noticeVersion || 'None approved')) +
     table(['Purpose', 'Decision', 'By', 'Notice', 'Recorded'], Object.entries(consentView.consents || {}).map(([p, c]) => [p, c.decision, c.subject, c.noticeVersion, str(c.at).slice(0, 16)])) : '') +
-  sec('Record a guardian decision') + form(choose('gcPurpose', 'Purpose', [['GUARDIAN_CONSENT', 'Guardian consent to processing'], ...(o.optionalPurposes || []).map(p => [p, p])]) +
+  (consentView ? aiConsentCard(consentView, o) : note('Look up a student to ask the parent on WhatsApp.')) +
+  sec('Record any other guardian decision') + form(choose('gcPurpose', 'Purpose', [['GUARDIAN_CONSENT', 'Guardian consent to processing'], ...(o.optionalPurposes || []).map(p => [p, p])]) +
     choose('gcDecision', 'Decision', [['GRANTED', 'Granted'], ['WITHDRAWN', 'Withdrawn']]) + input('gcName', 'Guardian name') + input('gcRelation', 'Relation to student') +
     choose('gcMethod', 'How the guardian was verified', (o.guardianMethods || []).map(m => [m, m.replace(/_/g, ' ').toLowerCase()])) + input('gcRef', 'Verification reference (form number, call log)') +
     `<label class="checkboxline"><input type="checkbox" id="gcExplicit"> The guardian made this choice explicitly for this purpose only</label>` + actions(btn('Record decision', 'cgGuardian()'))) +
   note('One purpose per record. Nothing is preselected. Withdrawal takes effect on the next request.'));
+/* One button for the two server settings. It never says a lawyer checked the text, and it switches no AI on. */
+const AI_NOTICE = 'An AI service may read the doubts the student types and the answer photos the student sends, only to explain them. The teacher can see both. This can be stopped at any time.';
+let opening = false, opened = '';
+window.cgOpenConsent = () => { if (opening) return;
+  confirmAction('Open permission saving?', 'Students of 18 or more can agree in the app, and you can save a parent\'s yes. The record says the text was not checked by a lawyer. AI stays off.', async () => {
+    if (opening) return; opening = true; opened = ''; const o = load(...OVERVIEW).value || {}; render(false); let problem = null;
+    try {
+      if (!o.notice) { const d = await CG.call('saveConfigDraft', { key: 'privacy.notice', value: { version: 'AI-1', approvalRef: 'Approved by the owner in OPS. Text on screen O44 as AI-1', legalVerified: false }, effectiveFrom: o.onDate, reason: 'Permission for AI help' });
+        await CG.call('approveConfigVersion', { versionId: d.versionId }); }
+      const action = 'ACTIVATE';
+      if (!o.consentCaptureOn) await CG.call('changeFeatureGate', { action, featureId: 'privacy.consent_capture', acceptanceRef: 'Owner, OPS', authorizationRef: 'Owner, OPS', reason: 'Permission for AI help' });
+      opened = 'Permission saving is open.';
+    } catch (e) { problem = CGNet.asError(e); }
+    opening = false; CG.clearCache(); render(false);
+    if (problem) err('Not finished: ' + problem.message + ' Press the button again. Steps already done are kept.');
+  }); };
+/* The parent answers from the registered number, so that reply is the record. An adult student agrees in the app. */
+const aiAskText = v => `Namaste. Commerce Gyan app mein ${v.name || 'aapke bachche'} (${v.rollNo}) ke liye AI madad shuru karni hai. AI sirf unke likhe hue doubt aur answer ki photo padhkar samjhayega. Teacher bhi inhe dekh sakte hain. Aap ise kabhi bhi band karwa sakte hain. Agar aap sehmat hain to apna naam aur YES likhkar reply kijiye. - Gyan Sir`;
+const aiConsentCard = (v, o) => { const phone = str(v.parentMobile).replace(/\D/g, '').slice(-10);
+  return (v.dobRecorded ? '' : sec('Date of birth') + form(input('gcDob', 'Date of birth of ' + (v.name || v.rollNo), 'date') + actions(btn('Save date of birth', 'cgDob()', 'secondary'))) + note('Without it the student counts as under 18.')) +
+    (!v.minor ? sec('AI permission') + note('This student is 18 or more. The student agrees in the app: More, AI help, I agree. No parent is needed.')
+      : sec('AI permission from the parent') + (/^[6-9]\d{9}$/.test(phone) ? card(kv('Parent', [v.parentName, phone].filter(Boolean).join(' · ')) + link(`https://wa.me/91${phone}?text=${encodeURIComponent(aiAskText(v))}`, 'Ask on WhatsApp'))
+          : notice('No parent mobile number is recorded. Add it in the student profile first.')) +
+        form(input('gaName', 'Name of the parent who replied YES', 'text', 'maxlength="80"', v.parentName || '') + input('gaRelation', 'Relation to student') + input('gaDate', 'Date of the reply', 'date', `max="${o.onDate}"`) +
+          '<label class="checkboxline"><input type="checkbox" id="gaDoubt"> Parent said yes to AI for doubts</label><label class="checkboxline"><input type="checkbox" id="gaCopy"> Parent said yes to AI for answer photos</label>' +
+          actions(btn('Save the parent\'s yes', 'cgAiYes()')))); };
+window.cgDob = () => { if (!need([['gcDob', 'Date of birth']])) return; const v = consentView, day = val('gcDob');
+  write({ title: 'Save this date of birth?', body: `${v.name || v.rollNo}: ${niceDate(day)}. It decides whether a parent must agree.`, action: 'updateStudentRecord', payload: { rollNo: v.rollNo, changes: { DOB: day } },
+    done: () => { consentView = null; return 'Date of birth saved. Look up the student again.'; } }); };
+window.cgAiYes = () => { if (!need([['gaName', 'Parent name'], ['gaRelation', 'Relation'], ['gaDate', 'Date of the reply']])) return;
+  const uses = [['gaDoubt', 'AI_DOUBT'], ['gaCopy', 'AI_EVALUATION']].filter(([id]) => document.getElementById(id)?.checked).map(x => x[1]), v = consentView;
+  if (!uses.length) return refuse('Tick what the parent said yes to.');
+  write({ title: 'Save the parent\'s yes?', body: `${val('gaName')} replied YES from the registered number on ${niceDate(val('gaDate'))} for ${v.name || v.rollNo}.`, action: 'recordGuardianConsent',
+    payload: { rollNo: v.rollNo, purposes: ['GUARDIAN_CONSENT', ...uses], decision: 'GRANTED', explicit: true, guardianName: val('gaName'), guardianRelation: val('gaRelation'), verificationMethod: 'REGISTERED_PHONE_REPLY', verificationRef: 'WhatsApp reply ' + val('gaDate') },
+    done: r => { consentView = null; return `Saved ${(r.records || []).length} records. AI also needs to be in the student's plan.`; } }); };
 window.cgConsentDraft = () => set('cfOpen', true);
 window.cgConsentPrint = () => { try { const w = document.getElementById('cfFrame').contentWindow; w.focus(); w.print(); } catch (e) { err('Printing is not available here.'); } };
 window.cgLookupConsent = () => { if (need([['gcRoll', 'Roll number']])) ask('getStudentConsent', { rollNo: val('gcRoll') }, r => { consentView = r; }); };
