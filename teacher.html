@@ -968,6 +968,10 @@ const batchWord = r => sess.batch || (batchesOf(r).length > 1 ? 'All batches tog
 const label = () => `Class ${sess.cls} · ${sess.subject}${sess.batch ? ' · ' + sess.batch : ''}`;
 const leaves = items => (items || []).filter(t => String(t.Subject || '') === sess.subject && t.Canonical_Topic_ID);
 const topicPairs = items => leaves(items).map(t => [String(t.Canonical_Topic_ID), `${t.ChapterName || ''} › ${t.Subtopic || t.Topic || t.Canonical_Topic_ID}`]);
+/* A closed box cuts a long topic name, so the whole name is written under it. */
+const topicPick = (id, label, pairs, def = '') => pick(id, label, pairs, def, `cgTopicName('${id}')`) +
+  `<p class="sub" id="${id}Name" aria-live="polite" style="margin-top:4px;overflow-wrap:anywhere">${esc((pairs.find(p => p[0] === String(q(id, def)) && p[0]) || [])[1] || '')}</p>`;
+window.cgTopicName = id => { const box = document.getElementById(id), o = box.options[box.selectedIndex]; document.getElementById(id + 'Name').textContent = o && o.value ? o.text : ''; };
 const slotTitle = s => [`Class ${classOf(s.Class_Level)}`, s.Subject, s.Batch_ID, s.Off || s.Note].filter(Boolean).join(' · ');
 const done = t => /^completed$/i.test(String(t.Status || '').trim());
 /* OAD-009: a topic's progress is only the count of its completed subtopics. */
@@ -989,6 +993,7 @@ function inClass(head, wants, draw, own) {
       actions(goBtn('Choose class', 'T23', 'primary'));
     return withData('', [roster(), ...wants], (r, ...rest) => {
       const batches = batchesOf(r);
+      if (sess.batch && batches.length && !batches.includes(sess.batch)) sess.batch = ''; // a timetable batch with no active student
       if (!sess.batch && batches.length === 1) sess.batch = batches[0];
       const page = draw(live, r, ...rest);
       guardClose();
@@ -1047,8 +1052,9 @@ views.T01 = () => {
             : today.every(s => s.Off) ? `<span class="eyebrow">Timetable today</span><h2>${esc(((tt.changes || []).find(c => c.holiday && c.date === todayIST()) || { change: 'Today’s classes are off' }).change)}</h2><p class="sub">No class today</p>`
             : `<span class="eyebrow">Timetable today</span><h2>Today’s classes are over</h2><p class="sub">${today.length} on the timetable</p>`
           : '<span class="eyebrow">Timetable today</span><h2>No class on the timetable</h2><p class="sub">Choose a class to start a session.</p>';
+      ui.todaySlot = live.live ? null : now;
       guardClose();
-      return unsentBar() + `<div class="hero">${hero}${actions(goBtn(old ? 'End that class' : live.live ? 'Resume session' : 'Open class session', 'T02', 'primary'), goBtn('Switch class', 'T23'))}</div>` +
+      return unsentBar() + `<div class="hero">${hero}${actions(ui.todaySlot ? btn('Open class session', 'cgOpenToday()', 'primary') : goBtn(old ? 'End that class' : live.live ? 'Resume session' : 'Open class session', 'T02', 'primary'), goBtn('Switch class', 'T23'))}</div>` +
         (hidden ? '' : grid(stat('Open doubts', open), stat('Requests in review', pending))) +
         (today.length ? sec('Classes today') + card(today.map(s => kv(s.Time_Window, slotTitle(s))).join('')) : '') + sec('Today’s priorities') +
         list(...daily,
@@ -1058,6 +1064,13 @@ views.T01 = () => {
             row('alert', 'Who needs attention', 'Students who keep missing classes', "openPage('T20')")])) +
         menu(['help', 'Doubts', 'T11'], ['check', 'Attendance correction', 'T21']);
     });
+};
+
+/* Today's button opens the class written on its card, so it is not chosen a second time. */
+window.cgOpenToday = () => {
+  const s = ui.todaySlot, next = { cls: classOf(s.Class_Level), subject: String(s.Subject || ''), batch: String(s.Batch_ID || '') };
+  if (Object.keys(next).some(k => sess[k] !== next[k])) { Object.assign(sess, next); ui.preview = null; ui.qa = {}; ui.markSlot = null; }
+  openPage('T02');
 };
 
 /* ---- Class session ---- */
@@ -1094,7 +1107,7 @@ views.T02 = () => inClass(heading('Class session', sess.cls ? label() : 'One liv
       (next && TEACH_AS[next.teachingMode] ? kv('Teach as', TEACH_AS[next.teachingMode]) : '') +
       (pupils.length ? kv('Attendance', pupils.every(p => marked[String(p.Roll_No)]) ? 'Confirmed' : 'Not confirmed') : '')) +
       (others ? notice('Also live now: ' + others) : '') +
-      (pairs.length ? card(pick('topic', 'Topic to teach', pairs, pairs.some(p => p[0] === nextId) ? nextId : pairs[0][0]) + input('startTime', 'Already started? Real start time (optional)', 'time')) + actions(btn('Start class', 'cgStart()'))
+      (pairs.length ? card(topicPick('topic', 'Topic to teach', pairs, pairs.some(p => p[0] === nextId) ? nextId : pairs[0][0]) + input('startTime', 'Already started? Real start time (optional)', 'time')) + actions(btn('Start class', 'cgStart()'))
         : blank('No syllabus topics', 'This class and subject has no topics in the syllabus.')) + tellAbsent(live, r) + steps;
   });
 /* BP-F1: the usual end of a class on one page. Everyone not yet marked is Present until changed; the server saves both together. */
@@ -1156,7 +1169,7 @@ function topicsCovered(live, pairs) {
   ui.planned = String(live.topicId || '');
   const name = id => (pairs.find(p => p[0] === id) || [])[1] || id, open = pairs.filter(p => p[0] !== ui.planned && !ui.extra.some(x => x.topicId === p[0]));
   return card(kv('Planned topic', name(ui.planned)) + ui.extra.map(x => kv('Also covered', `${name(x.topicId)} · ${x.status === 'Taught' ? 'Taught' : 'Partly taught'}`)).join('') +
-    (open.length ? choose('extraTopic', 'Another topic covered', open) + choose('extraStatus', 'How much', TOPIC_STATUS) : '')) +
+    (open.length ? topicPick('extraTopic', 'Another topic covered', [['', 'Choose…'], ...open]) + choose('extraStatus', 'How much', TOPIC_STATUS) : '')) +
     actions(open.length ? btn('Add topic', 'cgAddTopic()', 'secondary') : '', ui.extra.length ? btn('Clear added topics', 'cgClearTopics()', 'secondary') : '') + activitiesDone();
 }
 /* DEC-03L: optional. What was done in the lesson, with minutes if wanted. */
@@ -1375,12 +1388,12 @@ const undoForm = all => {
   if (!marked.length) return '';
   const name = t => `${t.ChapterName || ''} › ${t.Subtopic || t.Topic || t.Canonical_Topic_ID}`, id = t => String(t.Canonical_Topic_ID);
   const found = ui.undo && ui.undo.cls === sess.cls && ui.undo.subject === sess.subject && marked.find(t => id(t) === ui.undo.topicId) ? ui.undo : null;
-  if (!found) return sec('Marked by mistake') + card(pick('undoTopic', 'Topic that was not taught', marked.map(t => [id(t), name(t)]), id(marked[marked.length - 1])) + input('undoReason', 'Reason')) +
+  if (!found) return sec('Marked by mistake') + card(topicPick('undoTopic', 'Topic that was not taught', marked.map(t => [id(t), name(t)]), id(marked[marked.length - 1])) + input('undoReason', 'Reason')) +
     actions(btn('Set back to not taught', 'cgUndoTopic()', 'secondary'));
   const chosen = found.classes.find(c => c.sessionId === val('undoClass')) || found.classes[0];
   return sec('Marked by mistake') + card(kv('Topic', name(marked.find(t => id(t) === found.topicId))) + kv('Reason', found.reason) +
     pick('undoClass', 'Class it was saved in', found.classes.map(c => [c.sessionId, `${niceDate(c.date)} · ${c.batchId || 'whole class'}`]), chosen.sessionId, 'render(false)') +
-    (chosen.onlyTopic ? pick('undoInstead', 'Topic really taught in that class', [['', 'Choose'], ...all.filter(t => id(t) !== found.topicId).map(t => [id(t), name(t)])], '') +
+    (chosen.onlyTopic ? topicPick('undoInstead', 'Topic really taught in that class', [['', 'Choose'], ...all.filter(t => id(t) !== found.topicId).map(t => [id(t), name(t)])], '') +
       choose('undoInsteadStatus', 'How much', [['Taught', 'Taught'], ['Partly', 'Partly taught']]) : '')) +
     actions(btn('Correct this class', 'cgUndoInClass()'), btn('Cancel', 'cgUndoCancel()', 'secondary'));
 };
@@ -1406,7 +1419,7 @@ views.T05 = () => inClass(heading('Lesson coverage', sess.cls ? label() : ''),
     if (!pairs.length) return blank('No syllabus topics', 'This class and subject has no topics in the syllabus.');
     const flat = !all.some(t => String(t.Subtopic || '').trim()); // the syllabus ends at the topic: one topic is one entry
     return notice('Record only what was actually taught. This does not set student mastery.') +
-      card(pick('coverTopic', flat ? 'Topic taught' : 'Subtopic taught', pairs, pairs.some(p => p[0] === nextId) ? nextId : pairs[0][0]) +
+      card(topicPick('coverTopic', flat ? 'Topic taught' : 'Subtopic taught', pairs, pairs.some(p => p[0] === nextId) ? nextId : pairs[0][0]) +
         choose('coverStatus', 'Coverage', [['Completed', 'Completed'], ['In Progress', 'Partly taught']])) +
       actions(btn('Save coverage', 'cgCover()')) + card(kv(flat ? 'Completed topics' : 'Completed subtopics', `${all.filter(done).length} of ${all.length}`)) +
       (!flat && ui.wholeTopics.length ? sec('Confirm a whole topic') + card(pick('coverWhole', 'Topic', ui.wholeTopics.map((t, i) => [String(i), `${t.name} (${t.left.length} left)`]), '0')) +
