@@ -1113,7 +1113,7 @@ function install(roleText, shell) {
 /* A button in the owner's Telegram message opens one screen. Only a real screen of this app is accepted; the server still checks every read. */
 function openAsked() {
   const want = new URLSearchParams(location.search).get('open') || '';
-  if (!/^[A-Z]\d{2}$/.test(want) || want === REVIEW || !Object.prototype.hasOwnProperty.call(SCREENS, want)) return false;
+  if (!/^[A-Z]\d{2,3}$/.test(want) || want === REVIEW || !Object.prototype.hasOwnProperty.call(SCREENS, want)) return false;
   openPage(want); return true;
 }
 
