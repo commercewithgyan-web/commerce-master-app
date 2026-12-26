@@ -2585,6 +2585,7 @@ views.O11 = () => withData(heading('Finance', 'Server ledger totals'), [['getFee
       row('alert', 'Reconciliation and disputes', 'Cases that block finance actions', "openPage('O42')"), row('users', 'Coins and referral', 'Rewards, claims and checks', "openPage('O14')"),
       row('calendar', 'Grace overrides', 'A dated Grace for one student', "openPage('O56')"),
       row('file', 'Receipts and allocations', 'Read only', "openPage('O12')"),
+      row('alert', 'Unpaid fees', 'Who is late, and closing the app by hand', "openPage('O103')"),
       row('clock', 'Cash and seats', 'The next 60 days', "openPage('O98')"),
       row('calendar', 'Fee collection report', 'By day and mode', "openPage('O49')")), sec('Corrections and exceptions') + list(
       row('settings', 'Fee recovery and discrepancies', 'Retry pending updates', "openPage('O50')"),
@@ -3918,6 +3919,17 @@ views.O98 = () => withData(heading('Cash and seats', 'The next 60 days'), [INSIG
   (r.unknown ? notice(`${r.unknown} student${r.unknown === 1 ? ' has' : 's have'} no clear fee record and ${r.unknown === 1 ? 'is' : 'are'} not counted.`) : '') + note(`Doubtful means more than ${r.doubtfulDays} days late without a promise in this period. This is an outlook, not a promise of income.`) +
   (r.late.length ? sec('Doubtful: talk to these first') + card(r.late.map(x => kv(`${x.name || ''} · ${x.rollNo}${x.days ? ` · ${x.days} days late` : ''}`, money(x.amountINR))).join('')) : '') +
   sec('Seats') + (r.seats === null ? notice('The batches could not be read.') : r.seats.length ? card(r.seats.map(s => kv(s.batchId, s.free === null ? `${s.taken} students · no seat limit is saved` : `${s.taken} of ${s.capacity} taken · ${s.free} free`)).join('')) : empty('No batch is saved.')));
+
+/* Owner, 26 Dec 2026: the owner talks to the parents and closes by hand; the evening message reminds. */
+Object.assign(SCREENS, { O103: ['Finance', 'Unpaid fees', 'Who is late, and closing the app by hand', 'getOfficeInsight', 'Fee ledger; PROMISE_LOG; Students_Master'] });
+views.O103 = () => withData(heading('Unpaid fees', 'Who is late, and closing the app by hand'), [INSIGHT('unpaid')], r => { ui.unpaid = r.late.concat(r.closed); const n = r.late.length;
+  return (r.verified ? '' : notice('The fee ledger could not be verified. Check it before you talk to a parent.')) + grid(stat('Students late', n), stat('Late amount', money(r.late.reduce((a, x) => a + x.amountINR, 0)))) +
+    (r.unknown ? notice(`${r.unknown} student${r.unknown === 1 ? ' has' : 's have'} no clear fee record and ${r.unknown === 1 ? 'is' : 'are'} not counted.`) : '') +
+    (n ? r.late.map((x, i) => card(`<div class="split"><h3>${esc(x.name || x.rollNo)}</h3>${x.closed ? pill('App closed') : ''}</div>` + kv('Roll number', x.rollNo) + kv('Late amount', money(x.amountINR)) + kv('Days late', x.days) + kv('Parent phone', x.phone || 'Not saved') + (x.promisedUntil ? kv('Promised by', dayIST(x.promisedUntil)) : '') +
+      actions(btn(x.closed ? 'Open the app again' : 'Close the app', `cgUnpaid(${i},'O78')`, 'secondary'), btn('Record a promise', `cgUnpaid(${i},'O55')`, 'secondary')))).join('') : empty('No fee is late.')) +
+    (r.closed.length ? sec('Closed, and nothing is late') + list(...r.closed.map((x, i) => row('users', x.name || x.rollNo, x.rollNo, `cgUnpaid(${n + i},'O78')`))) : '') +
+    note(`Late means more than ${r.graceDays} days after the due date. Nothing closes by itself. A message comes to your Telegram in the evening when a student becomes late, then every ${r.remindEvery} days. A student with a payment promise is left out until that date.`); });
+window.cgUnpaid = (i, page) => { const x = ui.unpaid[i]; if (!x) return; if (page === 'O78') ui.roll = x.rollNo; else ui.feeRoll = x.rollNo; openPage(page); };
 
 ROOT.splice(0, ROOT.length, 'O52', 'O01', 'O11', 'O15', 'O53');
 const SHELL = { side: ['O52', 'O01', 'O11', 'O15', 'O20', 'O23'], under: { O53: ['Support', 'System Settings'] },
