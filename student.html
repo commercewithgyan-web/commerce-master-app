@@ -1026,7 +1026,7 @@ function load(key, action, payload) {
 }
 /* The student's own last screens stay on their phone, so the app opens at once (owner decision, 25 Dec 2026).
  * Not kept: phone numbers, fees, practice questions, and anything while staff look at a student's app. */
-const ON_PHONE = ['timetable', 'attendance', 'exams', 'progress', 'coverage', 'syllabus'];
+const ON_PHONE = ['timetable', 'attendance', 'exams', 'progress', 'coverage', 'syllabus', 'week'];
 const NAME_ONLY = ['Student_Name', 'Roll_No', 'Class', 'Board', 'Batch_ID', 'Status'];
 function keepOnPhone(key, v) {
   const e = cache.get('boot') || {}, b = e.saved ? null : e.value; // until the server has answered who this is, nothing is saved
@@ -1538,7 +1538,7 @@ const wired = {
     if (quiz.done) return wired.result();
     const q = quiz.items[quiz.i], graded = quiz.results[quiz.i], open = blanks();
     return title(isRecoveryPack(quiz.pack) ? 'RECOVERY TEST' : isOwnPack(quiz.pack) ? 'YOUR REPAIR SET' : 'DAILY PRACTICE', `Question ${quiz.i + 1} of ${quiz.items.length}`, txt(q.date, '')) + CGPrefs.timeLine(Number(q.timeLimitMinutes || (quiz.items[0] || {}).timeLimitMinutes) || 0) +
-      (q.forYou ? note('Chosen for you, from a topic you found hard.') : '') +
+      (q.forYou ? note('Chosen for you, from a topic you found hard.') : q.oldTopic ? note('Chosen for you, from an older topic, so that you remember it.') : '') +
       card(`<h2>${txt(q.question)}</h2><div style="margin-top:14px">${q.options.map((o, k) =>
         `<button class="option ${quiz.picks[quiz.i] === k ? 'selected' : ''}" aria-pressed="${quiz.picks[quiz.i] === k}" ${graded || quiz.sending ? 'disabled' : ''} onclick="cgPick(${k})"><span class="chip">${'ABCD'[k]}</span>${txt(o)}</button>`).join('')}</div>` +
         (graded ? '<p class="sub" role="status">Saved by the server. This answer is locked.</p>' : '')) +
