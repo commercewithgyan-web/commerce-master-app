@@ -1544,7 +1544,7 @@ const wired = {
     return `<div class="hero"><div class="eyebrow">TODAY’S MCQ</div><h2>Daily concept practice</h2><p class="sub">${items.length} question(s) issued to you</p>${buttons(btn(label, 'cgStartQuiz()'))}</div>`;
   }) + sec('Your work') + gridMenu(['file', 'DPP archive', "openPage('dppArchive')"], ['calendar', 'Exams', "openPage('exams')"],
     ['practice', 'Homework', "openPage('homework')"], ['target', 'Revision', "openPage('revision')"]) +
-    list(nav('book', 'Accounts Lab', 'Build the entry yourself', 'lab'), nav('target', 'Repair weak topics', 'Old topics and where to start', 'repair'), nav('help', 'Commerce Detective', 'An optional case every weekend', 'detective'), nav('refresh', 'Recovery & attempts', 'Retest and review', 'practiceHistory'), nav('chat', 'Doubts & help', 'Teacher support', 'doubtHub')),
+    list(nav('book', 'Accounts Lab', 'Build the entry yourself', 'lab'), nav('book', 'Economics Lab', 'Work out the numbers yourself', 'lab', 'Economics'), nav('book', 'Business Studies Lab', 'Read the case and prove the concept', 'lab', 'Business Studies'), nav('target', 'Repair weak topics', 'Old topics and where to start', 'repair'), nav('help', 'Commerce Detective', 'An optional case every weekend', 'detective'), nav('refresh', 'Recovery & attempts', 'Retest and review', 'practiceHistory'), nav('chat', 'Doubts & help', 'Teacher support', 'doubtHub')),
   quiz: () => {
     if (!quiz) return noAttempt();
     if (quiz.done) return wired.result();
@@ -2346,18 +2346,22 @@ Object.assign(wired, { detective: screen(title('OPTIONAL', 'Commerce Detective',
 
 /* BP-F17: the student builds the answer line by line. The server gives the figures and marks every line; for practice only. */
 const LAB = ['lab', 'getMyLab'], lab = { key: '', lines: {}, sending: false, error: '', result: null, tryNo: 1, shown: null };
-const LAB_KIND = { JOURNAL: 'Journal entry', LEDGER: 'Ledger posting', BALANCE: 'Balance Sheet' };
+const LAB_KIND = { JOURNAL: 'Journal entry', LEDGER: 'Ledger posting', BALANCE: 'Balance Sheet', STEPS: 'Numerical', CASE: 'Case' };
+const LAB_NAME = { Accountancy: 'Accounts Lab', Economics: 'Economics Lab', 'Business Studies': 'Business Studies Lab' };
 const LAB_FIRST = { MISSING: 'One account is still missing.', SIDE: 'One account is on the wrong side.', AMOUNT: 'The accounts and sides are right so far. One amount is wrong.', NOT_NEEDED: 'One account does not belong here.' };
 const LAB_MARK = { OK: 'Right', SIDE: 'Wrong side', AMOUNT: 'Wrong amount', NOT_NEEDED: 'Not needed' };
 const labProblem = () => lab.shown || (((cache.get('lab') || {}).value || {}).problems || []).find(p => p.id === arg);
-const labTotals = p => p.kind === 'LEDGER' ? '' : p.sides.map(s => `${s} ₹${Object.values(lab.lines).filter(l => l.side === s).reduce((n, l) => n + (Number(l.amount) || 0), 0).toLocaleString('en-IN')}`).join(' · ');
+const labTotals = p => p.kind === 'LEDGER' || p.sides.length < 2 ? '' : p.sides.map(s => `${s} ₹${Object.values(lab.lines).filter(l => l.side === s).reduce((n, l) => n + (Number(l.amount) || 0), 0).toLocaleString('en-IN')}`).join(' · ');
 window.cgLabSide = (i, s) => { const p = labProblem(), a = p && p.accounts[i]; if (!a || lab.sending || lab.result && lab.result.closed) return; const l = lab.lines[a]; lab.result = null; if (l && l.side === s) delete lab.lines[a]; else lab.lines[a] = { side: s, amount: l ? l.amount : '' }; render(false); };
-window.cgLabAmount = (i, v) => { const p = labProblem(), l = p && lab.lines[p.accounts[i]]; if (!l) return; l.amount = String(v).replace(/[^\d]/g, ''); const t = document.getElementById('lab-total'); if (t) t.textContent = labTotals(p); }; // no redraw: the keyboard stays open
+/* A case: one concept and one sentence. */
+window.cgLabPick = (what, i) => { const p = labProblem(); if (!p || lab.sending || lab.result && lab.result.closed) return; lab[what] = i; lab.result = null; lab.lines = lab.concept === null || lab.sentence === null ? {} : { [p.accounts[lab.concept]]: { side: 'Concept', amount: lab.sentence + 1 } }; render(false); };
+window.cgLabAmount = (i, v) => { const p = labProblem(); if (!p) return; const steps = p.kind === 'STEPS'; if (steps && !lab.lines[p.accounts[i]]) lab.lines[p.accounts[i]] = { side: 'Value', amount: '' }; const l = lab.lines[p.accounts[i]]; if (!l) return; l.amount = String(v).replace(steps ? /[^\d.]/g : /[^\d]/g, ''); const t = document.getElementById('lab-total'); if (t) t.textContent = labTotals(p); }; // no redraw: the keyboard stays open
 window.cgLabAgain = () => { Object.assign(lab, { result: null, error: '' }); render(false); };
 window.cgLabNext = () => { Object.assign(lab, { key: '', shown: null }); cache.delete('lab'); render(false); };
 window.cgLabCheck = async () => {
   const p = labProblem(), names = Object.keys(lab.lines); if (!p || lab.sending) return;
-  if (!names.length || names.some(a => !(Number(lab.lines[a].amount) > 0))) return notify('Give each chosen account an amount.');
+  if (p.kind === 'CASE' && !names.length) return notify('Choose the concept and the sentence that shows it.');
+  if (!names.length || names.some(a => !(Number(lab.lines[a].amount) > 0))) return notify(p.kind === 'STEPS' ? 'Write a number for each step you answer.' : 'Give each chosen account an amount.');
   const key = lab.key; Object.assign(lab, { sending: true, error: '' }); render(false);
   try {
     const r = await call('checkMyLab', { problemId: p.id, round: p.round, tryNo: lab.tryNo, lines: names.map(a => ({ account: a, side: lab.lines[a].side, amount: Number(lab.lines[a].amount) })) }); if (typeof r.right !== 'boolean') throw new Error('No result came back.');
@@ -2366,22 +2370,29 @@ window.cgLabCheck = async () => {
   if (lab.key === key) lab.sending = false; render(false);
 };
 Object.assign(wired, {
-  lab: screen(title('PRACTICE', 'Accounts Lab', 'Build the answer yourself'), [LAB], r => { const all = r.problems || []; if (!all.length) return none('No lab problem yet', 'Your teacher has not opened a problem for your class.');
-    return note('Every problem comes with new figures each time. No marks and no coins.') + group(all, 'chapter').map(g => sec(esc(g.name)) + list(...g.items.map((p, i) => nav('book', `${LAB_KIND[p.kind] || 'Problem'} ${i + 1}`, p.solved ? `Solved ${p.solved} time${p.solved === 1 ? '' : 's'}` : p.round > 1 || p.triesUsed ? 'Not solved yet' : 'New', 'labProblem', esc(p.id))))).join(''); }),
+  lab: () => { const subject = arg || 'Accountancy'; return title('PRACTICE', LAB_NAME[subject] || 'Lab', 'Work out the answer yourself') + withData('', [LAB], r => { const all = (r.problems || []).filter(p => (p.subject || 'Accountancy') === subject); if (!all.length) return none('No lab problem yet', 'Your teacher has not opened a problem for your class.');
+    return note(subject === 'Business Studies' ? 'For practice only. No marks and no coins.' : 'Every problem comes with new figures each time. No marks and no coins.') + group(all, 'chapter').map(g => sec(esc(g.name)) + list(...g.items.map((p, i) => nav('book', `${LAB_KIND[p.kind] || 'Problem'} ${i + 1}`, p.solved ? `Solved ${p.solved} time${p.solved === 1 ? '' : 's'}` : p.round > 1 || p.triesUsed ? 'Not solved yet' : 'New', 'labProblem', esc(p.id))))).join(''); }); },
   labProblem: () => withData('', [LAB], r => {
     if (lab.shown && lab.shown.id !== arg) Object.assign(lab, { key: '', shown: null });
     const p = lab.shown || (r.problems || []).find(x => x.id === arg); if (!p) return missing();
-    const key = p.id + '|' + p.round; if (lab.key !== key) Object.assign(lab, { key, lines: {}, sending: false, error: '', result: null, tryNo: p.triesUsed + 1, shown: null });
+    const key = p.id + '|' + p.round; if (lab.key !== key) Object.assign(lab, { key, lines: {}, concept: null, sentence: null, sending: false, error: '', result: null, tryNo: p.triesUsed + 1, shown: null });
     const x = lab.result, by = Object.fromEntries((x && x.marks || []).map(m => [m.account, m.result])), over = x && x.closed;
-    return title('ACCOUNTS LAB', LAB_KIND[p.kind] || 'Problem', txt(p.chapter)) + card(`<h2>${esc(p.text)}</h2><p class="sub">Try ${Math.min(lab.tryNo, r.maxTries)} of ${txt(r.maxTries)}</p>`) +
+    const subject = p.subject || 'Accountancy', steps = p.kind === 'STEPS', story = p.kind === 'CASE', off = lab.sending || over ? 'disabled' : '';
+    const pickBtn = (what, i, label) => `<button class="option ${lab[what] === i ? 'selected' : ''}" aria-pressed="${lab[what] === i}" ${off} onclick="cgLabPick('${what}',${i})">${esc(label)}</button>`;
+    const number = v => Number(v).toLocaleString('en-IN');
+    const right = x && x.answer ? x.answer.map(l => story ? kv('Concept', txt(l.account)) + `<p>Proof: ${esc((p.sentences || [])[l.amount - 1] || '')}</p>` : steps ? kv(txt(l.account), number(l.amount)) : kv(`${txt(l.side)} · ${txt(l.account)}`, '₹' + number(l.amount))).join('') : '';
+    const wrongCase = x && story && !x.right ? (x.first === 'AMOUNT' ? 'The concept is right. Another sentence shows it better.' : 'That is not the concept here.') : '';
+    return title((LAB_NAME[subject] || 'Lab').toUpperCase(), LAB_KIND[p.kind] || 'Problem', txt(p.chapter)) + card(`<h2>${esc(p.text)}</h2><p class="sub">Try ${Math.min(lab.tryNo, r.maxTries)} of ${txt(r.maxTries)}</p>`) +
+      (story ? sec('1. Which concept is it?') + card(p.accounts.map((a, i) => pickBtn('concept', i, a)).join('')) + sec('2. Which sentence shows it?') + card((p.sentences || []).map((t, i) => pickBtn('sentence', i, t)).join('')) :
+      steps ? note('Write the answer of each step. Use a decimal point where needed.') + p.accounts.map((a, i) => card(`<div class="split"><label class="label" for="lab-${i}">${esc(a)}</label>${by[a] ? chip(by[a] === 'OK' ? 'Right' : 'Wrong', by[a] === 'OK' ? 'good' : 'warn') : ''}</div><input id="lab-${i}" class="search" inputmode="decimal" autocomplete="off" maxlength="12" ${off} value="${esc((lab.lines[a] || {}).amount || '')}" oninput="cgLabAmount(${i},this.value)">`)).join('') :
       note(`Choose ${p.sides.map(esc).join(' or ')} only for the accounts you need, then write the amount.`) +
       p.accounts.map((a, i) => { const l = lab.lines[a]; return card(`<div class="split"><h3>${esc(a)}</h3>${by[a] ? chip(LAB_MARK[by[a]] || '', by[a] === 'OK' ? 'good' : 'warn') : ''}</div><div class="grid2" role="group" aria-label="${esc(a)}">` +
         p.sides.map(s => `<button class="btn ${l && l.side === s ? 'primary' : 'secondary'}" aria-pressed="${!!(l && l.side === s)}" ${lab.sending || over ? 'disabled' : ''} onclick="cgLabSide(${i},'${esc(s)}')">${esc(s)}</button>`).join('') + '</div>' +
-        (l ? `<label class="label" for="lab-${i}">Amount in ₹</label><input id="lab-${i}" class="search" inputmode="numeric" autocomplete="off" maxlength="9" ${lab.sending || over ? 'disabled' : ''} value="${esc(l.amount)}" oninput="cgLabAmount(${i},this.value)">` : '')); }).join('') +
+        (l ? `<label class="label" for="lab-${i}">Amount in ₹</label><input id="lab-${i}" class="search" inputmode="numeric" autocomplete="off" maxlength="9" ${lab.sending || over ? 'disabled' : ''} value="${esc(l.amount)}" oninput="cgLabAmount(${i},this.value)">` : '')); }).join('')) +
       (labTotals(p) ? `<p class="note" id="lab-total">${labTotals(p)}</p>` : '') +
       (lab.error ? `<p class="note" role="alert">Not confirmed: ${esc(lab.error)} Your answer is kept on this screen.</p>` : '') +
-      (x ? card(`<h2 role="status">${x.right ? 'All right' : 'Not right yet'}</h2>` + (x.right ? '' : `<p class="sub">${LAB_FIRST[x.first] || 'Look at each line again.'}</p>`) + (x.answer ? x.answer.map(l => kv(`${txt(l.side)} · ${txt(l.account)}`, '₹' + Number(l.amount).toLocaleString('en-IN'))).join('') : '') + (x.explanation ? `<p>${txt(x.explanation)}</p>` : '')) : '') +
-      buttons(over ? btn('Same problem, new figures', 'cgLabNext()', 'primary') + btn('All problems', "openPage('lab')", 'secondary') : btn(lab.sending ? 'Checking…' : 'Check my answer', 'cgLabCheck()', 'primary', lab.sending));
+      (x ? card(`<h2 role="status">${x.right ? 'All right' : 'Not right yet'}</h2>` + (x.right ? '' : `<p class="sub">${wrongCase || (steps ? (x.first === 'MISSING' ? 'One step is still empty.' : 'Check the steps marked wrong.') : LAB_FIRST[x.first] || 'Look at each line again.')}</p>`) + right + (x.explanation ? `<p>${txt(x.explanation)}</p>` : '')) : '') +
+      buttons(over ? btn(story ? 'Try this case again' : 'Same problem, new figures', 'cgLabNext()', 'primary') + btn('All problems', `openPage('lab','${esc(subject)}')`, 'secondary') : btn(lab.sending ? 'Checking…' : 'Check my answer', 'cgLabCheck()', 'primary', lab.sending));
   })
 });
 
