@@ -278,7 +278,7 @@ const randomKey = () => Array.from(window.crypto.getRandomValues(new Uint8Array(
 const RETRIES = 2, TIMEOUT_RETRIES = 1, RETRY_MS = cfg.retryMs || 1500;
 const READ_MS = cfg.readMs || 25000, WRITE_MS = cfg.writeMs || 40000;
 /* An admission took 31 to 47 seconds and a bill run 25 on genuine Apps Script (25 Dec 2026): these get two minutes. */
-const SLOW_WRITES = ['convertToAdmission', 'makeDueFeeBills', 'prepareAdmissionSettings', 'executeYearClose'];
+const SLOW_WRITES = ['submitCopy', 'approveCopy', 'runCopyCheck', 'convertToAdmission', 'makeDueFeeBills', 'prepareAdmissionSettings', 'executeYearClose'];
 let onAuthFail = () => {};
 /* Apps Script answers a burst over its per-account limit with an HTML page (HTTP 200) before doPost
  * runs (Phase D, 6 Dec 2026: 23 of 100 simultaneous calls). */
@@ -702,10 +702,11 @@ const CG = (() => {
 'use strict';
 const cfg = window.CG_CONNECT || {};
 const cache = new Map();
-const safeReads = new Set(['readMany']);
+const safeReads = new Set(['readMany', 'listReviewQueue', 'getCopyForReview', 'getCopyPage', 'listRechecks', 'listExamRubrics', 'exportCopyResults', 'getCopyAnalytics', 'getCopySettings']);
 
 /* Network, timeouts, resend rules and typed, display-safe errors live in net.js (shared, CG-19). */
 const call = CGNet.create(safeReads);
+window.cgCopyCall = call; // copy_teacher.js
 const unwrap = CGNet.unwrap;
 let mainTabs = () => []; // each app names the reads of its main tabs
 const loadAhead = CGNet.ahead({ cache, call, lanes: 4, wants: () => mainTabs().map(([action, payload]) => [action + JSON.stringify(payload), action, payload]) });
@@ -1596,7 +1597,8 @@ views.T09 = () => withCounts(heading('Assess', 'Daily review queue'),
         row('book', 'Academic doubts', waiting ? 'Counting…' : `${open} waiting`, "openPage('T11')"),
         row('check', 'Recovery intervention', 'Missed classes and tasks', "openPage('T12')"),
         row('file', 'Daily practice review', 'Question-level QA', "openPage('T08')"),
-        row('file', 'Marks correction', 'Change a saved score by review', "openPage('T22')"));
+        row('file', 'Marks correction', 'Change a saved score by review', "openPage('T22')"),
+        row('file', 'Copy checking', 'Written answers from students', 'cgOpenCopy()'));
   });
 
 const TEST_TYPES = ['Unit Test', 'Weekly Test', 'Chapter Test', 'Cumulative Test', 'Pre-board', 'Mock Exam', 'Oral'];
@@ -2004,5 +2006,793 @@ window.cgOfflineSave = () => {
 CG.setMainTabs(() => ROOT.includes(current) ? [LIVE, TABLE, ['getQuestionBankSummary', {}], ['getDoubtQueue', {}], ['listStaffRequests', {}], roster(), ...['11', '12'].map(classLevel => ['getSyllabusTree', { classLevel }]), ...(sess.cls && sess.subject ? [['getResourceCatalogue', { classLevel: sess.cls, subject: sess.subject }]] : [])].slice(0, 8) : []); // the topic lists open every teaching screen
 CG.install(() => 'Teacher daily workspace');
 if (!CG.openAsked()) render();
+})();
+</script><script>
+/* Copy checking screens and controller (built and tested in CG_Copy_Check_Antigravity). */
+/**
+ * screens_teacher.js - Teacher Copy Checking Screens (Part 2)
+ * Uses locked design.css classes, design_helpers.js helpers, and data-* event delegation.
+ */
+(function (root) {
+  'use strict';
+
+  var FLAG_WORDS = {
+    DEBIT_CREDIT_MISMATCH: 'Debit and credit totals do not match',
+    BALANCE_SHEET_MISMATCH: 'Balance Sheet totals do not match',
+    LEDGER_TOTAL_MISMATCH: 'Ledger totals do not match',
+    CASHFLOW_MISMATCH: 'Cash flow totals do not match',
+    RATIO_MISMATCH: 'Ratio calculation needs a check',
+    NATIONAL_INCOME_MISMATCH: 'National income total needs a check',
+    ELASTICITY_MISMATCH: 'Elasticity calculation needs a check',
+    MULTIPLIER_MISMATCH: 'Multiplier calculation needs a check',
+    HAS_GRAPH_OR_DIAGRAM: 'Contains a hand-drawn graph or diagram',
+    LOW_CONFIDENCE: 'Writing was slightly unclear — please check',
+    UNREADABLE_PART: 'Part of the answer could not be read',
+    INVENTED_QUOTE: 'Quoted line was blanked (not found on page)',
+    PROMPT_INJECTION_ATTEMPT: 'Student wrote an instruction on the page (ignored)',
+    ROLL_NO_MISMATCH: 'Roll number on page differs from student record',
+    MISSING_IN_AI_OUTPUT: 'Question was missed during checking',
+    RECHECK_REQUESTED: 'Student asked for a re-check',
+    RECHECK_RESOLVED: 'Re-check already resolved'
+  };
+
+  function safeEsc(v) {
+    if (typeof esc === 'function') return esc(v);
+    return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+    });
+  }
+
+  function dataAttrs(attrs) {
+    if (!attrs) return '';
+    return Object.keys(attrs).map(function (k) {
+      return ' data-' + k + '="' + safeEsc(attrs[k]) + '"';
+    }).join('');
+  }
+
+  function hTitle(k, h, p) {
+    if (typeof title === 'function') return title(k, h, p);
+    return '<div class="pagehead">' + (k ? '<div class="eyebrow">' + k + '</div>' : '') +
+      '<h1>' + h + '</h1>' + (p ? '<p class="sub">' + p + '</p>' : '') + '</div>';
+  }
+  function hCard(s, cl) {
+    if (typeof card === 'function') return card(s, cl || '');
+    return '<div class="card ' + (cl || '') + '">' + s + '</div>';
+  }
+  function hActionBtn(s, attrs, cl, dis) {
+    return '<button type="button" class="' + (cl || 'primary') + '"' + (dis ? ' disabled' : '') + dataAttrs(attrs) + '>' + s + '</button>';
+  }
+  function hButtons() {
+    var args = Array.prototype.slice.call(arguments);
+    if (typeof buttons === 'function') return buttons.apply(null, args);
+    return '<div class="buttons">' + args.join('') + '</div>';
+  }
+  function hChip(s, c) {
+    if (typeof chip === 'function') return chip(s, c || '');
+    return '<span class="chip ' + (c || '') + '">' + s + '</span>';
+  }
+  function hNote(s) {
+    if (typeof note === 'function') return note(s);
+    return '<p class="note">' + s + '</p>';
+  }
+  function hEmpty(h, s, actionName, lbl) {
+    var actBtn = actionName ? hButtons(hActionBtn(lbl || 'Try again', { 'cg-action': actionName }, 'primary')) : '';
+    return hCard('<div class="empty"><h2>' + h + '</h2><p class="sub">' + s + '</p>' + actBtn + '</div>');
+  }
+  function hKv(k, v, t) {
+    if (typeof kv === 'function') return kv(k, v, t || '');
+    return '<div class="kv ' + (t || '') + '"><span>' + k + '</span><b>' + v + '</b></div>';
+  }
+  function hSec(h) {
+    if (typeof sec === 'function') return sec(h);
+    return '<div class="section"><h2>' + h + '</h2></div>';
+  }
+
+  function formatFlagsPlain(rawFlags) {
+    var arr = [];
+    if (Array.isArray(rawFlags)) arr = rawFlags;
+    else if (typeof rawFlags === 'string' && rawFlags.trim()) {
+      try { arr = JSON.parse(rawFlags); } catch (_) { arr = []; }
+    }
+    if (!Array.isArray(arr) || !arr.length) return [];
+    return arr.map(function (code) {
+      return FLAG_WORDS[code] || String(code).replace(/_/g, ' ').toLowerCase();
+    });
+  }
+
+  function computeRubricTotal(questions) {
+    return (Array.isArray(questions) ? questions : []).reduce(function (sum, q) {
+      var n = Number(q && (q.max_marks != null ? q.max_marks : q.maxMarks));
+      return sum + (isFinite(n) && n > 0 ? n : 0);
+    }, 0);
+  }
+
+  function validateApproveOverrides(evaluations, edits) {
+    var errors = [];
+    var overrides = [];
+    (evaluations || []).forEach(function (ev) {
+      var qNo = String(ev.Q_No || ev.qNo || '');
+      var edit = edits && edits[qNo];
+      if (!edit) return;
+
+      var meta = {};
+      try { meta = JSON.parse(String(ev.Raw_Values_JSON || '{}')); } catch (_) {}
+      var origMarks = Number(ev.Teacher_Final_Marks !== '' && ev.Teacher_Final_Marks != null ? ev.Teacher_Final_Marks : ev.AI_Marks) || 0;
+      var origWrong = String(meta.what_is_wrong || ev.Rationale || '');
+      var origEx = String(meta.daily_life_example || '');
+      var origAise = String(meta.aise_nahi_aise_likhte || ev.Improvement_Tip || '');
+
+      var blank = ev.AI_Marks === '' && ev.Teacher_Final_Marks === '';
+      var newMarks = edit.marks !== undefined && edit.marks !== '' ? Number(edit.marks) : origMarks;
+      var marksChanged = blank ? (edit.marks !== undefined && edit.marks !== '') : Math.abs(newMarks - origMarks) > 1e-9;
+
+      var wrongChanged = edit.what_is_wrong !== undefined && String(edit.what_is_wrong) !== origWrong;
+      var exChanged = edit.daily_life_example !== undefined && String(edit.daily_life_example) !== origEx;
+      var aiseChanged = edit.aise_nahi_aise_likhte !== undefined && String(edit.aise_nahi_aise_likhte) !== origAise;
+
+      if (!marksChanged && !wrongChanged && !exChanged && !aiseChanged) return;
+
+      var maxM = Number(ev.Max_Marks || ev.maxMarks || 0);
+      if (!isFinite(newMarks) || newMarks < 0 || newMarks > maxM || Math.abs(newMarks * 2 - Math.round(newMarks * 2)) > 1e-9) {
+        errors.push('Question ' + qNo + ': marks must be 0 to ' + maxM + ' in half-mark steps.');
+        return;
+      }
+      var reason = String(edit.reason || '').trim();
+      if (marksChanged && !reason && !blank) {
+        errors.push('Question ' + qNo + ': a reason is required for every changed mark.');
+        return;
+      }
+      var ov = { qNo: qNo, marks: newMarks, reason: reason || (blank ? 'Marked by teacher' : 'Feedback text updated') };
+      if (wrongChanged) ov.what_is_wrong = String(edit.what_is_wrong);
+      if (exChanged) ov.daily_life_example = String(edit.daily_life_example);
+      if (aiseChanged) ov.aise_nahi_aise_likhte = String(edit.aise_nahi_aise_likhte);
+      overrides.push(ov);
+    });
+    return { ok: errors.length === 0, errors: errors, overrides: overrides };
+  }
+
+  /* 1. Waiting list */
+  function teacherWaitingListScreen(data) {
+    data = data || {};
+    var head = hTitle('TEACHER DESK', 'Waiting List', 'Needs-review copies appear first, then oldest.');
+    var navRow = hCard(
+      '<div class="cg-copy-page-actions">' +
+      hActionBtn('Re-checks', { 'cg-action': 'tea-open-rechecks' }, 'secondary') +
+      hActionBtn('Results & CSV', { 'cg-action': 'tea-open-results' }, 'secondary') +
+      hActionBtn('AI switches', { 'cg-action': 'tea-open-settings' }, 'secondary') +
+      hActionBtn('Check waiting copies now', { 'cg-action': 'tea-run-check' }, 'primary') +
+      hActionBtn('New marking scheme', { 'cg-action': 'tea-open-rubric', examid: '' }, 'secondary') +
+      '</div>'
+    );
+
+    if (data.loading) return head + navRow + hCard('<p class="sub">Loading waiting list...</p>');
+    if (data.error) return head + navRow + hEmpty('Could not load waiting list', safeEsc(data.error), 'tea-open-queue', 'Try again');
+
+    var items = Array.isArray(data.items) ? data.items : [];
+    if (!items.length) {
+      return head + navRow + hEmpty('All caught up', 'No copies are waiting for review right now.');
+    }
+
+    var cards = items.map(function (it) {
+      var isSchemeWait = it.waitingFor === 'MARKING_SCHEME';
+      var isError = it.status === 'ERROR';
+      var badge = isSchemeWait
+        ? hChip('Waiting for marking scheme', 'warn')
+        : (isError ? hChip('Error', 'bad') : it.manual ? hChip('Mark by hand', 'warn') : (it.needsReview ? hChip('Needs review', 'warn') : hChip('Draft ready', 'good')));
+
+      var titleLine = safeEsc(it.studentName || 'Student') + ' · ' + safeEsc(it.subject || '');
+      var subLine = [it.examId || '', 'Class ' + (it.classLevel || ''), it.status || ''].filter(Boolean).join(' · ');
+
+      var actionBtn = isSchemeWait
+        ? hActionBtn('Open new marking scheme', { 'cg-action': 'tea-open-rubric', examid: it.examId || '' }, 'primary')
+        : (isError
+            ? hActionBtn('Try again', { 'cg-action': 'tea-retry-copy', id: it.submissionId || '' }, 'secondary')
+            : hActionBtn('Review copy', { 'cg-action': 'tea-open-review', id: it.submissionId || '' }, 'primary'));
+
+      return hCard(
+        '<div class="split"><h3>' + titleLine + '</h3>' + badge + '</div>' +
+        '<p class="sub">' + safeEsc(subLine) + '</p>' +
+        hButtons(actionBtn)
+      );
+    }).join('');
+
+    return head + navRow + cards;
+  }
+
+  /* 2. Review one copy */
+  function teacherReviewCopyScreen(data, state) {
+    data = data || {};
+    state = state || {};
+    var sub = data.submission || {};
+    var displayName = data.studentName || sub.Student_Name || 'Student';
+    var backBtn = hButtons(hActionBtn('Back to waiting list', { 'cg-action': 'tea-open-queue' }, 'secondary'));
+    var head = hTitle('REVIEW COPY', safeEsc(displayName), safeEsc(sub.Subject || 'Copy') + (sub.Class ? ' · Class ' + safeEsc(sub.Class) : ''));
+
+    if (data.loading) return backBtn + head + hCard('<p class="sub">Loading copy and scan pages...</p>');
+    if (data.error) return backBtn + head + hEmpty('Could not open copy', safeEsc(data.error), 'tea-open-queue', 'Back to list');
+
+    var warningsCount = Number(data.testWarnings != null ? data.testWarnings : (sub.Test_Warnings || 0));
+    var warnHtml = warningsCount > 0
+      ? '<div class="notice">Student left the practice screen ' + safeEsc(warningsCount) + ' time' + (warningsCount === 1 ? '' : 's') + ' while the timer was running.</div>'
+      : '';
+
+    var isReleased = !!state.releasedResult || String(sub.Status || '') === 'RELEASED';
+    var releaseBanner = '';
+    if (state.releasedResult) {
+      var rr = state.releasedResult;
+      var alerts = [];
+      if (rr.telegramSent === false) alerts.push('Telegram message was not sent.');
+      if (rr.reportSaved === false) alerts.push('Report was not saved to Drive.');
+      releaseBanner = '<div class="notice ' + (alerts.length ? '' : 'good') + '">' +
+        'Result released (' + safeEsc(rr.totalMarks) + ' / ' + safeEsc(rr.maxMarks) + '). ' +
+        (alerts.length ? safeEsc(alerts.join(' ')) : 'Student notified and report saved.') +
+        '</div>';
+    } else if (isReleased) {
+      releaseBanner = '<div class="notice good">This copy has already been approved and released.</div>';
+    }
+
+    var pageData = data.pageData || {};
+    var curPage = Number(pageData.page || 1);
+    var totalPages = Number(pageData.pages || 1);
+    var pageImg = pageData.base64
+      ? '<img class="cg-copy-thumb" src="data:' + safeEsc(pageData.mime || 'image/jpeg') + ';base64,' + safeEsc(pageData.base64) + '" alt="Scan page ' + curPage + '">'
+      : '<p class="sub">Scan page preview unavailable.</p>';
+
+    var leftPane = hCard(
+      '<div class="split"><strong>Scan Page ' + safeEsc(curPage) + ' of ' + safeEsc(totalPages) + '</strong></div>' +
+      '<div class="cg-copy-preview-wrap">' + pageImg + '</div>' +
+      '<div class="cg-copy-page-actions">' +
+      hActionBtn('Prev page', { 'cg-action': 'tea-load-page', page: curPage - 1 }, 'secondary', curPage <= 1) +
+      hActionBtn('Next page', { 'cg-action': 'tea-load-page', page: curPage + 1 }, 'secondary', curPage >= totalPages) +
+      '</div>'
+    );
+
+    var evals = Array.isArray(data.evaluations) ? data.evaluations : [];
+    var edits = state.edits || {};
+    var qCards = evals.map(function (ev) {
+      var qNo = String(ev.Q_No || '');
+      var edit = edits[qNo] || {};
+      var meta = {};
+      try { meta = JSON.parse(String(ev.Raw_Values_JSON || '{}')); } catch (_) {}
+      var curMarks = edit.marks !== undefined ? edit.marks : (ev.Teacher_Final_Marks !== '' && ev.Teacher_Final_Marks != null ? ev.Teacher_Final_Marks : ev.AI_Marks);
+      var wrongVal = edit.what_is_wrong !== undefined ? edit.what_is_wrong : (meta.what_is_wrong || ev.Rationale || '');
+      var exVal = edit.daily_life_example !== undefined ? edit.daily_life_example : (meta.daily_life_example || '');
+      var aiseVal = edit.aise_nahi_aise_likhte !== undefined ? edit.aise_nahi_aise_likhte : (meta.aise_nahi_aise_likhte || ev.Improvement_Tip || '');
+      var plainFlags = formatFlagsPlain(ev.Validator_Flags);
+
+      return hCard(
+        '<div class="split"><h3>Question ' + safeEsc(qNo) + '</h3>' + hChip('Max ' + safeEsc(ev.Max_Marks)) + '</div>' +
+        '<p class="sub">Extracted: ' + safeEsc(ev.Extracted_Text || '(none)') + '</p>' +
+        (plainFlags.length ? '<div class="notice">' + plainFlags.map(safeEsc).join(' · ') + '</div>' : '') +
+        '<label class="label" for="cg-m-' + safeEsc(qNo) + '">Marks (0 to ' + safeEsc(ev.Max_Marks) + ', half marks)</label>' +
+        '<input id="cg-m-' + safeEsc(qNo) + '" type="number" step="0.5" min="0" max="' + safeEsc(ev.Max_Marks) + '" value="' + safeEsc(curMarks) + '"' + dataAttrs({ 'cg-change': 'tea-edit-q', qno: qNo, field: 'marks' }) + '>' +
+        '<label class="label" for="cg-r-' + safeEsc(qNo) + '">Reason (required if mark changed)</label>' +
+        '<input id="cg-r-' + safeEsc(qNo) + '" type="text" value="' + safeEsc(edit.reason || '') + '"' + dataAttrs({ 'cg-change': 'tea-edit-q', qno: qNo, field: 'reason' }) + '>' +
+        '<label class="label" for="cg-w-' + safeEsc(qNo) + '">What is wrong</label>' +
+        '<textarea id="cg-w-' + safeEsc(qNo) + '" rows="2"' + dataAttrs({ 'cg-change': 'tea-edit-q', qno: qNo, field: 'what_is_wrong' }) + '>' + safeEsc(wrongVal) + '</textarea>' +
+        '<label class="label" for="cg-e-' + safeEsc(qNo) + '">Daily life example</label>' +
+        '<textarea id="cg-e-' + safeEsc(qNo) + '" rows="2"' + dataAttrs({ 'cg-change': 'tea-edit-q', qno: qNo, field: 'daily_life_example' }) + '>' + safeEsc(exVal) + '</textarea>' +
+        '<label class="label" for="cg-a-' + safeEsc(qNo) + '">Aise nahi, aise likhte</label>' +
+        '<textarea id="cg-a-' + safeEsc(qNo) + '" rows="2"' + dataAttrs({ 'cg-change': 'tea-edit-q', qno: qNo, field: 'aise_nahi_aise_likhte' }) + '>' + safeEsc(aiseVal) + '</textarea>'
+      );
+    }).join('');
+
+    var errHtml = state.error ? '<div class="notice">' + safeEsc(state.error) + '</div>' : '';
+    var approveSection = '';
+    if (!isReleased) {
+      approveSection = state.confirmApprove
+        ? hCard(
+            '<p><strong>Confirm Approve &amp; Release?</strong> Once released, the student can see the report.</p>' +
+            hButtons(
+              hActionBtn(state.sending ? 'Releasing...' : 'Yes, Approve & Release', { 'cg-action': 'tea-approve-confirm' }, 'primary', !!state.sending),
+              hActionBtn('Cancel', { 'cg-action': 'tea-approve-cancel' }, 'secondary')
+            )
+          )
+        : hButtons(hActionBtn('Approve & Release', { 'cg-action': 'tea-approve-ask' }, 'primary', !!state.sending));
+    }
+
+    return backBtn + head + warnHtml + releaseBanner + errHtml +
+      '<div class="cg-copy-review-grid"><div>' + leftPane + '</div><div>' + qCards + approveSection + '</div></div>';
+  }
+
+  /* AI switches */
+  function teacherSettingsScreen(data) {
+    data = data || {};
+    var head = hActionBtn('Back to waiting list', { 'cg-action': 'tea-open-queue' }, 'secondary') +
+      hTitle('AI SETTINGS', 'AI Switches', 'Choose what goes out without you, and who gets AI.');
+    if (data.loading) return head + hCard('<p class="sub">Loading...</p>');
+    var err = data.error ? '<div class="notice">' + safeEsc(data.error) + '</div>' : '';
+    var auto = !!data.autoRelease;
+    var autoCard = hCard(
+      '<div class="split"><h3>Automatic release</h3>' + hChip(auto ? 'ON' : 'OFF', auto ? 'good' : 'warn') + '</div>' +
+      '<p class="sub">' + (auto
+        ? 'Clean copies go to students without your approval. Doubtful ones and a few random ones still wait for you.'
+        : 'Every copy waits for your approval.') + '</p>' +
+      hButtons(hActionBtn(auto ? 'Turn automatic off' : 'Turn automatic on', { 'cg-action': 'tea-auto', on: auto ? '0' : '1' }, auto ? 'secondary' : 'primary'))
+    );
+    var add = hCard(
+      '<label class="label" for="cg-ai-roll">Turn AI off for a roll number</label>' +
+      '<input id="cg-ai-roll" type="text" placeholder="CG-12-001">' +
+      hButtons(hActionBtn('Turn AI off for this student', { 'cg-action': 'tea-student-add' }, 'secondary')) +
+      hNote('A student with AI off can still send copies. You mark them by hand.')
+    );
+    var students = (data.students || []).map(function (st) {
+      return hCard(
+        '<div class="split"><h3>' + safeEsc(st.name || st.studentId) + '</h3>' + hChip(st.ai ? 'AI ON' : 'AI OFF', st.ai ? 'good' : 'warn') + '</div>' +
+        '<p class="sub">' + safeEsc(st.studentId) + '</p>' +
+        hButtons(hActionBtn(st.ai ? 'Turn AI off' : 'Turn AI on', { 'cg-action': 'tea-student-ai', id: st.studentId, on: st.ai ? '0' : '1' }, 'secondary'))
+      );
+    }).join('');
+    return head + err + autoCard + hSec('Students') + add + students;
+  }
+
+  /* 3. Re-check requests */
+  function teacherRecheckListScreen(data, state) {
+    data = data || {};
+    state = state || {};
+    var backBtn = hButtons(hActionBtn('Back to waiting list', { 'cg-action': 'tea-open-queue' }, 'secondary'));
+    var head = hTitle('RE-CHECK REQUESTS', 'Student Re-checks', 'Enter updated mark and reason.');
+    if (data.loading) return backBtn + head + hCard('<p class="sub">Loading re-check requests...</p>');
+    if (data.error) return backBtn + head + hEmpty('Could not load re-checks', safeEsc(data.error), 'tea-open-rechecks', 'Try again');
+    var items = Array.isArray(data.items) ? data.items : [];
+    if (!items.length) return backBtn + head + hEmpty('No open re-checks', 'All student re-check requests have been resolved.');
+
+    var errHtml = state.error ? '<div class="notice">' + safeEsc(state.error) + '</div>' : '';
+    return backBtn + head + errHtml + items.map(function (it) {
+      var key = safeEsc(it.submissionId) + '_' + safeEsc(it.qNo);
+      return hCard(
+        '<div class="split"><h3>' + safeEsc(it.studentName || 'Student') + ' · ' + safeEsc(it.subject || '') + ' · Q' + safeEsc(it.qNo) + '</h3>' + hChip('Current: ' + safeEsc(it.currentMarks) + '/' + safeEsc(it.maxMarks)) + '</div>' +
+        '<p class="sub">Student reason: ' + safeEsc(it.studentReason || '') + '</p>' +
+        '<label class="label" for="cg-rc-m-' + key + '">New mark</label>' +
+        '<input id="cg-rc-m-' + key + '" type="number" step="0.5" min="0" max="' + safeEsc(it.maxMarks) + '" value="' + safeEsc(it.currentMarks) + '">' +
+        '<label class="label" for="cg-rc-r-' + key + '">Teacher reason (required)</label>' +
+        '<input id="cg-rc-r-' + key + '" type="text" placeholder="Explain decision">' +
+        hButtons(hActionBtn(state.sending ? 'Saving...' : 'Save re-check', { 'cg-action': 'tea-resolve-recheck', id: it.submissionId, qno: it.qNo }, 'primary', !!state.sending))
+      );
+    }).join('');
+  }
+
+  /* 4. New marking scheme */
+  function teacherRubricScreen(state) {
+    state = state || {};
+    var backBtn = hButtons(hActionBtn('Back to waiting list', { 'cg-action': 'tea-open-queue' }, 'secondary'));
+    var head = hTitle('MARKING SCHEME', 'New Marking Scheme', 'Set exam details, marking style, questions, and example answers.');
+    var questions = Array.isArray(state.questions) && state.questions.length
+      ? state.questions
+      : [{ q_no: '1', q_type: 'SA', max_marks: 3, points: '' }];
+    var declaredMax = Number(state.maxMarks || 0);
+    var computedTotal = computeRubricTotal(questions);
+    var totalsMatch = declaredMax > 0 && Math.abs(computedTotal - declaredMax) <= 0.01;
+
+    var qRows = questions.map(function (q, idx) {
+      return hCard(
+        '<div class="split"><strong>Question ' + safeEsc(q.q_no || (idx + 1)) + '</strong>' +
+        hActionBtn('Remove', { 'cg-action': 'tea-rubric-remove-q', idx: idx }, 'secondary', questions.length <= 1) + '</div>' +
+        '<label class="label">Question No.</label>' +
+        '<input type="text" value="' + safeEsc(q.q_no || '') + '"' + dataAttrs({ 'cg-change': 'tea-rubric-q', idx: idx, field: 'q_no' }) + '>' +
+        '<label class="label">Max Marks</label>' +
+        '<input type="number" step="0.5" min="0.5" value="' + safeEsc(q.max_marks || '') + '"' + dataAttrs({ 'cg-change': 'tea-rubric-q', idx: idx, field: 'max_marks' }) + '>' +
+        '<label class="label">Value Points</label>' +
+        '<textarea rows="2"' + dataAttrs({ 'cg-change': 'tea-rubric-q', idx: idx, field: 'points' }) + '>' + safeEsc(q.points || '') + '</textarea>'
+      );
+    }).join('');
+
+    var errHtml = state.error ? '<div class="notice">' + safeEsc(state.error) + '</div>' : '';
+    var okHtml = state.savedMsg ? '<div class="notice good">' + safeEsc(state.savedMsg) + '</div>' : '';
+
+    return backBtn + head + errHtml + okHtml + hCard(
+      '<label class="label">Exam ID / Name</label>' +
+      '<input type="text" value="' + safeEsc(state.examId || '') + '"' + dataAttrs({ 'cg-change': 'tea-rubric-field', field: 'examId' }) + '>' +
+      '<label class="label">Class</label>' +
+      '<select' + dataAttrs({ 'cg-change': 'tea-rubric-field', field: 'classLevel' }) + '>' +
+      ['11', '12'].map(function (c) { return '<option value="' + c + '" ' + (String(state.classLevel || '12') === c ? 'selected' : '') + '>Class ' + c + '</option>'; }).join('') +
+      '</select>' +
+      '<label class="label">Subject</label>' +
+      '<input type="text" value="' + safeEsc(state.subject || 'ACC12') + '"' + dataAttrs({ 'cg-change': 'tea-rubric-field', field: 'subject' }) + '>' +
+      '<label class="label">Marking style</label>' +
+      '<select' + dataAttrs({ 'cg-change': 'tea-rubric-field', field: 'evaluationMode' }) + '>' +
+      ['Easy', 'Default', 'Moderate', 'Strict'].map(function (m) { return '<option value="' + m + '" ' + (String(state.evaluationMode || 'Default') === m ? 'selected' : '') + '>' + m + '</option>'; }).join('') +
+      '</select>' +
+      '<label class="label">Total Max Marks</label>' +
+      '<input type="number" step="0.5" min="1" value="' + safeEsc(declaredMax || '') + '"' + dataAttrs({ 'cg-change': 'tea-rubric-field', field: 'maxMarks' }) + '>' +
+      '<div class="split" data-cg-total style="margin-top:8px"><span>Sum of questions: <b>' + safeEsc(computedTotal) + '</b></span>' +
+      hChip(totalsMatch ? 'Totals match' : 'Totals must match', totalsMatch ? 'good' : 'warn') + '</div>' +
+      '<label class="label">Example answers (1-2)</label>' +
+      '<textarea rows="2"' + dataAttrs({ 'cg-change': 'tea-rubric-field', field: 'fewShot' }) + '>' + safeEsc(state.fewShot || '') + '</textarea>'
+    ) + qRows + hButtons(
+      hActionBtn('Add question', { 'cg-action': 'tea-rubric-add-q' }, 'secondary'),
+      hActionBtn(state.sending ? 'Saving...' : 'Save marking scheme', { 'cg-action': 'tea-rubric-save' }, 'primary', !!state.sending || !totalsMatch)
+    );
+  }
+
+  /* 5. Results & CSV */
+  function teacherResultsScreen(data) {
+    data = data || {};
+    var backBtn = hButtons(hActionBtn('Back to waiting list', { 'cg-action': 'tea-open-queue' }, 'secondary'));
+    var head = hTitle('RESULTS', 'Class & Question Summary', 'Overview of checked copies and CSV export.');
+    if (data.loading) return backBtn + head + hCard('<p class="sub">Loading results summary...</p>');
+    if (data.error) return backBtn + head + hEmpty('Could not load results', safeEsc(data.error), 'tea-open-results', 'Try again');
+
+    var byClass = data.byClass || {};
+    var classRows = Object.keys(byClass).map(function (c) {
+      return hKv('Class ' + safeEsc(c), safeEsc(byClass[c]) + ' copies');
+    }).join('') || '<p class="sub">No submissions yet.</p>';
+
+    var byQ = data.byQuestion || {};
+    var qRows = Object.keys(byQ).map(function (q) {
+      var st = byQ[q];
+      var avg = st.max > 0 ? Math.round((st.earned / st.max) * 100) : 0;
+      return hKv('Question ' + safeEsc(q), safeEsc(avg) + '% avg (' + safeEsc(st.count) + ' answers)');
+    }).join('') || '<p class="sub">No evaluated questions yet.</p>';
+
+    return backBtn + head +
+      hSec('By Class') + hCard(classRows) +
+      hSec('Question Difficulty') + hCard(qRows) +
+      hButtons(hActionBtn('Download CSV', { 'cg-action': 'tea-download-csv' }, 'primary'));
+  }
+
+  var api = {
+    FLAG_WORDS: FLAG_WORDS,
+    formatFlagsPlain: formatFlagsPlain,
+    computeRubricTotal: computeRubricTotal,
+    teacherSettingsScreen: teacherSettingsScreen,
+    validateApproveOverrides: validateApproveOverrides,
+    teacherWaitingListScreen: teacherWaitingListScreen,
+    teacherReviewCopyScreen: teacherReviewCopyScreen,
+    teacherRecheckListScreen: teacherRecheckListScreen,
+    teacherRubricScreen: teacherRubricScreen,
+    teacherResultsScreen: teacherResultsScreen
+  };
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  if (root) root.CGCopyTeacher = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+/**
+ * app_teacher.js - Teacher Copy Checking Controller
+ */
+(function (root) {
+  'use strict';
+
+  function createTeacherApp(opts) {
+    opts = opts || {};
+    var callFn = opts.call || (root && root.call);
+    var screens = opts.screens || (root && root.CGCopyTeacher);
+    var renderHtml = opts.render || function () {};
+    var doc = opts.document || (typeof document !== 'undefined' ? document : null);
+
+    var state = {
+      view: 'queue',
+      queueData: { loading: false, items: [] },
+      reviewData: { loading: false, submission: {}, evaluations: [], pageData: {} },
+      reviewState: { edits: {}, confirmApprove: false, sending: false, error: '', releasedResult: null },
+      recheckData: { loading: false, items: [] },
+      recheckState: { sending: false, error: '' },
+      rubricState: {
+        examId: '', classLevel: '12', subject: 'ACC12', evaluationMode: 'Default',
+        maxMarks: 3, questions: [{ q_no: '1', q_type: 'SA', max_marks: 3, points: '' }],
+        fewShot: '', sending: false, error: '', savedMsg: ''
+      },
+      resultsData: { loading: false, byClass: {}, byQuestion: {} }
+    };
+
+    function draw() {
+      if (state.view === 'queue') return renderHtml(screens.teacherWaitingListScreen(state.queueData));
+      if (state.view === 'review') return renderHtml(screens.teacherReviewCopyScreen(state.reviewData, state.reviewState));
+      if (state.view === 'rechecks') return renderHtml(screens.teacherRecheckListScreen(state.recheckData, state.recheckState));
+      if (state.view === 'rubric') return renderHtml(screens.teacherRubricScreen(state.rubricState));
+      if (state.view === 'settings') return renderHtml(screens.teacherSettingsScreen(state.settingsData));
+      if (state.view === 'results') return renderHtml(screens.teacherResultsScreen(state.resultsData));
+    }
+
+    // Update only the total and Save button, so typing and the next tap are not lost.
+    function showTotals() {
+      var line = doc && doc.querySelector ? doc.querySelector('[data-cg-total]') : null;
+      if (!line) return draw();
+      var next = doc.createElement('div');
+      next.innerHTML = screens.teacherRubricScreen(state.rubricState);
+      line.innerHTML = next.querySelector('[data-cg-total]').innerHTML;
+      doc.querySelector('[data-cg-action="tea-rubric-save"]').disabled = next.querySelector('[data-cg-action="tea-rubric-save"]').disabled;
+    }
+
+    function openQueue() {
+      state.view = 'queue';
+      state.queueData = { loading: true };
+      draw();
+      return callFn('listReviewQueue', {}).then(
+        function (res) {
+          state.queueData = (res && res.ok)
+            ? { items: (res.data && res.data.items) || [] }
+            : { error: (res && res.error) || 'Could not load waiting list.' };
+          draw();
+          return state.queueData;
+        },
+        function (err) {
+          state.queueData = { error: (err && err.message) || 'Could not load waiting list.' };
+          draw();
+        }
+      );
+    }
+
+    function openReview(submissionId) {
+      state.view = 'review';
+      state.reviewData = { loading: true };
+      state.reviewState = { edits: {}, confirmApprove: false, sending: false, error: '', releasedResult: null };
+      draw();
+      return Promise.all([
+        callFn('getCopyForReview', { submissionId: submissionId }),
+        callFn('getCopyPage', { submissionId: submissionId, page: 1 })
+      ]).then(function (res) {
+        var rev = res[0] || {}, pg = res[1] || {};
+        if (!rev.ok) {
+          state.reviewData = { error: rev.error || 'Could not load copy.' };
+        } else {
+          state.reviewData = Object.assign({}, rev.data, { pageData: pg.ok ? pg.data : { page: 1, pages: 1 } });
+        }
+        draw();
+        return state.reviewData;
+      });
+    }
+
+    function loadPage(pageNum) {
+      var sid = state.reviewData.submission && state.reviewData.submission.Submission_ID;
+      if (!sid) return Promise.resolve(null);
+      return callFn('getCopyPage', { submissionId: sid, page: pageNum }).then(function (res) {
+        if (res && res.ok) {
+          state.reviewData.pageData = res.data;
+          draw();
+        }
+        return res;
+      });
+    }
+
+    function approveConfirmed() {
+      var sid = state.reviewData.submission && state.reviewData.submission.Submission_ID;
+      if (!sid || state.reviewState.sending) return Promise.resolve(null);
+      var check = screens.validateApproveOverrides(state.reviewData.evaluations, state.reviewState.edits);
+      if (!check.ok) {
+        state.reviewState.error = check.errors.join(' ');
+        state.reviewState.confirmApprove = false;
+        draw();
+        return Promise.resolve({ ok: false, error: state.reviewState.error });
+      }
+      state.reviewState.sending = true;
+      state.reviewState.error = '';
+      draw();
+      return callFn('approveCopy', { submissionId: sid, overrides: check.overrides }).then(function (res) {
+        state.reviewState.sending = false;
+        state.reviewState.confirmApprove = false;
+        if (!res || !res.ok) {
+          state.reviewState.error = (res && res.error) || 'Could not release copy.';
+        } else {
+          state.reviewState.releasedResult = res;
+          if (state.reviewData.submission) state.reviewData.submission.Status = 'RELEASED';
+        }
+        draw();
+        return res;
+      });
+    }
+
+    function openRechecks() {
+      state.view = 'rechecks';
+      state.recheckData = { loading: true };
+      state.recheckState = { sending: false, error: '' };
+      draw();
+      return callFn('listRechecks', {}).then(function (res) {
+        state.recheckData = (res && res.ok)
+          ? { items: (res.data && res.data.items) || [] }
+          : { error: (res && res.error) || 'Could not load re-checks.' };
+        draw();
+        return state.recheckData;
+      });
+    }
+
+    function resolveRecheckAction(submissionId, qNo, marks, reason) {
+      state.recheckState.sending = true;
+      state.recheckState.error = '';
+      draw();
+      return callFn('resolveRecheck', {
+        submissionId: submissionId, qNo: qNo, marks: Number(marks), reason: String(reason || '').trim()
+      }).then(function (res) {
+        state.recheckState.sending = false;
+        if (!res || !res.ok) {
+          state.recheckState.error = (res && res.error) || 'Could not save re-check.';
+          draw();
+          return res;
+        }
+        return openRechecks();
+      });
+    }
+
+    function saveRubricAction() {
+      var rs = state.rubricState;
+      rs.sending = true;
+      rs.error = '';
+      rs.savedMsg = '';
+      draw();
+      return callFn('saveExamRubric', {
+        examId: rs.examId,
+        classLevel: rs.classLevel,
+        subject: rs.subject,
+        evaluationMode: rs.evaluationMode,
+        maxMarks: Number(rs.maxMarks),
+        questions: rs.questions,
+        fewShotExamples: rs.fewShot ? [rs.fewShot] : []
+      }).then(function (res) {
+        rs.sending = false;
+        if (!res || !res.ok) rs.error = (res && res.error) || 'Could not save marking scheme.';
+        else rs.savedMsg = 'Marking scheme saved for ' + rs.examId + '.';
+        draw();
+        return res;
+      });
+    }
+
+    function openSettings(error) {
+      state.view = 'settings';
+      return callFn('getCopySettings', {}).then(function (res) {
+        state.settingsData = (res && res.ok) ? res.data : { error: (res && res.error) || 'Could not load settings.' };
+        if (error) state.settingsData.error = error;
+        draw();
+        return state.settingsData;
+      });
+    }
+
+    function changeSetting(action, payload) {
+      return callFn(action, payload).then(function (res) {
+        return openSettings(res && res.ok ? '' : (res && res.error) || 'Could not save.');
+      });
+    }
+
+    function openResults() {
+      state.view = 'results';
+      state.resultsData = { loading: true };
+      draw();
+      return callFn('getCopyAnalytics', {}).then(function (res) {
+        state.resultsData = (res && res.ok)
+          ? (res.data || {})
+          : { error: (res && res.error) || 'Could not load results.' };
+        draw();
+        return state.resultsData;
+      });
+    }
+
+    function handleAction(action, ds) {
+      if (action === 'tea-open-queue') return openQueue();
+      if (action === 'tea-open-review') return openReview(ds.id);
+      if (action === 'tea-load-page') return loadPage(Number(ds.page));
+      if (action === 'tea-approve-ask') { state.reviewState.confirmApprove = true; draw(); return; }
+      if (action === 'tea-approve-cancel') { state.reviewState.confirmApprove = false; draw(); return; }
+      if (action === 'tea-approve-confirm') return approveConfirmed();
+      if (action === 'tea-retry-copy') {
+        return callFn('retryCopy', { submissionId: ds.id }).then(function () { return openQueue(); });
+      }
+      if (action === 'tea-open-rechecks') return openRechecks();
+      if (action === 'tea-resolve-recheck') {
+        var key = ds.id + '_' + ds.qno;
+        var mEl = doc ? doc.getElementById('cg-rc-m-' + key) : null;
+        var rEl = doc ? doc.getElementById('cg-rc-r-' + key) : null;
+        return resolveRecheckAction(ds.id, ds.qno, mEl ? mEl.value : '', rEl ? rEl.value : '');
+      }
+      if (action === 'tea-open-rubric') {
+        state.view = 'rubric';
+        if (ds.examid) state.rubricState.examId = ds.examid;
+        state.rubricState.error = '';
+        state.rubricState.savedMsg = '';
+        draw();
+        return;
+      }
+      if (action === 'tea-rubric-add-q') {
+        var qs = state.rubricState.questions;
+        qs.push({ q_no: String(qs.length + 1), q_type: 'SA', max_marks: 1, points: '' });
+        draw(); return;
+      }
+      if (action === 'tea-rubric-remove-q') {
+        if (state.rubricState.questions.length > 1) state.rubricState.questions.splice(Number(ds.idx), 1);
+        draw(); return;
+      }
+      if (action === 'tea-rubric-save') return saveRubricAction();
+      if (action === 'tea-open-results') return openResults();
+      if (action === 'tea-open-settings') return openSettings();
+      if (action === 'tea-run-check') return callFn('runCopyCheck', {}).then(function (res) {
+        return openQueue().then(function () { if (!res || !res.ok) { state.queueData = Object.assign({}, state.queueData, { error: (res && res.error) || 'Could not check copies.' }); draw(); } });
+      });
+      if (action === 'tea-auto') return changeSetting('setCopyAutoRelease', { on: ds.on === '1' });
+      if (action === 'tea-student-ai') return changeSetting('setCopyStudentAi', { studentId: ds.id, on: ds.on === '1' });
+      if (action === 'tea-student-add') {
+        var box = doc ? doc.getElementById('cg-ai-roll') : null;
+        return changeSetting('setCopyStudentAi', { studentId: box ? box.value : '', on: false });
+      }
+      if (action === 'tea-download-csv') {
+        return callFn('exportCopyResults', {}).then(function (res) {
+          if (res && res.ok && doc && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
+            var a = doc.createElement('a');
+            a.href = URL.createObjectURL(new Blob([res.csv], { type: 'text/csv' }));
+            a.download = 'copy_results.csv';
+            a.click();
+          }
+          return res;
+        });
+      }
+    }
+
+    function handleChange(action, ds, el) {
+      if (action === 'tea-edit-q') {
+        var qNo = ds.qno, field = ds.field;
+        if (!state.reviewState.edits[qNo]) state.reviewState.edits[qNo] = {};
+        state.reviewState.edits[qNo][field] = el.value;
+        return;
+      }
+      if (action === 'tea-rubric-field') {
+        state.rubricState[ds.field] = ds.field === 'maxMarks' ? Number(el.value) : el.value;
+        showTotals(); return;
+      }
+      if (action === 'tea-rubric-q') {
+        var q = state.rubricState.questions[Number(ds.idx)];
+        if (q) q[ds.field] = ds.field === 'max_marks' ? Number(el.value) : el.value;
+        showTotals(); return;
+      }
+    }
+
+    function mount(container) {
+      if (!container) return;
+      container.addEventListener('click', function (e) {
+        var btnEl = e.target.closest ? e.target.closest('[data-cg-action]') : null;
+        if (btnEl) handleAction(btnEl.dataset.cgAction, btnEl.dataset);
+      });
+      // 'input' too, so the total and Save button follow each key press, not only leaving the box.
+      container.addEventListener('input', function (e) {
+        var el = e.target.closest ? e.target.closest('input[data-cg-change], textarea[data-cg-change]') : null;
+        if (el) handleChange(el.dataset.cgChange, el.dataset, el);
+      });
+      container.addEventListener('change', function (e) {
+        var el = e.target.closest ? e.target.closest('[data-cg-change]') : null;
+        if (el) handleChange(el.dataset.cgChange, el.dataset, el);
+      });
+    }
+
+    return {
+      state: state,
+      mount: mount,
+      openQueue: openQueue,
+      openReview: openReview,
+      loadPage: loadPage,
+      approveConfirmed: approveConfirmed,
+      openRechecks: openRechecks,
+      resolveRecheckAction: resolveRecheckAction,
+      saveRubricAction: saveRubricAction,
+      openResults: openResults,
+      handleAction: handleAction,
+      handleChange: handleChange
+    };
+  }
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = { createTeacherApp: createTeacherApp };
+  if (root) root.CGTeacherApp = { createTeacherApp: createTeacherApp };
+})(typeof window !== 'undefined' ? window : globalThis);
+
+/* Copy checking: joins the screens above to this app. The box is moved, not redrawn, so a chosen photo or typed remark survives a redraw. */
+(() => {
+  if (!window.cgCopyCall) return;
+  const style = document.createElement('style');
+  style.textContent = '.cg-copy-controls { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--surface); }.cg-copy-controls select, .cg-copy-controls button { width: auto; min-height: 44px; padding: 6px 10px; }.cg-copy-timer-row { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }.cg-copy-pick-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }.cg-copy-preview-wrap { margin: 8px 0; text-align: center; overflow: hidden; border-radius: 12px; border: 1px solid var(--line); }.cg-copy-thumb { max-width: 100%; max-height: 260px; display: block; margin: auto; object-fit: contain; }.cg-copy-pdf-box { padding: 24px 12px; font-weight: 700; color: var(--muted); }.cg-copy-page-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }.cg-copy-review-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }@media (min-width: 700px) { .cg-copy-review-grid { grid-template-columns: 1fr 1fr; } }';
+  document.head.appendChild(style);
+  const box = document.createElement('div');
+  /* The server answers some requests with { ok, ... } and some with the data alone; the screens expect the first. */
+  const callCopy = (action, payload) => window.cgCopyCall(action, payload).then(
+    d => d && typeof d.ok === 'boolean' ? d : { ok: true, data: d },
+    e => ({ ok: false, code: e && e.code, error: (e && e.message) || 'Could not reach the server.' }));
+  const app = window.CGTeacherApp.createTeacherApp({ call: callCopy, render: h => { box.innerHTML = h; oneBack(); } });
+  /* The inner screens have their own way back, so the app's Back button is hidden on them. */
+  function oneBack() {
+    const at = document.getElementById('cgCopySlot'), outer = at && at.parentElement.querySelector(':scope > .back');
+    if (outer) outer.style.display = box.querySelector('[data-cg-action="tea-open-queue"]') ? 'none' : '';
+  }
+  app.mount(box);
+  const slot = () => '<div id="cgCopySlot"></div>';
+  SCREENS.COPY = ['Assess', 'Copy checking', 'Check written answers', 'listReviewQueue', 'MASTER_ERP: Copy_Submissions'];
+  views.COPY = slot;
+  window.cgOpenCopy = () => { openPage('COPY'); app.openQueue(); };
+  const drawn = render;
+  render = function (top) { drawn(top); const at = document.getElementById('cgCopySlot'); if (at) { at.appendChild(box); oneBack(); } };
 })();
 </script><script>document.getElementById('cg-hold').remove()</script></body></html>
