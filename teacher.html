@@ -1051,9 +1051,15 @@ views.T01 = () => {
   const head = heading(greeting, `${weekday} · ${todayIST()} · Daily teaching workspace`), wants = [LIVE, TABLE, ...(hidden ? [] : mine)];
   /* The daily work can be opened at once; only the class card and the counts wait for the server. */
   if (wants.some(w => { const e = load(w[0], w[1]); return !('value' in e) && !e.error; }) && !wants.some(w => load(w[0], w[1]).error))
-    return head + CGNet.skeleton(wants.some(w => { const e = load(w[0], w[1]); return !('value' in e) && Date.now() - e.t0 > 6000; })) + sec('Today’s priorities') + list(...daily);
+  {
+    // Until the server answers: the timetable as last seen on this phone. To read only, nothing opens from it.
+    const kept = CGNet.saved.get('teachToday'), classes = kept ? slotsToday(kept.value) : [];
+    const last = classes.length ? sec('Classes today') + `<p class="tiny">Last saved timetable. Updating…</p>` + card(classes.map(s => kv(s.Time_Window, slotTitle(s))).join('')) : '';
+    return head + (last || CGNet.skeleton(wants.some(w => { const e = load(w[0], w[1]); return !('value' in e) && Date.now() - e.t0 > 6000; }))) + sec('Today’s priorities') + list(...daily);
+  }
   return withData(head, wants, (live, tt, doubts = {}, reqs = {}, tasks = {}) => {
       adopt(live);
+      CGNet.saved.put('teachToday', { days: tt.days, timetable: tt.timetable });
       const today = slotsToday(tt), now = slotNow(today);
       const open = (doubts.doubts || []).filter(d => !d.teacherReply).length;
       const pending = (reqs.requests || []).filter(r => r.status === 'PendingReview').length;

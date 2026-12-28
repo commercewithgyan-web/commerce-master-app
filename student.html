@@ -1030,15 +1030,19 @@ function load(key, action, payload) {
 }
 /* The student's own last screens stay on their phone, so the app opens at once (owner decision, 25 Dec 2026).
  * Not kept: phone numbers, fees, practice questions, and anything while staff look at a student's app. */
-const ON_PHONE = ['timetable', 'attendance', 'exams', 'progress', 'coverage', 'syllabus', 'week', 'missed', 'recovery', 'readiness'];
+const ON_PHONE = ['timetable', 'attendance', 'exams', 'progress', 'coverage', 'syllabus', 'week', 'missed', 'recovery', 'readiness',
+  'dashboard', 'resources', 'notices', 'doubts', 'enrollments', 'tickets', 'attempts', 'archive'];
+/* The practice list is kept without the questions themselves: only how many each set has. */
+const forPhone = (key, v) => key !== 'archive' ? v : Object.assign({}, v, { slim: true,
+  packages: (v.packages || []).map(p => ({ packageId: p.packageId, version: p.version, date: p.date, kind: p.kind, questions: (p.questions || []).map(() => null) })) });
 const NAME_ONLY = ['Student_Name', 'Roll_No', 'Class', 'Board', 'Batch_ID', 'Status'];
 function keepOnPhone(key, v) {
   const e = cache.get('boot') || {}, b = e.saved ? null : e.value; // until the server has answered who this is, nothing is saved
   if (key !== 'boot' && !ON_PHONE.includes(key) || !b) return;
   if (!b.bound || !b.student || b.role !== 'STUDENT' || b.isAdmin || b.isSubAdmin) { if (key === 'boot') { CGNet.saved.dropAll(); CGNet.saved.forgetPage(); } return; }
-  if (key !== 'boot') return CGNet.saved.put(key, v);
+  if (key !== 'boot') return CGNet.saved.put(key, forPhone(key, v));
   CGNet.saved.put('boot', { ok: true, bound: true, role: b.role, student: Object.fromEntries(NAME_ONLY.map(k => [k, b.student[k]])) });
-  for (const k of ON_PHONE) { const x = cache.get(k); if (x && 'value' in x && !x.saved) CGNet.saved.put(k, x.value); }
+  for (const k of ON_PHONE) { const x = cache.get(k); if (x && 'value' in x && !x.saved) CGNet.saved.put(k, forPhone(k, x.value)); }
 }
 /* A refusal removes that copy. When the server no longer knows or admits the student, every copy goes. An expired session is not a refusal. */
 function forgetOnPhone(key, why) {
@@ -1090,7 +1094,8 @@ function withData(head, wants, draw) {
       (boot && ['REFUSED', 'NOT_LINKED', 'NOT_REGISTERED', 'FORBIDDEN'].includes(e.kind) ? buttons(btn('Link student account', "openPage('claimPreview')", 'secondary')) : '');
   }
   const slow = wants.some(w => { const e = cache.get(w[0]); return e && !('value' in e) && Date.now() - e.t0 > 6000; });
-  if (got.some(g => !g)) return head + CGNet.skeleton(slow);
+  // A practice list from the phone has no questions in it: only the list itself may be drawn from it.
+  if (got.some(g => !g || g.value && g.value.slim && page !== 'dppArchive')) return head + CGNet.skeleton(slow);
   return head + draw(...got.map(g => g.value));
 }
 
