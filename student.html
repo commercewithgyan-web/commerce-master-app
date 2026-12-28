@@ -360,7 +360,7 @@ const randomKey = () => Array.from(window.crypto.getRandomValues(new Uint8Array(
 const RETRIES = 2, TIMEOUT_RETRIES = 1, RETRY_MS = cfg.retryMs || 1500;
 const READ_MS = cfg.readMs || 25000, WRITE_MS = cfg.writeMs || 40000;
 /* An admission took 31 to 47 seconds and a bill run 25 on genuine Apps Script (25 Dec 2026): these get two minutes. */
-const SLOW_WRITES = ['submitCopy', 'approveCopy', 'runCopyCheck', 'convertToAdmission', 'makeDueFeeBills', 'prepareAdmissionSettings', 'executeYearClose'];
+const SLOW_WRITES = ['askDoubt', 'submitCopy', 'approveCopy', 'runCopyCheck', 'convertToAdmission', 'makeDueFeeBills', 'prepareAdmissionSettings', 'executeYearClose'];
 let onAuthFail = () => {};
 /* Apps Script answers a burst over its per-account limit with an HTML page (HTTP 200) before doPost
  * runs (Phase D, 6 Dec 2026: 23 of 100 simultaneous calls). */
@@ -2027,7 +2027,7 @@ Object.assign(wired, {
         `<label class="label" for="doubtTopic">Topic (optional)</label><input id="doubtTopic" class="search" maxlength="100" placeholder="e.g. Fixed capital" value="${esc(doubt.topic)}" oninput="cgDoubtDraft('topic',this.value)">`) + (!aboutQ() ? (myAi() ? kindPicker() : aiKnown() === null && !(cache.get('myPrivacy') || {}).error ? '<p class="sub" role="status">Checking for instant answers…</p>' : '') : '') +
         `<label class="label" for="doubtQuestion">Question</label><textarea id="doubtQuestion" class="search" rows="4" maxlength="500" placeholder="What are you finding difficult?" oninput="cgDoubtDraft('question',this.value)">${esc(doubt.question)}</textarea>`) +
       (doubt.error ? `<p class="note" role="alert">Not confirmed: ${esc(doubt.error)} Your question is kept. Sending the same text again does not create a duplicate.</p>` : '') +
-      buttons(btn(doubt.sending ? 'Sending…' : 'Send to teacher', 'cgDoubtSend()', 'primary', doubt.sending), !aboutQ() && myAi() ? btn('Get answer now', 'cgDoubtSend(true)', 'secondary', doubt.sending) : '') + note('Send to teacher saves your question in the app for your teacher.')),
+      buttons(btn(doubt.sending && !doubt.asking ? 'Sending…' : 'Send to teacher', 'cgDoubtSend()', 'primary', doubt.sending), !aboutQ() && myAi() ? btn(doubt.sending && doubt.asking ? 'Writing your answer…' : 'Get answer now', 'cgDoubtSend(true)', 'secondary', doubt.sending) : '') + note('Send to teacher saves your question in the app for your teacher.')),
   doubtHistory: screen(title('ACADEMIC DOUBTS', 'My questions', 'As recorded by the server'), [DOUBTS], r => buttons(btn('New question', "openPage('doubtCompose')")) + ((r.doubts || []).length
     ? list(...r.doubts.map((d, i) => row('chat', txt(d.subject), txt(d.question), `openPage('doubtDetail','${i}')`, chip(doubtState(d), d.teacherReply ? 'good' : 'warn')))) : none('No questions yet', 'Questions you send to your teacher appear here.'))),
   doubtDetail: one('ACADEMIC QUESTION', 'Question', DOUBTS, r => at(r.doubts), d => title('ACADEMIC QUESTION', txt(d.subject), txt(d.id)) +
@@ -2215,7 +2215,7 @@ window.cgDoubtSend = async ai => {
   if (doubt.sending) return;
   const question = doubt.question.trim(), topic = doubt.topic.trim(), qid = aboutQ();
   if (!question) return notify('Write your question first.');
-  Object.assign(doubt, { sending: true, error: '' }); render(false);
+  Object.assign(doubt, { sending: true, asking: ai === true, error: '' }); render(false);
   try {
     const r = await call('askDoubt', { question: topic && !qid ? `[${topic}] ${question}` : question, subject: doubt.subject, ...(qid ? { questionId: qid } : {}), ...(ai === true ? { useAi: true, kind: kindNow(), marks: Number(doubt.marks) } : {}) });
     if (ai === true && r.answer && r.status !== 'EscalatedToTeacher') Object.assign(doubt, { ai: String(r.answer), asked: question, diagram: r.diagram || null }); // the text is kept, so it can still go to the teacher
@@ -2224,7 +2224,7 @@ window.cgDoubtSend = async ai => {
       Object.assign(doubt, { dailyLimit: r.dailyLimit != null ? Number(r.dailyLimit) : null, id: String(r.doubtId), already: !!r.already, topic: '', question: '', qid: '', about: '', ai: '', asked: '' });
     }
     cache.delete('doubts');
-  } catch (e) { doubt.error = e.message; }
+  } catch (e) { doubt.error = ai === true && e.kind === 'UNCONFIRMED' ? 'The answer is taking too long. Your question is still here: try again, or send it to your teacher.' : e.message; }
   doubt.sending = false; render(false);
 };
 
