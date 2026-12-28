@@ -1,1 +1,1 @@
-{"student": "9200290a345aa710", "teacher": "0e1dba630b8e5f62", "ops": "14439a160d9f7aac", "index": "b4dd0fa15631eef7", "source_commit": "39fe383 (28 Dec 2026, message links and reminders)", "backend": "production, version after @211", "env": "PRODUCTION"}
+{"student": "bf28c9ce742790ee", "teacher": "6d44fd7c289f3ba8", "ops": "83cc934ffa976961", "index": "581aaeff59432f2a", "source_commit": "8521a7c (28 Dec 2026, retest total and faster later openings)", "backend": "production, version after @214", "env": "PRODUCTION"}

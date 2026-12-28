@@ -499,6 +499,8 @@ const saved = {
     return null;
   },
   drop(name) { const key = savedKey(name); if (key) local.del(key); },
+  /* The page remembered by the entry page: forgotten once the server no longer says this is a student. */
+  forgetPage() { const key = mine('cg-page'); if (key !== 'cg-page') local.del(key); },
   dropAll(onlyOthers) {
     const own = savedKey('');
     try {

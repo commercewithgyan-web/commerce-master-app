@@ -581,6 +581,8 @@ const saved = {
     return null;
   },
   drop(name) { const key = savedKey(name); if (key) local.del(key); },
+  /* The page remembered by the entry page: forgotten once the server no longer says this is a student. */
+  forgetPage() { const key = mine('cg-page'); if (key !== 'cg-page') local.del(key); },
   dropAll(onlyOthers) {
     const own = savedKey('');
     try {
@@ -1033,7 +1035,7 @@ const NAME_ONLY = ['Student_Name', 'Roll_No', 'Class', 'Board', 'Batch_ID', 'Sta
 function keepOnPhone(key, v) {
   const e = cache.get('boot') || {}, b = e.saved ? null : e.value; // until the server has answered who this is, nothing is saved
   if (key !== 'boot' && !ON_PHONE.includes(key) || !b) return;
-  if (!b.bound || !b.student || b.role !== 'STUDENT' || b.isAdmin || b.isSubAdmin) { if (key === 'boot') CGNet.saved.dropAll(); return; }
+  if (!b.bound || !b.student || b.role !== 'STUDENT' || b.isAdmin || b.isSubAdmin) { if (key === 'boot') { CGNet.saved.dropAll(); CGNet.saved.forgetPage(); } return; }
   if (key !== 'boot') return CGNet.saved.put(key, v);
   CGNet.saved.put('boot', { ok: true, bound: true, role: b.role, student: Object.fromEntries(NAME_ONLY.map(k => [k, b.student[k]])) });
   for (const k of ON_PHONE) { const x = cache.get(k); if (x && 'value' in x && !x.saved) CGNet.saved.put(k, x.value); }
@@ -1043,6 +1045,7 @@ function forgetOnPhone(key, why) {
   if (why.retry || why.kind === 'SESSION_EXPIRED') return;
   CGNet.saved.drop(key);
   if (key !== 'boot' && !why.auth) return;
+  CGNet.saved.forgetPage();
   CGNet.saved.dropAll();
   for (const [k, e] of [...cache]) if (e.saved && k !== key) cache.delete(k);
 }
@@ -1337,16 +1340,27 @@ window.cgRecoveryTest = async i => {
   const x = (((cache.get('recovery') || {}).value) || [])[i];
   if (!x || recoveryTest.busy) return;
   Object.assign(recoveryTest, { key: x.subtopicKey, busy: true, error: '' }); render(false);
-  let items = null;
-  try { items = issued((await call('getRecoveryTest', { subtopicKey: x.subtopicKey })).questions); if (!items.length) recoveryTest.error = RECOVERY_REFUSED.NOT_ENOUGH_QUESTIONS; }
+  let items = null, earlier = null;
+  try { const got = await call('getRecoveryTest', { subtopicKey: x.subtopicKey }); items = issued(got.questions); earlier = got.earlier; if (!items.length) recoveryTest.error = RECOVERY_REFUSED.NOT_ENOUGH_QUESTIONS; }
   catch (e) {
     const no = (e && e.body) || {};
     recoveryTest.error = (no.error === 'RETEST_NOT_OPEN' && no.opensOn ? `This test opens on ${when(no.opensOn)}.` : RECOVERY_REFUSED[no.error]) || 'The test did not start. ' + CGNet.asError(e).message;
   }
   recoveryTest.busy = false;
   if (page !== 'recoveryDetail') return;
-  if (items && items.length) openQuiz(items); else render(false);
+  if (!items || !items.length) return render(false);
+  openQuiz(items);
+  /* Only for a test not yet answered: afterwards the server's count no longer means "before this test". */
+  if (earlier && !items.some(q => graded(q.saved))) quiz.earlier = earlier;
 };
+/* The pass mark is applied to every counted answer on the topic, not only to this test. */
+function recoveryTotal(done, open) {
+  const e = quiz.earlier;
+  if (!e || open || !isRecoveryPack(quiz.pack) || done.some(x => x[0].duplicateIgnored)) return '';
+  const right = e.correct + done.filter(x => x[0].isCorrect).length, all = e.total + done.length, passed = right * 100 >= e.passPercent * all;
+  return note((e.total ? `With your earlier answers on this topic: ${right} of ${all} correct` : `${right} of ${all} correct`) + ` (${Math.round(right / all * 100)}%). ` +
+    (passed ? 'This topic is cleared.' : `You need ${e.passPercent}%. Another retest will open tomorrow.`));
+}
 function openQuiz(items) {
   if (!items.length) return;
   if (!quiz || quiz.pack !== items[0].packageId) {
@@ -1572,7 +1586,7 @@ const wired = {
     if (!quiz || !quiz.results.some(Boolean)) return noAttempt();
     const done = quiz.results.map((r, i) => [r, i]).filter(x => x[0]), open = quiz.items.length - done.length;
     return title('ATTEMPT RESULT', `${done.filter(x => x[0].isCorrect).length} of ${done.length} correct`, 'Graded by the server') +
-      (open ? note(`${open} not submitted.`) : '') +
+      (open ? note(`${open} not submitted.`) : '') + recoveryTotal(done, open) +
       list(...done.map(([r, i]) => row(r.isCorrect ? 'practice' : 'help', txt(quiz.items[i].question), r.duplicateIgnored ? 'Answered earlier · first attempt counts' : !r.isCorrect && quiz.sure[i] === true ? 'You were sure. Read this one first.' : r.isCorrect && quiz.sure[i] === false ? 'Right, but you were not sure. Read why.' : 'Review explanation',
         `openPage('explanation','${i}')`, chip(r.isCorrect ? 'Correct' : 'Wrong', r.isCorrect ? 'good' : 'warn')))) +
       (open ? buttons(btn('Answer blank questions', 'cgReview()')) : '') +
