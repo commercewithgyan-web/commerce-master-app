@@ -2020,7 +2020,7 @@ Object.assign(wired, {
     ? card(`<h2 role="status">Your answer</h2><p><b>${esc(doubt.asked)}</b></p><p>${esc(doubt.ai).replace(/\n/g, '<br>')}</p>${diagramView(doubt.diagram)}`) + note('If anything looks wrong, ask your teacher.') +
       buttons(btn(doubt.sending ? 'Sending…' : 'Ask my teacher too', 'cgDoubtSend()', 'primary', doubt.sending), btn('Ask another', 'cgNewDoubt()', 'secondary')) + (doubt.error ? `<p class="note" role="alert">Not confirmed: ${esc(doubt.error)}</p>` : '')
     : doubt.id
-    ? card(`<h2 role="status">Saved for your teacher</h2>${kv('Reference', esc(doubt.id))}${doubt.already ? '<p class="sub">This question was already waiting. No duplicate was created.</p>' : ''}`) +
+    ? card(`<h2 role="status">Saved for your teacher</h2>${doubt.dailyLimit != null ? `<p class="sub">Today's instant answers are used up (${doubt.dailyLimit} a day), so this went to your teacher.</p>` : ''}${kv('Reference', esc(doubt.id))}${doubt.already ? '<p class="sub">This question was already waiting. No duplicate was created.</p>' : ''}`) +
       buttons(btn('My questions', "openPage('doubtHistory')"), btn('Ask another', 'cgNewDoubt()', 'secondary'))
     : (aboutQ() ? card(kv('About this question', esc(doubt.about)) + buttons(btn('Remove', 'cgNewDoubt(true)', 'secondary'))) : '') + card((aboutQ() ? '' : `<label class="label" for="doubtSubject">Your enrolled subject</label><select id="doubtSubject" class="search" onchange="cgDoubtDraft('subject',this.value)">${SUBJECTS.map(x => `<option ${doubt.subject === x ? 'selected' : ''}>${x}</option>`).join('')}</select>` +
         `<label class="label" for="doubtTopic">Topic (optional)</label><input id="doubtTopic" class="search" maxlength="100" placeholder="e.g. Fixed capital" value="${esc(doubt.topic)}" oninput="cgDoubtDraft('topic',this.value)">`) + (!aboutQ() && myAi() ? kindPicker() : '') +
@@ -2142,7 +2142,7 @@ window.cgRightSend = async type => {
 };
 
 /* Typed doubts go to a teacher. Only the server's escalation reference counts as sent. */
-const doubt = { kind: 'CONCEPT', marks: 3, diagram: null, subject: SUBJECTS[0], topic: '', question: '', sending: false, id: '', already: false, error: '', qid: '', about: '', ai: '', asked: '' };
+const doubt = { dailyLimit: null, kind: 'CONCEPT', marks: 3, diagram: null, subject: SUBJECTS[0], topic: '', question: '', sending: false, id: '', already: false, error: '', qid: '', about: '', ai: '', asked: '' };
 /* Ask AI is offered only when the server says it works for this student. */
 const myAi = () => { const v = (load(...PRIVACY) || {}).value; return !!(v && v.ai && v.ai.doubts); };
 window.cgDoubtDraft = (k, v) => { if (['subject', 'topic', 'question', 'kind', 'marks'].includes(k)) doubt[k] = v; if (['subject', 'kind'].includes(k)) render(false); };
@@ -2163,7 +2163,7 @@ const diagramView = d => {
     `<text x="175" y="255" fill="currentColor" font-size="12" text-anchor="middle">${esc(d.xLabel)}</text><text transform="translate(14 120) rotate(-90)" fill="currentColor" font-size="12" text-anchor="middle">${esc(d.yLabel)}</text></svg>` +
     `<p class="sub">${(d.curves || []).map((c, i) => `<span style="color:${COLOURS[i % 4]}">●</span> ${esc(c.label)}`).join(' &nbsp; ')}</p>`;
 };
-window.cgNewDoubt = keep => { Object.assign(doubt, { id: '', already: false, error: '', qid: '', about: '', ai: '', asked: '', diagram: null }, keep ? {} : { topic: '', question: '' }); render(false); };
+window.cgNewDoubt = keep => { Object.assign(doubt, { id: '', already: false, error: '', qid: '', about: '', ai: '', asked: '', diagram: null, dailyLimit: null }, keep ? {} : { topic: '', question: '' }); render(false); };
 const aboutQ = () => arg === 'about' ? doubt.qid : ''; // a general doubt never carries an old question
 /* LC-13: only the question's ID is sent; the server adds the wording from its own record. */
 window.cgAskAbout = i => { const q = quiz && quiz.items[i]; if (!q) return;
@@ -2178,7 +2178,7 @@ window.cgDoubtSend = async ai => {
     if (ai === true && r.answer && r.status !== 'EscalatedToTeacher') Object.assign(doubt, { ai: String(r.answer), asked: question, diagram: r.diagram || null }); // the text is kept, so it can still go to the teacher
     else {
       if (r.status !== 'EscalatedToTeacher' || !r.doubtId) throw new Error('The server did not confirm a teacher reference.');
-      Object.assign(doubt, { id: String(r.doubtId), already: !!r.already, topic: '', question: '', qid: '', about: '', ai: '', asked: '' });
+      Object.assign(doubt, { dailyLimit: r.dailyLimit != null ? Number(r.dailyLimit) : null, id: String(r.doubtId), already: !!r.already, topic: '', question: '', qid: '', about: '', ai: '', asked: '' });
     }
     cache.delete('doubts');
   } catch (e) { doubt.error = e.message; }

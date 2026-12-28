@@ -2515,7 +2515,8 @@ const STYLE_NAMES = { COMMON: 'Every answer', CONCEPT: 'Understand a concept', M
 let styleOld = [];
 views.O190 = () => withData(heading('Doubt answer style', 'Students never see these words'), [['getDoubtStyle', {}]], r => {
   styleOld = r.history || [];
-  return (r.sections || []).map(x => sec(STYLE_NAMES[x.section] || x.section) + form(`<textarea id="style_${x.section}" class="search" rows="4" maxlength="2000">${esc(x.text)}</textarea>` +
+  return sec('Instant answers per student per day') + form(`<input id="styleLimit" class="search" inputmode="numeric" maxlength="3" value="${esc(r.dailyLimit)}">` + actions(btn('Change number', 'cgStyleLimit()'))) +
+    note('After this many, a student\'s question goes to you. 0 sends every question to you.') + (r.sections || []).map(x => sec(STYLE_NAMES[x.section] || x.section) + form(`<textarea id="style_${x.section}" class="search" rows="4" maxlength="2000">${esc(x.text)}</textarea>` +
       actions(btn('Save', `cgStyleSave('${x.section}')`) + (x.changed ? btn('Back to original', `cgStyleSave('${x.section}',true)`, 'secondary') : '')))).join('') +
     sec('Try before saving') + form(text('styleQ', 'A question, for example: What is goodwill?') + choose('styleSubject', 'Subject', ['Accountancy', 'Business Studies', 'Economics'].map(v => [v, v])) +
       choose('styleKind', 'What the student wants', Object.keys(STYLE_NAMES).filter(k => k !== 'COMMON').map(k => [k, STYLE_NAMES[k]])) + choose('styleClass', 'Class', [['11', 'Class 11'], ['12', 'Class 12']]) +
@@ -2525,6 +2526,8 @@ views.O190 = () => withData(heading('Doubt answer style', 'Students never see th
 });
 window.cgStyleSave = (section, original) => write({ title: original ? 'Go back to the original words?' : 'Save these words?', body: 'Students get answers this way from their next question.',
   action: 'saveDoubtStyle', payload: { section, text: original ? '' : val('style_' + section) }, done: () => 'Saved.' });
+window.cgStyleLimit = () => { if (!need([['styleLimit', 'Number']])) return; const n = val('styleLimit');
+  write({ title: `Allow ${n} instant answers a day?`, body: 'This applies to each student from now.', action: 'saveDoubtStyle', payload: { section: 'DAILY_LIMIT', text: n }, done: () => 'Saved.' }); };
 window.cgStyleUse = i => { const h = styleOld[i], box = h && document.getElementById('style_' + h.section); if (box && h.text) { box.value = h.text; box.scrollIntoView(); } };
 window.cgStyleTry = async () => {
   if (!need([['styleQ', 'Question'], ['styleSubject', 'Subject'], ['styleKind', 'What the student wants'], ['styleClass', 'Class']])) return;
