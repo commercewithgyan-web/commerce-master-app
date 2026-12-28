@@ -2552,6 +2552,9 @@ tickets.length = 0;
 window.cgConnected = { wired: Object.keys(wired), localOnly: LOCAL_ONLY, routes: Object.keys(pages), unwrap };
 const banner = document.querySelector('.preview');
 if (banner) banner.textContent = cfg.label || 'Staging build • not production';
+/* The saved copy is read before anything can draw: Telegram's theme and size events draw the screen at once, and a
+ * screen drawn first asks the server, after which the saved copy was skipped. */
+fromPhone();
 /* CG-12/13/14/15: Telegram back button, theme and viewport; cache dropped on auth failure or long absence. */
 const syncTelegram = CGNet.telegram({ isRoot: () => !reader && !stack.length && page === tab, back: () => reader ? reader.close() : back(), retheme: () => { applyTheme(); render(false); } });
 const drawn = render;
@@ -2563,7 +2566,6 @@ function viewNote() {
 window.cgBackToOps = () => location.replace('./?app=ops');
 render = function (top) { drawn(top); const n = viewNote() + savedNote(); if (n) $('main').insertAdjacentHTML('afterbegin', n); syncTelegram(); if (NEXT_PAGES[page]) setTimeout(loadAhead, 0); };
 CGNet.lifecycle({ clear: why => { if (reader) reader.close(); cache.clear(); if (why === 'hidden') fromPhone(); files.forEach(f => f.url && URL.revokeObjectURL(f.url)); files.clear(); forgetQuiz(); }, redraw: () => render(false) });
-fromPhone();
 go('home');
 if (/[?&]open=missed(&|$)/.test((window.location || {}).search || '')) openPage('recovery'); // from a missed-class message
 if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner's own, never this student's
