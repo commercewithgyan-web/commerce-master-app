@@ -1964,7 +1964,8 @@ views.T23 = () => withData(heading('Choose class', 'Sets the class for today’s
     if (!sess.batch && batches.length === 1) sess.batch = batches[0];
     return card(pick('sessSubject', 'Subject', [['', 'Choose…'], ...subjects.map(x => [x, x])], sess.subject, "cgClass('subject')") +
       pick('sessBatch', 'Batch', [['', batches.length > 1 && sess.subject ? 'All batches together' : batches.length ? 'Choose…' : 'No batch has active students'], ...batches.map(x => [x, x])], sess.batch, "cgClass('batch')")) +
-      plan + actions(goBtn('Back to today', 'T01', 'primary'));
+      (sess.subject ? actions(goBtn('Open class session', 'T02', 'primary')) : '') + // Today's card opens only the timetable's class, so any other class is opened here
+      plan + actions(goBtn('Back to today', 'T01', sess.subject ? '' : 'primary'));
   });
 });
 
