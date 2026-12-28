@@ -2017,16 +2017,16 @@ Object.assign(wired, {
       (a.inPlan && a.why === 'CONSENT_REQUIRED' ? aiPermission(r) : '') +
       buttons(btn('Ask a question', "openPage('doubtCompose')")); }),
   doubtCompose: () => title('ACADEMIC DOUBT', 'Ask a teacher', 'Your teacher replies in the app') + (doubt.ai
-    ? card(`<h2 role="status">AI answer</h2><p><b>${esc(doubt.asked)}</b></p><p>${esc(doubt.ai).replace(/\n/g, '<br>')}</p>`) + note('Written by AI. It can be wrong.') +
+    ? card(`<h2 role="status">Your answer</h2><p><b>${esc(doubt.asked)}</b></p><p>${esc(doubt.ai).replace(/\n/g, '<br>')}</p>${diagramView(doubt.diagram)}`) + note('If anything looks wrong, ask your teacher.') +
       buttons(btn(doubt.sending ? 'Sending…' : 'Ask my teacher too', 'cgDoubtSend()', 'primary', doubt.sending), btn('Ask another', 'cgNewDoubt()', 'secondary')) + (doubt.error ? `<p class="note" role="alert">Not confirmed: ${esc(doubt.error)}</p>` : '')
     : doubt.id
     ? card(`<h2 role="status">Saved for your teacher</h2>${kv('Reference', esc(doubt.id))}${doubt.already ? '<p class="sub">This question was already waiting. No duplicate was created.</p>' : ''}`) +
       buttons(btn('My questions', "openPage('doubtHistory')"), btn('Ask another', 'cgNewDoubt()', 'secondary'))
     : (aboutQ() ? card(kv('About this question', esc(doubt.about)) + buttons(btn('Remove', 'cgNewDoubt(true)', 'secondary'))) : '') + card((aboutQ() ? '' : `<label class="label" for="doubtSubject">Your enrolled subject</label><select id="doubtSubject" class="search" onchange="cgDoubtDraft('subject',this.value)">${SUBJECTS.map(x => `<option ${doubt.subject === x ? 'selected' : ''}>${x}</option>`).join('')}</select>` +
-        `<label class="label" for="doubtTopic">Topic (optional)</label><input id="doubtTopic" class="search" maxlength="100" placeholder="e.g. Fixed capital" value="${esc(doubt.topic)}" oninput="cgDoubtDraft('topic',this.value)">`) +
+        `<label class="label" for="doubtTopic">Topic (optional)</label><input id="doubtTopic" class="search" maxlength="100" placeholder="e.g. Fixed capital" value="${esc(doubt.topic)}" oninput="cgDoubtDraft('topic',this.value)">`) + (!aboutQ() && myAi() ? kindPicker() : '') +
         `<label class="label" for="doubtQuestion">Question</label><textarea id="doubtQuestion" class="search" rows="4" maxlength="500" placeholder="What are you finding difficult?" oninput="cgDoubtDraft('question',this.value)">${esc(doubt.question)}</textarea>`) +
       (doubt.error ? `<p class="note" role="alert">Not confirmed: ${esc(doubt.error)} Your question is kept. Sending the same text again does not create a duplicate.</p>` : '') +
-      buttons(btn(doubt.sending ? 'Sending…' : 'Send to teacher', 'cgDoubtSend()', 'primary', doubt.sending), !aboutQ() && myAi() ? btn('Ask AI', 'cgDoubtSend(true)', 'secondary', doubt.sending) : '') + note('Send to teacher saves your question in the app for your teacher.')),
+      buttons(btn(doubt.sending ? 'Sending…' : 'Send to teacher', 'cgDoubtSend()', 'primary', doubt.sending), !aboutQ() && myAi() ? btn('Get answer now', 'cgDoubtSend(true)', 'secondary', doubt.sending) : '') + note('Send to teacher saves your question in the app for your teacher.')),
   doubtHistory: screen(title('ACADEMIC DOUBTS', 'My questions', 'As recorded by the server'), [DOUBTS], r => buttons(btn('New question', "openPage('doubtCompose')")) + ((r.doubts || []).length
     ? list(...r.doubts.map((d, i) => row('chat', txt(d.subject), txt(d.question), `openPage('doubtDetail','${i}')`, chip(doubtState(d), d.teacherReply ? 'good' : 'warn')))) : none('No questions yet', 'Questions you send to your teacher appear here.'))),
   doubtDetail: one('ACADEMIC QUESTION', 'Question', DOUBTS, r => at(r.doubts), d => title('ACADEMIC QUESTION', txt(d.subject), txt(d.id)) +
@@ -2142,11 +2142,28 @@ window.cgRightSend = async type => {
 };
 
 /* Typed doubts go to a teacher. Only the server's escalation reference counts as sent. */
-const doubt = { subject: SUBJECTS[0], topic: '', question: '', sending: false, id: '', already: false, error: '', qid: '', about: '', ai: '', asked: '' };
+const doubt = { kind: 'CONCEPT', marks: 3, diagram: null, subject: SUBJECTS[0], topic: '', question: '', sending: false, id: '', already: false, error: '', qid: '', about: '', ai: '', asked: '' };
 /* Ask AI is offered only when the server says it works for this student. */
 const myAi = () => { const v = (load(...PRIVACY) || {}).value; return !!(v && v.ai && v.ai.doubts); };
-window.cgDoubtDraft = (k, v) => { if (['subject', 'topic', 'question'].includes(k)) doubt[k] = v; };
-window.cgNewDoubt = keep => { Object.assign(doubt, { id: '', already: false, error: '', qid: '', about: '', ai: '', asked: '' }, keep ? {} : { topic: '', question: '' }); render(false); };
+window.cgDoubtDraft = (k, v) => { if (['subject', 'topic', 'question', 'kind', 'marks'].includes(k)) doubt[k] = v; if (['subject', 'kind'].includes(k)) render(false); };
+/* What the student wants decides how the answer is written; the fourth choice depends on the subject. */
+const SUBJECT_KIND = { Accountancy: ['NUMERICAL', 'Numerical or entry'], 'Business Studies': ['CASE', 'Case study'], Economics: ['DIAGRAM', 'Numerical or diagram'] };
+const doubtKinds = () => [['CONCEPT', 'Understand a concept'], ['MCQ', 'MCQ'], ['EXAM', 'Exam answer'], SUBJECT_KIND[doubt.subject] || SUBJECT_KIND.Accountancy];
+const kindNow = () => doubtKinds().some(k => k[0] === doubt.kind) ? doubt.kind : SUBJECT_KIND[doubt.subject][0];
+const kindPicker = () => `<p class="label">What do you want?</p>` + buttons(...doubtKinds().map(([k, l]) => btn(l, `cgDoubtDraft('kind','${k}')`, kindNow() === k ? 'primary' : 'secondary'))) +
+  (kindNow() === 'EXAM' ? `<label class="label" for="doubtMarks">Marks</label><select id="doubtMarks" class="search" onchange="cgDoubtDraft('marks',this.value)">${[1, 3, 4, 6].map(m => `<option value="${m}" ${Number(doubt.marks) === m ? 'selected' : ''}>${m} mark${m > 1 ? 's' : ''}</option>`).join('')}</select>` : '');
+/* Drawn here from labels and numbers only; nothing the server sends is used as markup. */
+const COLOURS = ['#2563eb', '#dc2626', '#16a34a', '#d97706'];
+const diagramView = d => {
+  if (!d) return '';
+  if (d.type === 'flow') return `<ol class="sub">${(d.steps || []).map(x => `<li>${esc(x)}</li>`).join('')}</ol>`;
+  const x = v => 40 + Number(v) * 26, y = v => 230 - Number(v) * 21;
+  return `<svg viewBox="0 0 320 270" role="img" aria-label="Diagram" style="width:100%;height:auto"><path d="M40 10V230H310" fill="none" stroke="currentColor"/>` +
+    (d.curves || []).map((c, i) => `<polyline fill="none" stroke="${COLOURS[i % 4]}" stroke-width="2.5" points="${c.points.map(p => `${x(p[0])},${y(p[1])}`).join(' ')}"/>`).join('') +
+    `<text x="175" y="255" fill="currentColor" font-size="12" text-anchor="middle">${esc(d.xLabel)}</text><text transform="translate(14 120) rotate(-90)" fill="currentColor" font-size="12" text-anchor="middle">${esc(d.yLabel)}</text></svg>` +
+    `<p class="sub">${(d.curves || []).map((c, i) => `<span style="color:${COLOURS[i % 4]}">●</span> ${esc(c.label)}`).join(' &nbsp; ')}</p>`;
+};
+window.cgNewDoubt = keep => { Object.assign(doubt, { id: '', already: false, error: '', qid: '', about: '', ai: '', asked: '', diagram: null }, keep ? {} : { topic: '', question: '' }); render(false); };
 const aboutQ = () => arg === 'about' ? doubt.qid : ''; // a general doubt never carries an old question
 /* LC-13: only the question's ID is sent; the server adds the wording from its own record. */
 window.cgAskAbout = i => { const q = quiz && quiz.items[i]; if (!q) return;
@@ -2157,8 +2174,8 @@ window.cgDoubtSend = async ai => {
   if (!question) return notify('Write your question first.');
   Object.assign(doubt, { sending: true, error: '' }); render(false);
   try {
-    const r = await call('askDoubt', { question: topic && !qid ? `[${topic}] ${question}` : question, subject: doubt.subject, ...(qid ? { questionId: qid } : {}), ...(ai === true ? { useAi: true } : {}) });
-    if (ai === true && r.answer && r.status !== 'EscalatedToTeacher') Object.assign(doubt, { ai: String(r.answer), asked: question }); // the text is kept, so it can still go to the teacher
+    const r = await call('askDoubt', { question: topic && !qid ? `[${topic}] ${question}` : question, subject: doubt.subject, ...(qid ? { questionId: qid } : {}), ...(ai === true ? { useAi: true, kind: kindNow(), marks: Number(doubt.marks) } : {}) });
+    if (ai === true && r.answer && r.status !== 'EscalatedToTeacher') Object.assign(doubt, { ai: String(r.answer), asked: question, diagram: r.diagram || null }); // the text is kept, so it can still go to the teacher
     else {
       if (r.status !== 'EscalatedToTeacher' || !r.doubtId) throw new Error('The server did not confirm a teacher reference.');
       Object.assign(doubt, { id: String(r.doubtId), already: !!r.already, topic: '', question: '', qid: '', about: '', ai: '', asked: '' });

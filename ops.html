@@ -2139,7 +2139,7 @@ window.cgRecord = () => {
 views.O23 = () => withData(heading('System settings', 'Owner and admin only'), [['getAppConfig', {}]], c =>
   `<div class="deskgrid"><div>${list(row('settings', 'Versioned policies', 'Status, conflicts, approval', "openPage('O24')"), row('chat', 'Message templates', 'Drafts and activation', "openPage('O25')"), row('users', 'Roles and feature gates', 'Server enforced', "openPage('O26')"))}</div><div>` +
   list(row('alert', 'Monitoring and audit', 'Health and audit log', "openPage('O27')"), row('chat', 'Failed messages and timers', 'Send again, or stop', "openPage('O83')"), row('file', 'Backup and restore', 'Create a copy; restore disabled', "openPage('O28')"), row('book', 'Academic and operational settings', 'Per-setting editor', "openPage('O37')"), row('settings', 'Desktop sign-in', 'Use OPS on a computer', "openPage('O46')"), ...teacherRow()) + '</div></div>' +
-  sec('Governance') + `<div class="deskgrid"><div>${list(row('settings', 'Feature control centre', 'Phases, activation, emergency disable', "openPage('O41')"), row('file', 'Privacy requests and retention', 'Data rights, legal holds, dry run', "openPage('O43')"))}</div><div>${list(row('users', 'Guardian verification and consent', 'Staff-recorded guardian decisions', "openPage('O44')"), row('chat', 'AI for each student', 'On or off, student by student', "openPage('O69')"), row('calendar', 'Controlled pilot', 'Roster and enforcement', "openPage('O45')"))}</div></div>` +
+  sec('Governance') + `<div class="deskgrid"><div>${list(row('settings', 'Feature control centre', 'Phases, activation, emergency disable', "openPage('O41')"), row('file', 'Privacy requests and retention', 'Data rights, legal holds, dry run', "openPage('O43')"))}</div><div>${list(row('users', 'Guardian verification and consent', 'Staff-recorded guardian decisions', "openPage('O44')"), row('chat', 'AI for each student', 'On or off, student by student', "openPage('O69')"), row('file', 'Doubt answer style', 'How students are answered', "openPage('O190')"), row('calendar', 'Controlled pilot', 'Roster and enforcement', "openPage('O45')"))}</div></div>` +
   sec('Your settings') + CGPrefs.settingsCard() +
   sec('Application settings') + table(['Key', 'Value'], Object.entries(c.config || {}).map(([k, v]) => [k, /token|secret|key|password/i.test(k) ? 'Hidden' : v])));
 
@@ -2329,6 +2329,7 @@ Object.assign(SCREENS, {
   O43: [GROUP, 'Privacy requests and retention', 'Data rights, legal holds and retention dry run', 'listDataRequests; resolveDataRequest; placeLegalHold; retentionDryRun', 'DATA_REQUESTS; LEGAL_HOLDS'],
   O44: [GROUP, 'Guardian verification and consent', 'Staff-recorded guardian decisions', 'getStudentConsent; recordGuardianConsent', 'CONSENT_RECORDS'],
   O69: [GROUP, 'AI for each student', 'Turn AI on or off for one student, with a last day if you want', 'listStudentAiAccess; setStudentAiAccess', 'STUDENT_AI_ACCESS'],
+  O190: [GROUP, 'Doubt answer style', 'Change how doubt answers are written, and try them before saving', 'getDoubtStyle; saveDoubtStyle; testDoubtStyle', 'DOUBT_STYLE'],
   O45: [GROUP, 'Controlled pilot', 'Pilot roster and enforcement', 'getGovernanceOverview; saveConfigDraft; approveConfigVersion; setPilotEnforcement', 'CONFIG_VERSIONS: pilot.roster']
 });
 const OVERVIEW = ['getGovernanceOverview', {}];
@@ -2507,6 +2508,33 @@ window.cgAiAccess = () => {
   const rollNo = val('aiRoll'), access = val('aiAccess'), validUntil = access === 'ON' ? val('aiUntil') : '';
   write({ title: `Turn AI ${access === 'ON' ? 'on' : 'off'} for ${rollNo}?`, body: access === 'ON' ? (validUntil ? `It stops by itself after ${niceDate(validUntil + 'T00:00:00+05:30')}.` : 'It stays on until you turn it off.') : 'Typed doubts go to the teacher only.',
     action: 'setStudentAiAccess', payload: { rollNo, access, validUntil, reason: val('aiReason') }, done: d => `AI is ${d.on ? 'on' : 'off'} for ${d.rollNo}.` });
+};
+
+/* The owner's "skill": the words sent with every doubt. Saving works from the next question; no release. */
+const STYLE_NAMES = { COMMON: 'Every answer', CONCEPT: 'Understand a concept', MCQ: 'MCQ', EXAM: 'Exam answer', NUMERICAL: 'Numerical or entry (Accountancy)', CASE: 'Case study (Business Studies)', DIAGRAM: 'Numerical or diagram (Economics)' };
+let styleOld = [];
+views.O190 = () => withData(heading('Doubt answer style', 'Students never see these words'), [['getDoubtStyle', {}]], r => {
+  styleOld = r.history || [];
+  return (r.sections || []).map(x => sec(STYLE_NAMES[x.section] || x.section) + form(`<textarea id="style_${x.section}" class="search" rows="4" maxlength="2000">${esc(x.text)}</textarea>` +
+      actions(btn('Save', `cgStyleSave('${x.section}')`) + (x.changed ? btn('Back to original', `cgStyleSave('${x.section}',true)`, 'secondary') : '')))).join('') +
+    sec('Try before saving') + form(text('styleQ', 'A question, for example: What is goodwill?') + choose('styleSubject', 'Subject', ['Accountancy', 'Business Studies', 'Economics'].map(v => [v, v])) +
+      choose('styleKind', 'What the student wants', Object.keys(STYLE_NAMES).filter(k => k !== 'COMMON').map(k => [k, STYLE_NAMES[k]])) + choose('styleClass', 'Class', [['11', 'Class 11'], ['12', 'Class 12']]) +
+      actions(btn('Try it', 'cgStyleTry()'))) + '<div id="styleAnswer"></div>' +
+    (styleOld.length ? sec('Older versions') + list(...styleOld.map((h, i) => row('file', STYLE_NAMES[h.section] || h.section, esc(h.text ? h.text.slice(0, 80) : 'Original words'), `cgStyleUse(${i})`, pill(niceDate(h.at))))) + note('Tap one to copy it into its box, then Save.') : '') +
+    note('Always kept, whatever you write: the student is called by first name, the answer never claims to be a person, and today\'s practice questions get only a hint until submitted.');
+});
+window.cgStyleSave = (section, original) => write({ title: original ? 'Go back to the original words?' : 'Save these words?', body: 'Students get answers this way from their next question.',
+  action: 'saveDoubtStyle', payload: { section, text: original ? '' : val('style_' + section) }, done: () => 'Saved.' });
+window.cgStyleUse = i => { const h = styleOld[i], box = h && document.getElementById('style_' + h.section); if (box && h.text) { box.value = h.text; box.scrollIntoView(); } };
+window.cgStyleTry = async () => {
+  if (!need([['styleQ', 'Question'], ['styleSubject', 'Subject'], ['styleKind', 'What the student wants'], ['styleClass', 'Class']])) return;
+  const out = document.getElementById('styleAnswer'), draft = {};
+  Object.keys(STYLE_NAMES).forEach(k => { draft[k] = val('style_' + k); });
+  out.innerHTML = note('Writing an answer…');
+  try {
+    const r = await CG.call('testDoubtStyle', { question: val('styleQ'), subject: val('styleSubject'), kind: val('styleKind'), marks: 3, classLevel: val('styleClass'), draft });
+    out.innerHTML = card(`<p>${esc(r.answer).replace(/\n/g, '<br>')}</p>`) + (r.diagram ? note('A diagram is sent with this answer.') : '');
+  } catch (e) { out.innerHTML = notice(esc(e.message)); }
 };
 
 let pilotDrafts = [];
