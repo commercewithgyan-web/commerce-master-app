@@ -2551,6 +2551,7 @@ render = function (top) { drawn(top); const n = viewNote() + savedNote(); if (n)
 CGNet.lifecycle({ clear: why => { if (reader) reader.close(); cache.clear(); if (why === 'hidden') fromPhone(); files.forEach(f => f.url && URL.revokeObjectURL(f.url)); files.clear(); forgetQuiz(); }, redraw: () => render(false) });
 fromPhone();
 go('home');
+if (/[?&]open=missed(&|$)/.test((window.location || {}).search || '')) openPage('recovery'); // from a missed-class message
 if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner's own, never this student's
 })();
 </script><script>
@@ -3299,5 +3300,6 @@ if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner
   window.cgOpenCopy = () => { openPage('copyCheck'); app.openHome(); };
   const drawn = render;
   render = function (top) { drawn(top); const at = document.getElementById('cgCopySlot'); if (at) { at.appendChild(box); oneBack(); } };
+  if (/[?&]open=redpen(&|$)/.test((window.location || {}).search || '')) window.cgOpenCopy(); // from a Red Pen message
 })();
 </script><script>document.getElementById('cg-hold').remove()</script></body></html>

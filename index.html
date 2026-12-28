@@ -68,6 +68,8 @@ else return show('Something went wrong','The server could not open the app for t
 const want=new URLSearchParams(location.search).get('app'); // optional, honoured only when the server already says the caller is staff
 if(want==='teacher'&&(r.role==='ADMIN'||r.role==='SUB_ADMIN'))page='teacher'; if(want==='ops'&&r.role==='ADMIN')page='ops';
 const as=new URLSearchParams(location.search).get('as')||'',look=want==='student'&&r.role==='ADMIN'&&/^[A-Za-z0-9-]{3,40}$/.test(as); if(look)page='student'; // the server checks this again on every request
-location.replace(page+'.html?v='+ver(page)+(look?'&as='+encodeURIComponent(as):''));
+// The screen a message button asked for. The '#' form is what messages already sent carry.
+const open=[new URLSearchParams(location.search).get('open'),...location.hash.slice(1).split('&')].find(x=>x==='missed'||x==='redpen');
+location.replace(page+'.html?v='+ver(page)+(look?'&as='+encodeURIComponent(as):'')+(page==='student'&&!look&&open?'&open='+open:''));
 })();
 </script></body></html>
