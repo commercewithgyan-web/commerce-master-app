@@ -529,7 +529,7 @@ const asError = e => e instanceof CGError ? e : new CGError('UNKNOWN', e && e.me
  * use up more of the 30 runs Apps Script allows at once. Kept in memory only, like every other read.
  * wants(): [[cache key, action, payload], …]. Each is asked once until the cache is dropped, and an answer that
  * started before a drop (a save, a sign-out) is thrown away. A failure is silent: the tab then loads on its own. */
-function ahead({ cache, call, wants, lanes = 1, got: answered = () => {}, refused = () => {} }) {
+function ahead({ cache, call, wants, lanes = 1, got: answered = () => {}, refused = () => {}, all = false }) {
   /* A copy saved on the phone is shown but still has to be read; one already being refreshed is left alone. */
   const missing = key => { const e = cache.get(key); return !e || !!e.saved && !e.refreshing; };
   let version = 0;
@@ -538,12 +538,13 @@ function ahead({ cache, call, wants, lanes = 1, got: answered = () => {}, refuse
     const real = cache[name].bind(cache);
     cache[name] = (...a) => { version++; asked.clear(); return real(...a); };
   }
-  return async () => {
+  return async function run() {
     if (document.hidden || [...cache.values()].some(e => !('value' in e) && !e.error || e.saved && e.refreshing)) return;
     const list = wants().filter(w => missing(w[0]) && !asked.has(w[0])).slice(0, 8), started = version;
     if (!list.length) return;
     list.forEach(w => asked.add(w[0]));
     await Promise.all(Array.from({ length: Math.min(lanes, list.length) }, (_, n) => lane(list.filter((w, i) => i % lanes === n), started)));
+    if (all && version === started) await run(); // the next eight, until every screen has been asked for once
   };
   async function lane(list, started) {
     let got;
@@ -1061,11 +1062,15 @@ function savedNote() {
 /* The slow pages one tap away from these two tabs are asked for only once the student is on that tab. */
 const NEXT_PAGES = { progress: [['readiness', 'getExamReadiness'], ['recovery', 'getStudentRecoveryStatus'], ['missed', 'getMissedClasses'], ['board', 'getCoinBoard'], ['rank', 'getMyRank']],
   profile: [['fees', 'getStudentFeeLedger']] };
-const loadAhead = CGNet.ahead({ cache, call, lanes: 2, refused: forgetOnPhone, got: (key, v, was) => { keepOnPhone(key, v); if (was && CGNet.needsRedraw(key, true)) CGNet.whenFree(lateDraw); }, wants: () => {
+/* The other screens, most used first. They are fetched quietly after the open screen has its data, so a tap usually finds them ready. */
+const OTHER_SCREENS = [['dashboard', 'getHomeDashboard'], ['week', 'getMyWeek'], ['resources', 'getResourceCatalogue'], ['archive', 'getMyDppArchive'], ['doubts', 'getMyDoubts'], ['lab', 'getMyLab'],
+  ['repairs', 'getMyRepairs'], ['revision', 'getMyRevision'], ['enrollments', 'getMyEnrollments'], ['tickets', 'getMySupportTickets'], ['notebook', 'getNotebook'], ['attempts', 'getMyAttempts'],
+  ['mistakes', 'getMyMistakes'], ['case', 'getMyCase'], ['myPrivacy', 'getMyPrivacy']];
+const loadAhead = CGNet.ahead({ cache, call, lanes: 2, all: true, refused: forgetOnPhone, got: (key, v, was) => { keepOnPhone(key, v); if (was && CGNet.needsRedraw(key, true)) CGNet.whenFree(lateDraw); }, wants: () => {
   const b = (cache.get('boot') || {}).value, cls = b && b.bound && b.student && b.student.Class;
   if (!cls || b.role === 'FORMER_STUDENT') return [];
   return [...(NEXT_PAGES[page] || []), ['syllabus', 'getSyllabusTree', { classLevel: String(cls) }], ['progress', 'getProgress'], ['attendance', 'getMyAttendance'], ['exams', 'getMyAssessments'],
-    ['coverage', 'getMyClassCoverage'], ['timetable', 'getMyTimetable']];
+    ['coverage', 'getMyClassCoverage'], ['timetable', 'getMyTimetable'], ['notices', 'getNotices', { classLevel: String(cls) }], ...OTHER_SCREENS];
 } });
 window.cgRetry = () => { for (const [k, v] of cache) if (v.error) cache.delete(k); render(false); };
 window.cgRefresh = () => { cache.clear(); render(false); };
