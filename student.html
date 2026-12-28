@@ -1935,7 +1935,7 @@ Object.assign(wired, {
     return rows.length ? list(...rows.map(([x, i]) => nav('target', txt(x.topic || x.subtopicKey), REC_WORDS[x.status] || txt(x.status), 'recoveryDetail', i))) : none('No backlog assigned', 'No mid-session backlog is recorded for you.');
   }),
   dppArchive: screen(title('ISSUED PRACTICE', 'DPP archive', 'Exact paired question and solution package'), [ARCHIVE], r => (r.packages || []).length
-    ? list(...r.packages.map((p, i) => nav('file', `${txt(p.date)} · ${p.kind === 'WRITTEN' ? 'Written' : 'MCQ'}`, `${p.questions.length} question(s)`, 'dpp', i))) : none('Nothing issued yet', 'Issued papers appear here.')),
+    ? list(...r.packages.map((p, i) => nav('file', `${txt(p.date)} · ${p.kind === 'WRITTEN' ? 'Written' : 'MCQ'}`, `${p.questions.length} question(s)${String(p.packageId).startsWith('PRACTICE_') ? ' · class topic practice' : ''}`, 'dpp', i))) : none('Nothing issued yet', 'Issued papers appear here.')),
   dpp: one('DAILY PRACTICE PAPER', 'Paper', ARCHIVE, r => at(r.packages), p => title('DAILY PRACTICE PAPER', txt(p.date), txt(p.packageId)) +
     (byTime(p.answerBy) ? note(`Answer by ${byTime(p.answerBy)}. Late answers are accepted and marked late.`) : '') +
     list(...p.questions.map((q, j) => nav('file', txt(q.question), `Question ${j + 1}`, 'dppQuestion', `${arg}|${j}`)))),
