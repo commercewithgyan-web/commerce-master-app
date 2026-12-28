@@ -1038,8 +1038,9 @@ const forPhone = (key, v) => key !== 'archive' ? v : Object.assign({}, v, { slim
 const NAME_ONLY = ['Student_Name', 'Roll_No', 'Class', 'Board', 'Batch_ID', 'Status'];
 function keepOnPhone(key, v) {
   const e = cache.get('boot') || {}, b = e.saved ? null : e.value; // until the server has answered who this is, nothing is saved
-  if (key !== 'boot' && !ON_PHONE.includes(key) || !b) return;
+  if (key !== 'boot' && key !== 'myPrivacy' && !ON_PHONE.includes(key) || !b) return;
   if (!b.bound || !b.student || b.role !== 'STUDENT' || b.isAdmin || b.isSubAdmin) { if (key === 'boot') { CGNet.saved.dropAll(); CGNet.saved.forgetPage(); } return; }
+  if (key === 'myPrivacy') return CGNet.saved.put('aiDoubts', { on: !!(v.ai && v.ai.doubts) }); // one yes or no; nothing else from privacy stays
   if (key !== 'boot') return CGNet.saved.put(key, forPhone(key, v));
   CGNet.saved.put('boot', { ok: true, bound: true, role: b.role, student: Object.fromEntries(NAME_ONLY.map(k => [k, b.student[k]])) });
   for (const k of ON_PHONE) { const x = cache.get(k); if (x && 'value' in x && !x.saved) CGNet.saved.put(k, forPhone(k, x.value)); }
@@ -1070,7 +1071,7 @@ function savedNote() {
 const NEXT_PAGES = { progress: [['readiness', 'getExamReadiness'], ['recovery', 'getStudentRecoveryStatus'], ['missed', 'getMissedClasses'], ['board', 'getCoinBoard'], ['rank', 'getMyRank']],
   profile: [['fees', 'getStudentFeeLedger']] };
 /* The other screens, most used first. They are fetched quietly after the open screen has its data, so a tap usually finds them ready. */
-const OTHER_SCREENS = [['dashboard', 'getHomeDashboard'], ['week', 'getMyWeek'], ['resources', 'getResourceCatalogue'], ['archive', 'getMyDppArchive'], ['doubts', 'getMyDoubts'], ['lab', 'getMyLab'],
+const OTHER_SCREENS = [['dashboard', 'getHomeDashboard'], ['week', 'getMyWeek'], ['resources', 'getResourceCatalogue'], ['archive', 'getMyDppArchive'], ['doubts', 'getMyDoubts'], ['myPrivacy', 'getMyPrivacy'], ['lab', 'getMyLab'],
   ['repairs', 'getMyRepairs'], ['revision', 'getMyRevision'], ['enrollments', 'getMyEnrollments'], ['tickets', 'getMySupportTickets'], ['notebook', 'getNotebook'], ['attempts', 'getMyAttempts'],
   ['mistakes', 'getMyMistakes'], ['case', 'getMyCase'], ['myPrivacy', 'getMyPrivacy']];
 const loadAhead = CGNet.ahead({ cache, call, lanes: 2, all: true, refused: forgetOnPhone, got: (key, v, was) => { keepOnPhone(key, v); if (was && CGNet.needsRedraw(key, true)) CGNet.whenFree(lateDraw); }, wants: () => {
@@ -2023,7 +2024,7 @@ Object.assign(wired, {
     ? card(`<h2 role="status">Saved for your teacher</h2>${doubt.dailyLimit != null ? `<p class="sub">Today's instant answers are used up (${doubt.dailyLimit} a day), so this went to your teacher.</p>` : ''}${kv('Reference', esc(doubt.id))}${doubt.already ? '<p class="sub">This question was already waiting. No duplicate was created.</p>' : ''}`) +
       buttons(btn('My questions', "openPage('doubtHistory')"), btn('Ask another', 'cgNewDoubt()', 'secondary'))
     : (aboutQ() ? card(kv('About this question', esc(doubt.about)) + buttons(btn('Remove', 'cgNewDoubt(true)', 'secondary'))) : '') + card((aboutQ() ? '' : `<label class="label" for="doubtSubject">Your enrolled subject</label><select id="doubtSubject" class="search" onchange="cgDoubtDraft('subject',this.value)">${SUBJECTS.map(x => `<option ${doubt.subject === x ? 'selected' : ''}>${x}</option>`).join('')}</select>` +
-        `<label class="label" for="doubtTopic">Topic (optional)</label><input id="doubtTopic" class="search" maxlength="100" placeholder="e.g. Fixed capital" value="${esc(doubt.topic)}" oninput="cgDoubtDraft('topic',this.value)">`) + (!aboutQ() && myAi() ? kindPicker() : '') +
+        `<label class="label" for="doubtTopic">Topic (optional)</label><input id="doubtTopic" class="search" maxlength="100" placeholder="e.g. Fixed capital" value="${esc(doubt.topic)}" oninput="cgDoubtDraft('topic',this.value)">`) + (!aboutQ() ? (myAi() ? kindPicker() : aiKnown() === null && !(cache.get('myPrivacy') || {}).error ? '<p class="sub" role="status">Checking for instant answers…</p>' : '') : '') +
         `<label class="label" for="doubtQuestion">Question</label><textarea id="doubtQuestion" class="search" rows="4" maxlength="500" placeholder="What are you finding difficult?" oninput="cgDoubtDraft('question',this.value)">${esc(doubt.question)}</textarea>`) +
       (doubt.error ? `<p class="note" role="alert">Not confirmed: ${esc(doubt.error)} Your question is kept. Sending the same text again does not create a duplicate.</p>` : '') +
       buttons(btn(doubt.sending ? 'Sending…' : 'Send to teacher', 'cgDoubtSend()', 'primary', doubt.sending), !aboutQ() && myAi() ? btn('Get answer now', 'cgDoubtSend(true)', 'secondary', doubt.sending) : '') + note('Send to teacher saves your question in the app for your teacher.')),
@@ -2144,24 +2145,66 @@ window.cgRightSend = async type => {
 /* Typed doubts go to a teacher. Only the server's escalation reference counts as sent. */
 const doubt = { dailyLimit: null, kind: 'CONCEPT', marks: 3, diagram: null, subject: SUBJECTS[0], topic: '', question: '', sending: false, id: '', already: false, error: '', qid: '', about: '', ai: '', asked: '' };
 /* Ask AI is offered only when the server says it works for this student. */
-const myAi = () => { const v = (load(...PRIVACY) || {}).value; return !!(v && v.ai && v.ai.doubts); };
+/* The last answer is remembered on this phone, so the choices are there at once; the server still decides each question. */
+const aiKnown = () => { const v = (load(...PRIVACY) || {}).value; if (v) return !!(v.ai && v.ai.doubts); const s = CGNet.saved.get('aiDoubts'); return s ? !!s.value.on : null; };
+const myAi = () => aiKnown() === true;
 window.cgDoubtDraft = (k, v) => { if (['subject', 'topic', 'question', 'kind', 'marks'].includes(k)) doubt[k] = v; if (['subject', 'kind'].includes(k)) render(false); };
 /* What the student wants decides how the answer is written; the fourth choice depends on the subject. */
 const SUBJECT_KIND = { Accountancy: ['NUMERICAL', 'Numerical or entry'], 'Business Studies': ['CASE', 'Case study'], Economics: ['DIAGRAM', 'Numerical or diagram'] };
 const doubtKinds = () => [['CONCEPT', 'Understand a concept'], ['MCQ', 'MCQ'], ['EXAM', 'Exam answer'], SUBJECT_KIND[doubt.subject] || SUBJECT_KIND.Accountancy];
 const kindNow = () => doubtKinds().some(k => k[0] === doubt.kind) ? doubt.kind : SUBJECT_KIND[doubt.subject][0];
-const kindPicker = () => `<p class="label">What do you want?</p>` + buttons(...doubtKinds().map(([k, l]) => btn(l, `cgDoubtDraft('kind','${k}')`, kindNow() === k ? 'primary' : 'secondary'))) +
+const kindPicker = () => `<p class="label">What do you want?</p><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${doubtKinds().map(([k, l]) => btn(l, `cgDoubtDraft('kind','${k}')`, kindNow() === k ? 'primary' : 'secondary')).join('')}</div>` +
   (kindNow() === 'EXAM' ? `<label class="label" for="doubtMarks">Marks</label><select id="doubtMarks" class="search" onchange="cgDoubtDraft('marks',this.value)">${[1, 3, 4, 6].map(m => `<option value="${m}" ${Number(doubt.marks) === m ? 'selected' : ''}>${m} mark${m > 1 ? 's' : ''}</option>`).join('')}</select>` : '');
 /* Drawn here from labels and numbers only; nothing the server sends is used as markup. */
 const COLOURS = ['#2563eb', '#dc2626', '#16a34a', '#d97706'];
+const shortName = (label, i) => (/\(([^)]{1,4})\)/.exec(label) || [])[1] || (String(label).length <= 4 && label) || String(label || '').charAt(0).toUpperCase() || String(i + 1);
+/* Where two curves cross: the equilibrium points a student has to name. */
+const crossings = curves => {
+  const out = [], along = (p, q, r, s) => {
+    const d = (q[0] - p[0]) * (s[1] - r[1]) - (q[1] - p[1]) * (s[0] - r[0]); if (!d) return null;
+    const t = ((r[0] - p[0]) * (s[1] - r[1]) - (r[1] - p[1]) * (s[0] - r[0])) / d, u = ((r[0] - p[0]) * (q[1] - p[1]) - (r[1] - p[1]) * (q[0] - p[0])) / d;
+    return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? [p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])] : null;
+  };
+  curves.forEach((a, i) => curves.slice(i + 1).forEach(b => {
+    for (let m = 1; m < a.points.length; m++) for (let n = 1; n < b.points.length; n++) {
+      const at = along(a.points[m - 1], a.points[m], b.points[n - 1], b.points[n]);
+      if (at && !out.some(o => Math.abs(o[0] - at[0]) < 0.2 && Math.abs(o[1] - at[1]) < 0.2)) out.push(at);
+    }
+  }));
+  return out.slice(0, 3);
+};
 const diagramView = d => {
   if (!d) return '';
-  if (d.type === 'flow') return `<ol class="sub">${(d.steps || []).map(x => `<li>${esc(x)}</li>`).join('')}</ol>`;
-  const x = v => 40 + Number(v) * 26, y = v => 230 - Number(v) * 21;
-  return `<svg viewBox="0 0 320 270" role="img" aria-label="Diagram" style="width:100%;height:auto"><path d="M40 10V230H310" fill="none" stroke="currentColor"/>` +
-    (d.curves || []).map((c, i) => `<polyline fill="none" stroke="${COLOURS[i % 4]}" stroke-width="2.5" points="${c.points.map(p => `${x(p[0])},${y(p[1])}`).join(' ')}"/>`).join('') +
-    `<text x="175" y="255" fill="currentColor" font-size="12" text-anchor="middle">${esc(d.xLabel)}</text><text transform="translate(14 120) rotate(-90)" fill="currentColor" font-size="12" text-anchor="middle">${esc(d.yLabel)}</text></svg>` +
-    `<p class="sub">${(d.curves || []).map((c, i) => `<span style="color:${COLOURS[i % 4]}">●</span> ${esc(c.label)}`).join(' &nbsp; ')}</p>`;
+  if (d.type === 'flow') return `<div role="img" aria-label="Steps">${(d.steps || []).map((x, i) => `${i ? '<div style="text-align:center;font-size:18px">↓</div>' : ''}<div style="border:2px solid ${COLOURS[0]};border-radius:12px;padding:10px 12px;text-align:center">${esc(x)}</div>`).join('')}</div>`;
+  const curves = (d.curves || []).map(c => Object.assign({}, c, { points: c.points.map(p => [Number(p[0]), Number(p[1])]) }));
+  if (!curves.length) return '';
+  const all = curves.flatMap(c => c.points), top = k => Math.max(1, ...all.map(p => p[k])) * 1.12, maxX = top(0), maxY = top(1);
+  const x = v => 44 + v / maxX * 250, y = v => 250 - v / maxY * 225, line = (x1, y1, x2, y2, more) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" ${more}/>`;
+  const say = (px, py, t, more) => `<text x="${px}" y="${py}" font-size="13" ${more || ''}>${t}</text>`;
+  const price = /price/i.test(d.yLabel), qty = /quantity/i.test(d.xLabel), sub = i => i ? String.fromCharCode(0x2080 + i) : '';
+  let svg = `<svg viewBox="0 0 340 292" role="img" aria-label="Diagram" style="width:100%;height:auto;background:#fff;color:#111827;border-radius:12px;font-family:system-ui,sans-serif">` +
+    [1, 2, 3, 4].map(i => line(44, 250 - i * 50, 294, 250 - i * 50, 'stroke="#eef0f4"') + line(44 + i * 55, 25, 44 + i * 55, 250, 'stroke="#eef0f4"')).join('') +
+    `<path d="M44 16V250H304" fill="none" stroke="#111827" stroke-width="1.6"/><path d="M44 8l-4 10h8zM312 250l-10-4v8z" fill="#111827"/>` + say(32, 264, 'O', 'fill="#111827"');
+  crossings(curves).sort((p, q) => p[0] - q[0]).forEach((p, i) => {
+    const px = x(p[0]), py = y(p[1]), dash = 'stroke="#6b7280" stroke-dasharray="4 4"';
+    svg += line(44, py, px, py, dash) + line(px, py, px, 250, dash) + `<circle cx="${px}" cy="${py}" r="4" fill="#111827"/>` + say(px, py - 14, 'E' + sub(i), 'fill="#111827" font-weight="700" text-anchor="middle" stroke="#fff" stroke-width="4" paint-order="stroke"') +
+      (price ? say(38, py + 4, 'P' + sub(i), 'fill="#111827" text-anchor="end"') : '') + (qty ? say(px, 265, 'Q' + sub(i), 'fill="#111827" text-anchor="middle"') : '');
+  });
+  curves.forEach((c, i) => {
+    const pts = c.points.map(p => `${x(p[0])},${y(p[1])}`), last = c.points[c.points.length - 1];
+    svg += `<polyline fill="none" stroke="${COLOURS[i % 4]}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="${pts.join(' ')}"/>` +
+      say(x(last[0]) + 5, y(last[1]) + 4, esc(shortName(c.label, i)), `fill="${COLOURS[i % 4]}" font-weight="700"`);
+  });
+  /* A shifted curve (D to D1) gets an arrow from the old line to the new one. */
+  curves.forEach((c, i) => curves.slice(i + 1).forEach((n, j) => {
+    const a = c.points, b = n.points, old = shortName(c.label, i), neu = shortName(n.label, i + 1 + j);
+    if (neu.replace(/[1₁'′]$/, '') !== old || neu === old) return;
+    const mid = (pt, f) => pt[0][1] + (pt[pt.length - 1][1] - pt[0][1]) * f, atY = (pt, v) => pt[0][0] + (v - pt[0][1]) / (pt[pt.length - 1][1] - pt[0][1]) * (pt[pt.length - 1][0] - pt[0][0]);
+    const v = (mid(a, 0.18) + mid(b, 0.18)) / 2, from = x(atY(a, v)) + 6, to = x(atY(b, v)) - 6, way = to > from ? -1 : 1;
+    if (isFinite(from) && isFinite(to) && Math.abs(to - from) > 8) svg += line(from, y(v), to, y(v), `stroke="${COLOURS[(i + 1 + j) % 4]}" stroke-width="2"`) + `<path d="M${to} ${y(v)}l${way * 8}-4v8z" fill="${COLOURS[(i + 1 + j) % 4]}"/>`;
+  }));
+  svg += say(169, 286, esc(d.xLabel), 'fill="#111827" text-anchor="middle" font-weight="600"') + `<text transform="translate(13 137) rotate(-90)" fill="#111827" font-size="13" font-weight="600" text-anchor="middle">${esc(d.yLabel)}</text></svg>`;
+  return svg + `<p class="sub">${curves.map((c, i) => `<span style="color:${COLOURS[i % 4]}">●</span> ${esc(c.label)}`).join(' &nbsp; ')}</p>`;
 };
 window.cgNewDoubt = keep => { Object.assign(doubt, { id: '', already: false, error: '', qid: '', about: '', ai: '', asked: '', diagram: null, dailyLimit: null }, keep ? {} : { topic: '', question: '' }); render(false); };
 const aboutQ = () => arg === 'about' ? doubt.qid : ''; // a general doubt never carries an old question
