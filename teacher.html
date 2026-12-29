@@ -938,7 +938,10 @@ function install(roleText, shell) {
   const sync = CGNet.telegram({ isRoot, back: () => back(), retheme: () => { setThemeWas(theme); render(false); } });
   const drawn = render;
   render = function (top) { drawn(top); sync(); };
-  CGNet.lifecycle({ clear: () => cache.clear(), redraw: () => render(false) });
+  /* A sign-in refusal drops everything read but keeps the refusals (they hold no data). Emptying those too let one
+   * refused read wipe another, and both were asked again without end. */
+  const dropRead = () => { for (const [k, v] of [...cache]) if (!(v.err && v.err.auth)) cache.delete(k); };
+  CGNet.lifecycle({ clear: why => why === 'hidden' ? cache.clear() : dropRead(), redraw: () => render(false) });
 }
 
 /* A button in the owner's Telegram message opens one screen. Only a real screen of this app is accepted; the server still checks every read. */
