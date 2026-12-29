@@ -1144,7 +1144,7 @@ const LEVELS = ['Subject', 'ChapterName', 'Topic'];
 /* SAU-005: class teaching comes from the class records. It never says anything about the student's own learning. */
 const taughtText = id => {
   const c = later('coverage', 'getMyClassCoverage'), t = c.v && (c.v.topics || {})[String(id || '').trim()];
-  return !c.v ? c.wait : !t ? 'Not recorded yet' : (t.status === 'Taught' ? 'Yes, last on ' : 'Partly, last on ') + when(t.lastDate);
+  return !c.v ? c.wait : !t ? 'Not recorded yet' : (t.status === 'Taught' ? 'Yes' : 'Partly') + (t.lastDate ? ', last on ' + when(t.lastDate) : '');
 };
 const bookOf = x => String(x.Part || '').trim();
 function syllabus(head, draw) {
