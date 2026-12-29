@@ -1184,7 +1184,7 @@ function branch(depth, kind, key, next, icon) {
 
 /* The syllabus may end at the topic (owner, 24 Dec 2026): then the topic page itself holds what a subtopic page would. */
 const flatTopic = items => items.length === 1 && !String(items[0].Subtopic || '').trim();
-const taughtCard = x => card((bookOf(x) ? kv('Book', esc(bookOf(x))) : '') + kv('Taught in class', taughtText(x.Canonical_Topic_ID)) + kv('Syllabus ID', txt(x.Canonical_Topic_ID))) + note('This is what was taught in class, not your own learning. Your learning is in Progress.');
+const taughtCard = x => card((bookOf(x) ? kv('Book', esc(bookOf(x))) : '') + kv('Taught in class', taughtText(x.Canonical_Topic_ID)) + '') + note('This is what was taught in class, not your own learning. Your learning is in Progress.');
 const leafButtons = x => buttons(btn('All study resources', "openPage('resourceList')", 'secondary'), reportBtn('Report a problem', `Topic: ${x.Subtopic || x.Topic} (${x.Canonical_Topic_ID})`));
 
 const catalogue = r => [
@@ -1500,8 +1500,20 @@ function practiceDue() {
   return (r && r.due || []).map(x => note(`Practice of ${when(x.date)}: ${txt(x.left)} question${x.left === 1 ? '' : 's'} left. Answer by ${byTime(x.answerBy)}${x.afterLeave ? ' (extended because of your leave)' : ''}.`)).join('');
 }
 /* BP-N1: one next thing, chosen by the server from the student's own work. BP-F6: the first 14 days. */
-const NOW = { EXIT_CHECK: ['Three questions on today’s class', "openPage('exitCheck')"], DPP: ['Finish your daily practice', "go('practice')"], RETEST_DUE: ['Take your retest', "openPage('recovery')"],
+const NOW = { EXIT_CHECK: ['Three questions on today’s class', "openPage('exitCheck')"], DPP: ['Finish your daily practice', "go('practice')"], RETEST_DUE: ['Take your retest', 'cgStartRetest()'],
   REVISION: ['Try a question you got wrong', "openPage('revision')"], RECOVERY: ['Recover a missed topic', "openPage('recovery')"] };
+/* The test for the topic named on Home, else the first one open today. If none opens, the recovery list stays on screen. */
+window.cgStartRetest = async () => {
+  const name = ((((cache.get('day') || {}).value || {}).now) || {}).title;
+  openPage('recovery');
+  let list; try { list = await call('getStudentRecoveryStatus'); } catch (e) { return; } // the recovery screen says why
+  if (page !== 'recovery' || !Array.isArray(list)) return;
+  cache.set('recovery', { value: list, at: Date.now() });
+  const open = x => x.status === 'RETEST_ASSIGNED' && String(x.nextRetestDue || '') <= indiaToday();
+  let i = list.findIndex(x => open(x) && (x.topic || x.subtopicKey) === name); if (i < 0) i = list.findIndex(open);
+  if (i < 0) return render(false);
+  openPage('recoveryDetail', String(i)); window.cgRecoveryTest(i);
+};
 function doNow() {
   const d = later('day', 'getMyDay'), n = d.v && d.v.now, w = n && NOW[n.kind];
   if (!d.v && d.wait === 'Loading…') return card('<span class="eyebrow">DO THIS NOW</span><p class="sub">Finding your next step…</p>');
@@ -1551,7 +1563,7 @@ const wired = {
     if (!n) return missing();
     const flat = flatTopic(n.rows);
     return title('TOPIC', esc(n.names[2]), n.names.slice(0, 2).map(esc).join(' · ')) +
-      (flat ? taughtCard(n.rows[0]) : list(...n.rows.map((x, i) => nav('learn', txt(x.Subtopic || x.Topic), txt(x.Canonical_Topic_ID), 'subtopic', `${arg}|${i}`)))) +
+      (flat ? taughtCard(n.rows[0]) : list(...n.rows.map((x, i) => nav('learn', txt(x.Subtopic || x.Topic), '', 'subtopic', `${arg}|${i}`)))) +
       sec('Notes for this topic') + withData('', [RESOURCES], r => topicNotes(2, n.names, rows, r) || note('No material is released for this topic yet.')) + (flat ? leafButtons(n.rows[0]) : '');
   }),
   subtopic: () => syllabus('', rows => {
@@ -1582,10 +1594,11 @@ const wired = {
       (q.forYou ? note('Chosen for you, from a topic you found hard.') : q.oldTopic ? note('Chosen for you, from an older topic, so that you remember it.') : '') +
       card(`<h2>${txt(q.question)}</h2><div style="margin-top:14px">${q.options.map((o, k) =>
         `<button class="option ${quiz.picks[quiz.i] === k ? 'selected' : ''}" aria-pressed="${quiz.picks[quiz.i] === k}" ${graded || quiz.sending ? 'disabled' : ''} onclick="cgPick(${k})"><span class="chip">${'ABCD'[k]}</span>${txt(o)}</button>`).join('')}</div>` +
-        (!graded && quiz.picks[quiz.i] !== null ? `<div class="grid2" role="group" aria-label="How sure are you? Optional.">${[[true, 'I am sure'], [false, 'Not sure']].map(([v, w]) => `<button class="option ${quiz.sure[quiz.i] === v ? 'selected' : ''}" aria-pressed="${quiz.sure[quiz.i] === v}" ${quiz.sending ? 'disabled' : ''} onclick="cgSure(${v})">${w}</button>`).join('')}</div>` : '') +
-        (graded ? '<p class="sub" role="status">Saved by the server. This answer is locked.</p>' : '')) +
+        (graded ? '<p class="sub" role="status">Saved. This answer is locked.</p>' : '')) +
+      `<div style="position:sticky;bottom:0;z-index:1;background:var(--bg);padding:2px 0 8px">` +
+        (!graded && quiz.picks[quiz.i] !== null ? `<div class="grid2" role="group" aria-label="How sure are you? Optional.">${[[true, 'I am sure'], [false, 'Not sure']].map(([v, w]) => `<button style="margin:3px 0;min-height:44px;padding:9px 13px" class="option ${quiz.sure[quiz.i] === v ? 'selected' : ''}" aria-pressed="${quiz.sure[quiz.i] === v}" ${quiz.sending ? 'disabled' : ''} onclick="cgSure(${v})">${w}</button>`).join('')}</div>` : '') +
       `<div class="grid2">${btn('Previous', 'cgStep(-1)', 'secondary', quiz.i === 0 || quiz.sending)}${quiz.i < quiz.items.length - 1 ? btn('Next', 'cgStep(1)', 'primary', quiz.sending)
-        : btn(quiz.sending ? 'Submitting…' : 'Submit answers', 'cgSubmit()', 'primary', quiz.sending)}</div>` +
+        : btn(quiz.sending ? 'Submitting…' : 'Submit answers', 'cgSubmit()', 'primary', quiz.sending)}</div></div>` +
       (quiz.confirm ? card(`<p role="alert">${open} unanswered. Blank questions are not submitted.</p>`) +
         buttons(btn('Submit answered only', 'cgConfirm()'), btn('Review blank questions', 'cgReview()', 'secondary')) : '') +
       (quiz.error ? `<p class="note" role="alert">Not confirmed: ${esc(quiz.error)} Your choices are kept. Submitting again cannot record a second attempt.</p>` +
@@ -1595,7 +1608,7 @@ const wired = {
   result: () => {
     if (!quiz || !quiz.results.some(Boolean)) return noAttempt();
     const done = quiz.results.map((r, i) => [r, i]).filter(x => x[0]), open = quiz.items.length - done.length;
-    return title('ATTEMPT RESULT', `${done.filter(x => x[0].isCorrect).length} of ${done.length} correct`, 'Graded by the server') +
+    return title('ATTEMPT RESULT', `${done.filter(x => x[0].isCorrect).length} of ${done.length} correct`, '') +
       (open ? note(`${open} not submitted.`) : '') + recoveryTotal(done, open) +
       list(...done.map(([r, i]) => row(r.isCorrect ? 'practice' : 'help', txt(quiz.items[i].question), r.duplicateIgnored ? 'Answered earlier · first attempt counts' : !r.isCorrect && quiz.sure[i] === true ? 'You were sure. Read this one first.' : r.isCorrect && quiz.sure[i] === false ? 'Right, but you were not sure. Read why.' : 'Review explanation',
         `openPage('explanation','${i}')`, chip(r.isCorrect ? 'Correct' : 'Wrong', r.isCorrect ? 'good' : 'warn')))) +
@@ -1610,8 +1623,9 @@ const wired = {
     // A repeat submission is not recorded: show the answer the server holds, not the new pick.
     const mine = r.duplicateIgnored ? Number(r.firstSelectedIndex === '' || r.firstSelectedIndex === null ? NaN : r.firstSelectedIndex) : quiz.picks[i];
     return title('ANSWER REVIEW', `Question ${i + 1}`, r.duplicateIgnored ? 'Answered earlier · first attempt counts' : '') +
-      card(`<h2>${txt(q.question)}</h2>${q.options.map((o, k) => kv(letter(k), txt(o))).join('')}`) +
-      card(`<p><b>Correct answer: ${letter(r.correctOptionIndex)}</b></p><p>Your answer: ${letter(mine)}</p><p>${txt(r.explanation, 'No explanation was provided.')}</p>` +
+      card(`<h2>${txt(q.question)}</h2>${q.options.map((o, k) => { const right = k === r.correctOptionIndex, chosen = k === mine;
+        return `<div class="option ${right ? 'correct' : chosen ? 'wrong' : ''}"><span class="chip">${letter(k)}</span><span>${txt(o)}${right ? `<br><b>✓ Correct answer${chosen ? ' · your answer' : ''}</b>` : chosen ? '<br><b>✗ Your answer</b>' : ''}</span></div>`; }).join('')}`) +
+      card(`<p><b>Correct answer: ${letter(r.correctOptionIndex)} · ${txt(q.options[r.correctOptionIndex], '—')}</b></p><p>Your answer: ${letter(mine)} · ${txt(q.options[mine], '—')}</p><p>${txt(r.explanation, 'No explanation was provided.')}</p>` +
         (r.trapAlert ? `<p class="sub">${txt(r.trapAlert)}</p>` : '')) +
       (() => { const h = (load('hindi:' + q.qid, 'getMyHindiNote', { qid: q.qid }) || {}).value; return h && h.text ? `<details class="card"><summary>हिंदी में समझें</summary><p lang="hi">${txt(h.text)}</p></details>` : ''; })() +
       buttons(btn('Ask a teacher about this', `cgAskAbout(${i})`), reportBtn('Report this question', `Question: ${q.qid}`));
@@ -1633,8 +1647,8 @@ const wired = {
     card(`<div class="row"><div class="avatar">${esc(String(s.Student_Name || '?').trim().charAt(0).toUpperCase())}</div><div class="grow"><h2>${txt(s.Student_Name)}</h2><p class="sub">${txt(s.Roll_No)} · Class ${txt(s.Class)} ${txt(s.Board)}</p>${s.Status ? chip(txt(s.Status), /^active$/i.test(String(s.Status)) ? 'good' : 'warn') : ''}</div></div>`) +
     list(nav('profile', 'Enrollment & identity', 'Verified class and board', 'identity'),
       nav('wallet', 'Fees & receipts', 'Read-only records', 'fees'),
-      nav('coin', 'CG Coins & referral', 'Individual ledger', 'wallet'),
-      nav('shield', 'Resource access', 'As reported by the server', 'access'),
+      nav('coin', 'CG Coins & referral', 'Your coin record', 'wallet'),
+      nav('shield', 'Resource access', 'What your account can open', 'access'),
       nav('chat', 'Help & settings', 'Support, appearance and privacy', 'accountSettings'))),
   identity: () => asStudent(title('VERIFIED PROFILE', 'Enrollment history', 'Class and Board are read-only'), s => card(
     kv('Roll number', txt(s.Roll_No)) + kv('Name', txt(s.Student_Name)) + kv('Class', txt(s.Class)) +
@@ -1643,9 +1657,9 @@ const wired = {
       ? r.enrollments.map(e => card(`<h3>${txt(e.session)}</h3>` + kv('Class and Board', `${txt(e.classLevel)} · ${txt(e.board)}`) + kv('Batch', txt(e.batchId)) +
         kv('Period', `${when(e.from)} to ${e.to ? when(e.to) : 'date'}`) + kv('Status', txt(e.status)))).join('')
       : note('No enrolment periods recorded.')) +
-    buttons(btn('Request identity correction / rebind', "openPage('newTicket')"))),
+    buttons(btn('Ask to correct my details', "openPage('newTicket')"))),
   accountRecords: () => title('PROFILE', 'Fees & coins') + list(
-    nav('wallet', 'Fees', 'Read-only ledger', 'fees'), nav('coin', 'CG Coins & referral', 'Your ledger', 'wallet')),
+    nav('wallet', 'Fees', 'Your fee record', 'fees'), nav('coin', 'CG Coins & referral', 'Your coin record', 'wallet')),
   notices: () => asStudent(title('INSTITUTE', 'Notices'), s => withData('', [NOTICES(s.Class)], r => {
     const items = r.notices || [], past = r.past || [];
     return (items.length ? list(...items.map((n, i) => nav('bell', txt(n.title), (isNewNotice(n) ? 'New · ' : n.read === false && !openedNotices.has(String(n.id)) ? 'Not opened · ' : '') + when(n.startDate), 'notice', i)))
@@ -1662,11 +1676,11 @@ const wired = {
     return title('NOTICE', txt(n.title), when(n.startDate)) + card(`<p>${txt(n.body, '')}</p>`) +
       (Object.prototype.hasOwnProperty.call(NOTICE_OPENS, n.opens) ? buttons(btn('Open ' + NOTICE_OPENS[n.opens], `openPage('${n.opens}')`)) : '');
   })),
-  fees: () => withData(title('FINANCE', 'Fees', 'Read-only · no payment action'), [['fees', 'getStudentFeeLedger']], f => {
-    if (!f.hasLedgerRows) return none('No fee ledger yet', 'No fee entries are recorded for you. Ask the office for your balance.');
+  fees: () => withData(title('FINANCE', 'Fees', 'For viewing only · no payment here'), [['fees', 'getStudentFeeLedger']], f => {
+    if (!f.hasLedgerRows) return none('No fee record yet', 'No fee entries are recorded for you. Ask the office for your balance.');
     const d = f.pendingDues || {};
     const dues = d.known ? card(kv('Pending', d.isPending ? rupees(d.amount) : 'Nothing pending') + (d.isPending ? kv('Due date', when(d.dueDate)) : ''))
-      : note('Pending dues are not confirmed by the ledger. Ask the office.');
+      : note('Pending dues are not confirmed yet. Ask the office.');
     return dues + (f.ledger || []).map(r => card(Object.entries(r).filter(([, v]) => v !== '' && v !== null)
       .map(([k, v]) => kv(esc(k.replace(/_/g, ' ')), txt(typeof v === 'object' ? JSON.stringify(v) : v))).join(''))).join('');
   }),
@@ -1682,7 +1696,7 @@ const wired = {
     const keep = h.filter(x => coinKind === 'All' || COIN_KINDS[coinKind].includes(x.type));
     return filters(['All', ...Object.keys(COIN_KINDS)], coinKind, 'cgWalletFilter') +
       (keep.length ? card(keep.map(x => { const n = Number(x.coins); return `<div class="ledger"><div class="split"><h3>${txt(x.type)} · ${when(x.date)}</h3><b class="money ${n > 0 ? 'positive' : 'negative'}">${n > 0 ? '+' : ''}${txt(x.coins)}</b></div>` +
-        `<div class="split tiny"><span>${x.ref ? txt(x.ref) : ''}</span><span>${x.balanceAfter === undefined || x.balanceAfter === '' ? '' : 'Balance ' + txt(x.balanceAfter)}</span></div></div>`; }).join('')) : none('No matching activity', 'Choose another history filter.'));
+        `<div class="split tiny"><span>${x.ref && !/^CTX-/.test(x.ref) ? txt(x.ref) : ''}</span><span>${x.balanceAfter === undefined || x.balanceAfter === '' ? '' : 'Balance ' + txt(x.balanceAfter)}</span></div></div>`; }).join('')) : none('No matching activity', 'Choose another history filter.'));
   }),
   referral: () => withData(title('REFER & EARN', 'Invite a learner', 'Reward conditions and your own referral history'), [['coins', 'getReferralStatus']], r => {
     const p = r.pendingReferrals || [], w = r.wallet || {}, t = r.rewardsOn === true && r.terms, rs = coins => rupees(coins * w.coinValueRs);
@@ -1763,11 +1777,12 @@ const wired = {
       (x.id ? buttons(btn('Check your understanding', `openPage('conceptCheck','${Number(arg)}')`, 'secondary')) : '') +
       buttons(reportBtn('Report a problem', `Resource: ${[x.head].concat(x.sub).join(', ')}`));
   }),
-  access: () => asStudent(title('ENTITLEMENTS', 'Your access', 'As reported by the server'), s =>
+  access: () => asStudent(title('ENTITLEMENTS', 'Your access', 'What your account can open'), s =>
     withData('', [['capabilities', 'getCapabilities']], c =>
       card(kv('Enrollment status', txt(s.Status)) + kv('Class and Board', `${txt(s.Class)} · ${txt(s.Board)}`)) +
-      card(kv('Enabled features', txt((c.enabledFeatures || []).join(', '))) + kv('Not enabled', txt((c.gatedFeatures || []).join(', ')))) +
-      note('Fee-based access is checked by the server each time a resource is opened.') +
+      card(Object.entries({ resources: 'Study resources', dpp: 'Daily practice', doubts_typed: 'Ask a doubt' }).filter(([k]) => (c.enabledFeatures || []).includes(k)).map(([, w]) => kv(w, 'On')).join('') +
+        (copyOn() || ((cache.get('copyOn') || {}).value) ? kv('Copy checking', copyOn() ? 'On' : 'Not available') : '')) +
+      note('Fee-based access is checked each time a resource is opened.') +
       buttons(btn('Study resources', "openPage('resourceList')"), btn('Report an access problem', "openPage('newTicket')", 'secondary')))),
   claimPreview: () => title('TELEGRAM ACTIVATION', 'Link your student account', 'Class and Board come from your enrollment') +
     (claim.roll ? card(`<h2>Account linked</h2>${kv('Roll number', esc(claim.roll))}`) + buttons(btn('Open Home', "cgRefresh();go('home')"))
@@ -1779,7 +1794,7 @@ const wired = {
   newTicket: () => {
     const t = ticket, about = aboutLine();
     return title('NEW SUPPORT REQUEST', 'Describe the issue') + (t.id
-      ? card(`<h2>Report received</h2>${kv('Reference', esc(t.id))}<p class="sub">${t.already ? 'This report was already open; no duplicate was created.' : 'Saved by the server.'}</p>`) + buttons(btn('Write another report', 'cgNewReport()', 'secondary'))
+      ? card(`<h2>Report received</h2>${kv('Reference', esc(t.id))}<p class="sub">${t.already ? 'This report was already open; no duplicate was created.' : 'Saved.'}</p>`) + buttons(btn('Write another report', 'cgNewReport()', 'secondary'))
       : (about ? card(kv('About', esc(about)) + buttons(btn('Remove', 'cgReportGeneral()', 'secondary'))) : '') + card(`<label for="cg-issue">What went wrong?</label><textarea id="cg-issue" rows="5" maxlength="1000" oninput="cgDraft(this.value)">${esc(t.draft)}</textarea>` +
         (t.error ? `<p class="note" role="alert">Not confirmed: ${esc(t.error)} Your text is kept. Sending again will not create a duplicate.</p>` : '') +
         buttons(btn(t.sending ? 'Sending…' : 'Send report', 'cgSend()', 'primary', t.sending))));
@@ -1846,7 +1861,7 @@ const entryRow = (x, i) => nav('wallet', `${esc(entryWord(x))} · ${rupees(x.Amo
 /* Held figures are not the same as none recorded: say so. */
 const held = x => !!x.integrity && x.integrity.verified === false && !(x.ledger || []).length;
 const underReview = () => none('Fee record under review', 'Your figures cannot be confirmed right now. Please contact the office.');
-const ledgerScreen = (head, draw) => screen(title('FINANCE', head, 'Read-only · no payment action'), [FEES], f => held(f) ? underReview() : (f.ledger || []).length ? draw(f.ledger) : none('No fee ledger yet', 'No fee entries are recorded for you.'));
+const ledgerScreen = (head, draw) => screen(title('FINANCE', head, 'For viewing only · no payment here'), [FEES], f => held(f) ? underReview() : (f.ledger || []).length ? draw(f.ledger) : none('No fee record yet', 'No fee entries are recorded for you.'));
 const dppPick = r => { const [i, j, more] = String(arg).split('|'); const p = at(r.packages, i), q = p && at(p.questions, j); return q && more === undefined ? { p, q } : null; };
 /* A record with nothing to open: the approved row without the button and chevron. */
 const fact = (ic, h, sub, extra = '') => `<div class="rowitem"><span class="tile">${I(ic)}</span><span class="grow"><h3>${h}</h3><span class="sub">${sub}</span></span>${extra}</div>`;
@@ -1902,9 +1917,9 @@ Object.assign(wired, {
         nav('target', 'Revision', due === null ? 'Questions due' : `${due} question(s) due`, 'revision'), nav('help', 'Missed class recovery', 'Absences', 'recovery'),
         nav('bell', 'Notices', 'From the institute', 'notices'));
   }),
-  learningPlan: () => title('LEARN', 'Your learning plan') + list(nav('refresh', 'Missed classes', 'Your recorded absences', 'recovery'), nav('target', 'Diagnostic & backlog', 'Mid-session backlog', 'diagnostic'), nav('shield', 'Resource access', 'As reported by the server', 'access')),
+  learningPlan: () => title('LEARN', 'Your learning plan') + list(nav('refresh', 'Missed classes', 'Your recorded absences', 'recovery'), nav('target', 'Diagnostic & backlog', 'Topics to catch up', 'diagnostic'), nav('shield', 'Resource access', 'What your account can open', 'access')),
   practiceHistory: () => title('PRACTICE', 'Review and recover') + list(nav('file', 'My notebook', 'Mistakes, notes and favourites', 'notebook'), nav('refresh', 'Missed class recovery', 'Recovery records', 'recovery'), nav('progress', 'Attempt history', 'Results by day', 'attempts')),
-  attempts: screen(title('PRACTICE HISTORY', 'Your attempts', 'Recorded by the server'), [read('attempts', 'getMyAttempts')], r => (r.days || []).length
+  attempts: screen(title('PRACTICE HISTORY', 'Your attempts', ''), [read('attempts', 'getMyAttempts')], r => (r.days || []).length
     ? list(...r.days.map(d => fact('practice', txt(d.date), `${txt(d.correct)} of ${txt(d.total)} correct · ${d.source === 'offline' ? 'Offline test (marks entered by your teacher)' : 'Online'}${Number(d.late) > 0 ? ` · ${txt(d.late)} after the deadline` : ''}`, chip(`${txt(d.correct)}/${txt(d.total)}`, Number(d.correct) === Number(d.total) ? 'good' : 'warn')))) : none('No attempts yet', 'Answered questions appear here.')),
   revision: screen(title('TARGETED REVISION', 'Focus on weak topics', 'From your recorded revision queue'), [read('revision', 'getMyRevision')], r => (r.items || []).length
     ? list(...r.items.map(x => fact('target', txt(x.question), `${txt(x.chapter)} · ${txt(x.topic)} · Next review ${when(x.nextReview)}`, chip(txt(x.status), 'warn')))) : none('Nothing due', 'No revision item is recorded.')),
@@ -1940,18 +1955,18 @@ Object.assign(wired, {
   attendanceDetail: one('ATTENDANCE RECORD', 'Record', ATT, a => at(a.records), x => title('ATTENDANCE RECORD', when(x.date), 'As recorded') +
     card((x.subject ? kv('Subject', txt(x.subject)) : '') + kv('Status', esc(cap(x.status))) + kv('Minutes late', txt(x.minutesLate)) + (x.leftEarlyAt ? kv('Left early', txt(x.leftEarlyAt)) : '') + (x.absenceReason ? kv('Reason', txt(x.absenceReason)) : '') + kv('Topic reference', txt(x.topicKey))) +
     buttons(btn('View recovery', "openPage('recovery')"), reportBtn('Request attendance correction', `Attendance: ${[x.date, x.subject].filter(Boolean).join(', ')}`))),
-  diagnostic: screen(title('ONBOARDING', 'Diagnostic & backlog', 'Mid-session backlog assigned to you'), [RECOVERY], v => {
+  diagnostic: screen(title('CATCH UP', 'Diagnostic & backlog', 'Topics to catch up'), [RECOVERY], v => {
     const rows = (Array.isArray(v) ? v : []).map((x, i) => [x, i]).filter(([x]) => x.source === 'MID_SESSION_BACKLOG');
     return rows.length ? list(...rows.map(([x, i]) => nav('target', txt(x.topic || x.subtopicKey), REC_WORDS[x.status] || txt(x.status), 'recoveryDetail', i))) : none('No backlog assigned', 'No mid-session backlog is recorded for you.');
   }),
   dppArchive: screen(title('ISSUED PRACTICE', 'DPP archive', 'Exact paired question and solution package'), [ARCHIVE], r => (r.packages || []).length
     ? list(...r.packages.map((p, i) => nav('file', `${txt(p.date)} · ${p.kind === 'WRITTEN' ? 'Written' : 'MCQ'}`, `${p.questions.length} question(s)${String(p.packageId).startsWith('PRACTICE_') ? ' · class topic practice' : ''}`, 'dpp', i))) : none('Nothing issued yet', 'Issued papers appear here.')),
-  dpp: one('DAILY PRACTICE PAPER', 'Paper', ARCHIVE, r => at(r.packages), p => title('DAILY PRACTICE PAPER', txt(p.date), txt(p.packageId)) +
+  dpp: one('DAILY PRACTICE PAPER', 'Paper', ARCHIVE, r => at(r.packages), p => title('DAILY PRACTICE PAPER', txt(p.date)) +
     (byTime(p.answerBy) ? note(`Answer by ${byTime(p.answerBy)}. Late answers are accepted and marked late.`) : '') +
     list(...p.questions.map((q, j) => nav('file', txt(q.question), `Question ${j + 1}`, 'dppQuestion', `${arg}|${j}`)))),
   dppQuestion: one('QUESTION PAPER', 'Question', ARCHIVE, dppPick, ({ p, q }) => title('QUESTION PAPER', txt(p.date), txt(q.qid)) +
     card(`<h2>${txt(q.question)}</h2>${(q.options || []).map((o, k) => kv('ABCD'[k], txt(o))).join('')}`) + buttons(...photoButton(p, q), btn('View paired solution', `openPage('solution','${esc(arg)}')`))),
-  solution: one('PRIVATE SOLUTION', 'Solution', ARCHIVE, dppPick, ({ p, q }) => withData(title('PRIVATE SOLUTION', txt(q.qid), 'Released by the server only'),
+  solution: one('PRIVATE SOLUTION', 'Solution', ARCHIVE, dppPick, ({ p, q }) => withData(title('PRIVATE SOLUTION', 'Solution'),
     [[`solution:${p.packageId}:${p.version}:${q.qid}:${p.date}`, 'getPrivateDppSolution', solutionAsk(p, q)]],
     s => note('Assisted mode · No competitive coins') + card(`<p>${txt(s.answerText, 'No written answer text.')}</p>${kv('Marks', txt(s.marksBreakdown))}${s.commonMistakes ? kv('Common mistakes', txt(s.commonMistakes)) : ''}`) + selfCheck(p, q, s) + (s.hasDocument ? buttons(btn('Open solution document', 'cgOpenSolution()')) : ''))),
   noPractice: () => title('TOPIC PRACTICE', 'No issued questions') + none('No issued questions', 'Nothing is issued for this topic.') + buttons(btn('Return to learning library', "go('learn')")),
@@ -1973,8 +1988,7 @@ Object.assign(wired, {
   })),
   appearance: () => title('APPEARANCE', 'Make it yours', 'Theme on this device; the rest on your account') + sec('Theme') + filters(['system', 'light', 'dark'], theme, 'setTheme') + CGPrefs.settingsCard(),
   accountSettings: () => title('PROFILE', 'Help & settings') + list(nav('chat', 'Support centre', 'Questions and corrections', 'support'), nav('settings', 'Appearance & accessibility', 'Theme, text size, language, tips', 'appearance'), nav('shield', 'Privacy & account safety', 'Account facts', 'privacy')),
-  privacy: screen(title('ACCOUNT SAFETY', 'Privacy & security'), [read('capabilities', 'getCapabilities'), PRIVACY], (c, pv) => card(kv('Identity binding', 'Resolved by the server') +
-    kv('Board and class', 'From your enrollment record') + kv('Features not enabled', txt((c.gatedFeatures || []).join(', ')))) +
+  privacy: screen(title('ACCOUNT SAFETY', 'Privacy & security'), [read('capabilities', 'getCapabilities'), PRIVACY], (c, pv) => card(kv('Board and class', 'From your enrollment record')) +
     sec('Privacy notice') + card(kv('Approved notice version', pv.noticeVersion ? esc(pv.noticeVersion) : 'Not yet approved') + kv('Consent recording', pv.captureOpen ? 'Open' : 'Not open yet')) +
     list(nav('file', 'Admission and parent consent form', pv.form ? txt(pv.form.version) : 'Draft, for reading only', 'consentForm')) +
     (pv.minor ? '<div class="notice">You are under 18 (or your date of birth is not recorded). Optional permissions need your parent or guardian, verified by the office.</div>' : '') +
@@ -2003,14 +2017,14 @@ Object.assign(wired, {
     if (!/^\d+$/.test(arg) || !r) return missing();
     const d = dataReq;
     return title('DATA REQUEST', r[1], r[2]) + (d.id && d.type === r[0]
-      ? card(`<h2 role="status">Request received</h2>${kv('Reference', esc(d.id))}<p class="sub">${d.duplicate ? 'A request of this type was already open; no duplicate was created.' : 'Saved by the server. The office will reply.'}</p>`) + buttons(btn('Privacy & security', "openPage('privacy')", 'secondary'))
+      ? card(`<h2 role="status">Request received</h2>${kv('Reference', esc(d.id))}<p class="sub">${d.duplicate ? 'A request of this type was already open; no duplicate was created.' : 'Saved. The office will reply.'}</p>`) + buttons(btn('Privacy & security', "openPage('privacy')", 'secondary'))
       : card(`<label for="cg-right">Details (optional)</label><textarea id="cg-right" rows="5" maxlength="1000" oninput="cgRightDraft(this.value)">${esc(d.draft)}</textarea>` +
         note(r[3]) + (d.error ? `<p class="note" role="alert">Not confirmed: ${esc(d.error)} Your text is kept.</p>` : '') +
         buttons(btn(d.sending ? 'Sending…' : 'Send request', `cgRightSend('${r[0]}')`, 'primary', d.sending))));
   },
   support: screen(title('SUPPORT', 'How can we help?', 'Teacher doubts and account requests') + buttons(btn('Academic doubts', "openPage('doubtHub')"), btn('Report another issue', "openPage('newTicket')", 'secondary')),
     [TICKETS], r => sec('Your requests') + ((r.tickets || []).length
-      ? list(...r.tickets.map((t, i) => nav('chat', txt(t.id), `${when(t.reportedAt)} · ${txt(t.status)}`, 'ticket', i))) : none('No reports yet', 'Your reports appear here.'))),
+      ? list(...r.tickets.map((t, i) => nav('chat', txt(String(t.description || t.category || 'Request').slice(0, 60)), `${when(t.reportedAt)} · ${txt(t.status)}`, 'ticket', i))) : none('No reports yet', 'Your reports appear here.'))),
   ticket: one('REQUEST DETAIL', 'Report', TICKETS, r => at(r.tickets), t => title('REQUEST DETAIL', txt(t.category), txt(t.id)) +
     card(kv('Status', txt(t.status)) + kv('Reported', txt(t.reportedAt)) + `<p>${txt(t.description)}</p>`)),
   doubtHub: () => title('ACADEMIC HELP', 'Doubts & support', 'Ask about an enrolled subject') + list(
@@ -2032,9 +2046,9 @@ Object.assign(wired, {
         `<label class="label" for="doubtQuestion">Question</label><textarea id="doubtQuestion" class="search" rows="4" maxlength="500" placeholder="What are you finding difficult?" oninput="cgDoubtDraft('question',this.value)">${esc(doubt.question)}</textarea>`) +
       (doubt.error ? `<p class="note" role="alert">Not confirmed: ${esc(doubt.error)} Your question is kept. Sending the same text again does not create a duplicate.</p>` : '') +
       buttons(btn(doubt.sending && !doubt.asking ? 'Sending…' : 'Send to teacher', 'cgDoubtSend()', 'primary', doubt.sending), !aboutQ() && myAi() ? btn(doubt.sending && doubt.asking ? 'Writing your answer…' : 'Get answer now', 'cgDoubtSend(true)', 'secondary', doubt.sending) : '') + note('Send to teacher saves your question in the app for your teacher.')),
-  doubtHistory: screen(title('ACADEMIC DOUBTS', 'My questions', 'As recorded by the server'), [DOUBTS], r => buttons(btn('New question', "openPage('doubtCompose')")) + ((r.doubts || []).length
+  doubtHistory: screen(title('ACADEMIC DOUBTS', 'My questions', ''), [DOUBTS], r => buttons(btn('New question', "openPage('doubtCompose')")) + ((r.doubts || []).length
     ? list(...r.doubts.map((d, i) => row('chat', txt(d.subject), txt(d.question), `openPage('doubtDetail','${i}')`, chip(doubtState(d), d.teacherReply ? 'good' : 'warn')))) : none('No questions yet', 'Questions you send to your teacher appear here.'))),
-  doubtDetail: one('ACADEMIC QUESTION', 'Question', DOUBTS, r => at(r.doubts), d => title('ACADEMIC QUESTION', txt(d.subject), txt(d.id)) +
+  doubtDetail: one('ACADEMIC QUESTION', 'Question', DOUBTS, r => at(r.doubts), d => title('ACADEMIC QUESTION', txt(d.subject)) +
     card(kv('Status', doubtState(d)) + kv('Asked', txt(niceDate(d.askedAt))) + (d.aboutQuestion ? kv('About this question', esc(d.aboutQuestion)) : '') + `<p>${txt(d.question)}</p>`) +
     (d.teacherReply ? sec('Teacher reply') + card(`<p>${esc(d.teacherReply)}</p>${kv('Replied', txt(niceDate(d.repliedAt)))}`) : note('No reply yet.')) +
     buttons(btn('My questions', "openPage('doubtHistory')", 'secondary')),
@@ -2049,23 +2063,23 @@ Object.assign(wired, {
     const p = at(a.packages);
     if (!p || p.kind !== 'WRITTEN') return missing();
     const m = markFor(e, p);
-    return title('HOMEWORK', `Written set · ${txt(p.date)}`, txt(p.packageId)) + card((p.handedIn === undefined ? '' : kv('Your copy', p.handedIn ? 'Handed in' : 'Not handed in')) + kv('Marks', m ? score(m) : 'Not marked yet') + (m ? kv('Marked on', when(m.date)) : '')) +
+    return title('HOMEWORK', `Written set · ${txt(p.date)}`) + card((p.handedIn === undefined ? '' : kv('Your copy', p.handedIn ? 'Handed in' : 'Not handed in')) + kv('Marks', m ? score(m) : 'Not marked yet') + (m ? kv('Marked on', when(m.date)) : '')) +
       list(...p.questions.map((q, j) => nav('file', txt(q.question), `Question ${j + 1}`, 'dppQuestion', `${arg}|${j}`))) +
       note(copyOn() ? 'Open a question to send a photo of your answer for checking.' : 'Online submission is not recorded here. Hand your work to your teacher.') + buttons(btn('Ask about this assignment', "openPage('doubtCompose')", 'secondary'));
   }),
-  fees: screen(title('FINANCE', 'Fees & receipts', 'Read-only · no payment action'), [FEES], f => {
+  fees: screen(title('FINANCE', 'Fees & receipts', 'For viewing only · no payment here'), [FEES], f => {
     if (held(f)) return underReview();
-    if (!f.hasLedgerRows) return none('No fee ledger yet', 'No fee entries are recorded for you. Ask the office for your balance.');
+    if (!f.hasLedgerRows) return none('No fee record yet', 'No fee entries are recorded for you. Ask the office for your balance.');
     const d = f.pendingDues || {}, bills = f.bills || [], l = f.ledger || [];
     const undone = new Set(l.filter(isUndo).map(x => x.Ref_Entry));
     const paid = l.map((x, i) => ({ x, i })).filter(e => isPayment(e.x) && !undone.has(e.x.Entry_ID))
       .sort((a, b) => String(b.x.Timestamp).localeCompare(String(a.x.Timestamp)))[0];
     return (d.known ? card(`<div class="eyebrow">OUTSTANDING</div><div class="big">${d.isPending ? rupees(d.amount) : 'Nothing pending'}</div>` +
-      (d.isPending ? `<p class="sub">Due ${when(d.dueDate)}</p>` : ''), 'hero') : note('Pending dues are not confirmed by the ledger. Ask the office.')) +
-      gridMenu(['file', 'Payment history', "openPage('feeHistory')"], ['calendar', 'Monthly allocation', "openPage('feeMonths')"],
-        ['wallet', 'Reconciliation', "openPage('feeTotals')"], ['file', 'Prior sessions', "openPage('pastFees')"]) +
+      (d.isPending ? `<p class="sub">Due ${when(d.dueDate)}</p>` : ''), 'hero') : note('Pending dues are not confirmed yet. Ask the office.')) +
+      gridMenu(['file', 'Payment history', "openPage('feeHistory')"], ['calendar', 'By month', "openPage('feeMonths')"],
+        ['wallet', 'Totals', "openPage('feeTotals')"], ['file', 'Prior sessions', "openPage('pastFees')"]) +
       (bills.length ? sec('Your bills') + card(bills.map(b => kv(`${esc(b.name)} · ${when(b.dueDate)}`, `${b.amountINR < 0 ? '− ' : ''}${rupees(Math.abs(b.amountINR))}` + (b.amountINR > 0 ? (b.unpaidINR > 0 ? ` · ${rupees(b.unpaidINR)} to pay` : ' · paid') : ''))).join('')) : '') +
-      sec('Latest payment') + (paid ? list(entryRow(paid.x, paid.i)) : note('No current payment in the ledger.')) +
+      sec('Latest payment') + (paid ? list(entryRow(paid.x, paid.i)) : note('No current payment recorded.')) +
       list(nav('chat', 'Report payment issue', 'Correction request', 'newTicket'));
   }),
   feeHistory: ledgerScreen('Payment history', l => {
@@ -2075,7 +2089,7 @@ Object.assign(wired, {
     return filters(kinds, feeKind, 'cgFeeFilter') + (keep.length ? list(...keep.map(e => entryRow(e.x, e.i))) : none('No matching activity', 'Choose another history filter.'));
   }),
   feeMonths: ledgerScreen('Entries by month', l => note('Entries are grouped, not totalled.') + group(l.map((x, i) => ({ x, i, Cycle: x.Cycle })), 'Cycle').map(g => sec(esc(g.name)) + list(...g.items.map(e => entryRow(e.x, e.i)))).join('')),
-  feeTotals: screen(title('FINANCE', 'Session reconciliation', 'Current session · read-only'), [STATEMENT], st => {
+  feeTotals: screen(title('FINANCE', 'This session’s totals', 'Current session · read-only'), [STATEMENT], st => {
     if (held(st)) return underReview();
     const cur = (st.sessions || [])[0];
     const extra = ((st.billing || {}).adjustments || []).map(a => kv(`${cap(String(a.type || '').replace(/_/g, ' ').toLowerCase())} · ${when(a.date)}`, rupees(a.amountINR))).join('') + (st.advanceINR > 0 ? kv('Advance held', rupees(st.advanceINR)) : '') + (st.paymentPromise ? kv('Payment promised by', when(st.paymentPromise.until)) : '');
@@ -2089,17 +2103,17 @@ Object.assign(wired, {
     return prior.length ? list(...prior.map(s => row('file', esc(s.session), `${rupees(s.settledINR)} settled of ${rupees(s.billedINR)} billed`, "openPage('feeHistory')")))
       : none('No earlier session records', 'Previous-session records appear here once the office enrols you in a new session.');
   }),
-  receipt: one('LEDGER ENTRY', 'Entry', FEES, f => at(f.ledger), (x, f) => title('LEDGER ENTRY', esc(entryWord(x)), txt(x.Entry_ID)) + entryCard(x) +
+  receipt: one('FEE ENTRY', 'Entry', FEES, f => at(f.ledger), (x, f) => title('FEE ENTRY', esc(entryWord(x)), txt(x.Entry_ID)) + entryCard(x) +
     (linked => linked.length ? sec('Linked entries') + list(...linked) : '')(f.ledger.map((y, i) => y.Ref_Entry === x.Entry_ID ? entryRow(y, i) : '').filter(Boolean)) +
     ['Replaces', 'Replaced by'].map((t, back) => (l => l.length ? sec(t) + list(...l) : '')(f.ledger.map((y, i) => (back ? replaced(y) === x.Entry_ID : replaced(x) === y.Entry_ID) ? entryRow(y, i) : '').filter(Boolean))).join('') +
-    note('This is a ledger entry, not an official receipt.') + (isPayment(x) ? buttons(btn('Official receipt', `openPage('officialReceipt','${Number(arg)}')`)) : '') + buttons(reportBtn('Report this entry', `Fee entry: ${x.Entry_ID}`))),
+    note('This is a record entry, not an official receipt.') + (isPayment(x) ? buttons(btn('Official receipt', `openPage('officialReceipt','${Number(arg)}')`)) : '') + buttons(reportBtn('Report this entry', `Fee entry: ${x.Entry_ID}`))),
   /* Own receipt only: the server finds it by number for the signed-in student. The frame runs no script. */
   officialReceipt: one('RECEIPT', 'Receipt', FEES, f => at(f.ledger), x => !isPayment(x) ? missing() : withData(title('FINANCE', 'Official receipt', txt(x.Entry_ID)), [['receipt_' + x.Entry_ID, 'getMyFeeReceipt', { receiptId: x.Entry_ID }]], r =>
     `<div class="card"><iframe id="cg-receipt" title="Official receipt" sandbox="allow-modals allow-same-origin" style="width:100%;height:70vh;border:0" srcdoc="${esc(String(r.html || '').replace(/<button[\s\S]*?<\/button>/gi, ''))}"></iframe></div>` +
-    buttons(btn('Print', 'cgPrintReceipt()', 'secondary')) + note('Made by the server from the fee ledger. Opening it changes nothing.'))),
+    buttons(btn('Print', 'cgPrintReceipt()', 'secondary')) + note('Made from your fee record.'))),
   feeAdjustment: one('LINKED ENTRY', 'Entry', FEES, f => at(f.ledger), (x, f) => {
     const o = f.ledger.findIndex(y => y.Entry_ID === x.Ref_Entry);
-    return title('LINKED ENTRY', esc(entryWord(x)), txt(x.Entry_ID)) + entryCard(x) + (o >= 0 ? list(nav('file', 'Linked original', txt(x.Ref_Entry), 'receipt', o)) : note('No linked original is in your ledger.'));
+    return title('LINKED ENTRY', esc(entryWord(x)), txt(x.Entry_ID)) + entryCard(x) + (o >= 0 ? list(nav('file', 'Linked original', txt(x.Ref_Entry), 'receipt', o)) : note('No linked original is in your record.'));
   })
 });
 
@@ -2248,7 +2262,7 @@ const nb = { busy: '', error: '', draft: '', saved: '', qid: '' };
 window.cgNotebookTab = v => { nbTab = v; Object.assign(nb, { error: '', saved: '' }); render(false); };
 const nbFav = (r, qid) => (r.favourites || []).some(f => String(f.qid) === String(qid));
 Object.assign(wired, {
-  notebook: screen(title('NOTEBOOK', 'My notebook', 'Recorded by the server'), [NOTEBOOK], r => {
+  notebook: screen(title('NOTEBOOK', 'My notebook', ''), [NOTEBOOK], r => {
     const counts = `<div class="grid2">${stat('Mistakes', txt(r.mistakesCount, '0'), 'First attempts marked wrong')}${stat('Revision due', txt(r.revisionDueCount, '0'), 'From your revision queue')}</div>`;
     const tabs = filters(['Mistakes', 'Notes', 'Favourites'], nbTab, 'cgNotebookTab');
     let body;
@@ -2337,7 +2351,7 @@ Object.assign(wired, {
     if (check.result) {
       const r = check.result;
       return head + card(`<h2>${r.passed ? 'Passed' : 'Not passed yet'}</h2>` + kv('Score', `${txt(r.score)} of ${txt(r.total)}`) +
-        `<p class="sub" role="status">${r.passed ? 'Saved by the server.' : 'Revise the resource and try again. Answers are not shown.'}</p>`) +
+        `<p class="sub" role="status">${r.passed ? 'Saved.' : 'Revise the resource and try again. Answers are not shown.'}</p>`) +
         buttons(btn('Try again', 'cgCheckReset()', 'secondary'), btn('Back to resource', 'back()'));
     }
     return withData(head, [['concept|' + x.id, 'getMyConceptCheck', { resourceId: x.id }]], c => !(c.questions || []).length
