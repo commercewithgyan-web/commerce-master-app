@@ -462,7 +462,7 @@ const randomKey = () => Array.from(window.crypto.getRandomValues(new Uint8Array(
 const RETRIES = 2, TIMEOUT_RETRIES = 1, RETRY_MS = cfg.retryMs || 1500;
 const READ_MS = cfg.readMs || 25000, WRITE_MS = cfg.writeMs || 40000;
 /* An admission took 31 to 47 seconds and a bill run 25 on genuine Apps Script (25 Dec 2026): these get two minutes. */
-const SLOW_WRITES = ['submitCopy', 'approveCopy', 'runCopyCheck', 'convertToAdmission', 'makeDueFeeBills', 'prepareAdmissionSettings', 'executeYearClose'];
+const SLOW_WRITES = ['askDoubt', 'submitCopy', 'approveCopy', 'runCopyCheck', 'convertToAdmission', 'makeDueFeeBills', 'prepareAdmissionSettings', 'executeYearClose'];
 let onAuthFail = () => {};
 /* Apps Script answers a burst over its per-account limit with an HTML page (HTTP 200) before doPost
  * runs (Phase D, 6 Dec 2026: 23 of 100 simultaneous calls). */
@@ -3782,7 +3782,7 @@ views.O82 = () => {
   if (!ui.onlineTest) return head + empty('Open an online test from Test schedule.') + actions(btn('Open test schedule', "openPage('O70')", 'secondary'));
   return withData(head, [['getOnlineTestStatus', { testId: ui.onlineTest }]], r => { const gone = r.notOpened || [];
     return grid(stat(r.working, 'Working'), stat(r.handedIn, 'Handed in'), stat(gone.length, 'Not opened'), stat(r.released, 'Marked')) + actions(btn('Check again', 'cgRefresh()', 'secondary'), btn('Mark and show results', 'cgOnlineClose()', 'primary', !r.canClose)) +
-      note(r.canClose ? 'Work that was not handed in is marked from the last saved answers.' : 'You can mark it a short time after the test ends.') + (gone.length ? sec('Not opened') + card(`<p>${esc(gone.join(', '))}</p><p class="sub">Record an absent student in Teacher, under test marks.</p>`) : ''); });
+      note(r.canClose ? 'Work that was not handed in is marked from the last saved answers.' : 'You can mark it a short time after the test ends.') + ((r.leftApp || []).length ? sec('Left the app during the test') + card(r.leftApp.map(x => kv(esc(x.rollNo), `${x.times} time${x.times === 1 ? '' : 's'}`)).join('')) : '') + (gone.length ? sec('Not opened') + card(`<p>${esc(gone.join(', '))}</p><p class="sub">Record an absent student in Teacher, under test marks.</p>`) : ''); });
 };
 window.cgOnlineClose = () => write({ title: 'Mark this test and show the results?', body: 'Marks are saved, and each student then sees their own marks and the answers.', action: 'closeOnlineTest', keep: true, payload: { testId: ui.onlineTest },
   done: r => `${r.marked} marked.` + (r.left ? ` ${r.left} left. Press the button again.` : '') + ((r.failed || []).length ? ' Not saved: ' + r.failed.map(f => `${f.rollNo} (${f.error})`).join('; ') + '.' : '') });

@@ -2498,9 +2498,9 @@ window.cgExamOpen = async id => {
   Object.assign(exam, { id, busy: true, error: '' }); render(false);
   try {
     const r = await call('startOnlineTest', { testId: id });
-    Object.assign(exam, { state: r.state, title: r.title || '', questions: r.questions || [], picks: Object.assign({}, r.answers), end: Date.now() + (Number(r.secondsLeft) || 0) * 1000, unsaved: false, due: 0, confirm: false, closing: false });
+    Object.assign(exam, { left: Number(r.left) || 0, mark: r.mark || '', away: false, state: r.state, title: r.title || '', questions: r.questions || [], picks: Object.assign({}, r.answers), end: Date.now() + (Number(r.secondsLeft) || 0) * 1000, unsaved: false, due: 0, confirm: false, closing: false });
     if (exam.state === 'OPEN' && !examTimer) examTimer = setInterval(examTick, 1000);
-    exam.busy = false; openPage('onlineTest', id); return;
+    examLock(exam.state === 'OPEN'); exam.busy = false; openPage('onlineTest', id); return;
   } catch (e) { exam.error = String(CGNet.asError(e).message); }
   exam.busy = false; render(false);
 };
@@ -2513,16 +2513,32 @@ async function examSave(handIn) {
   if (exam.state !== 'OPEN') return;
   const id = exam.id, sent = JSON.stringify(exam.picks); Object.assign(exam, { saving: true, due: 0, busy: handIn }); if (handIn) render(false);
   try {
-    const r = await call('saveOnlineTest', { testId: id, answers: JSON.parse(sent), handIn });
+    const r = await call('saveOnlineTest', { testId: id, answers: JSON.parse(sent), handIn, left: exam.left || 0 });
     if (exam.id !== id) return;
-    exam.error = ''; exam.state = r.state === 'HANDED_IN' ? 'HANDED_IN' : 'OPEN'; exam.unsaved = JSON.stringify(exam.picks) !== sent; if (exam.unsaved) exam.due = Date.now() + 8000;
+    exam.error = ''; exam.state = r.state === 'HANDED_IN' ? 'HANDED_IN' : 'OPEN'; if (exam.state !== 'OPEN') examLock(false); exam.unsaved = JSON.stringify(exam.picks) !== sent; if (exam.unsaved) exam.due = Date.now() + 8000;
   } catch (e) {
     const over = /TEST_TIME_OVER/.test(((e && e.body) || {}).error || '');
-    if (over) exam.state = 'HANDED_IN'; else { exam.error = 'Not saved yet. Your answers are on this screen and are sent again. Keep the app open.'; exam.due = Date.now() + 5000; }
+    if (over) { exam.state = 'HANDED_IN'; examLock(false); } else { exam.error = 'Not saved yet. Your answers are on this screen and are sent again. Keep the app open.'; exam.due = Date.now() + 5000; }
   } finally { exam.saving = false; exam.busy = false; const again = exam.handNext; exam.handNext = false; if (again && exam.state === 'OPEN') examSave(true); else if (page === 'onlineTest') render(false); }
 }
 window.cgExamHand = sure => { if (exam.busy) return; exam.confirm = sure === 0 ? false : !sure; if (sure) { exam.confirm = false; examSave(true); } else render(false); };
 let examTimer = null;
+/* While the test is open: the app stays on it, a swipe or close asks first, and each time the student leaves is counted and saved. */
+const examRunning = () => exam.state === 'OPEN' && !!exam.questions && examLeft() > 0;
+function examLock(on) {
+  swipes(!on);
+  try { const t = window.Telegram.WebApp; on ? t.enableClosingConfirmation() : t.disableClosingConfirmation(); } catch (e) { /* older client or a browser */ }
+}
+function examAway(away) {
+  if (!away) { exam.away = false; return; }
+  if (exam.away || !examRunning()) return;
+  exam.away = true; exam.left = (exam.left || 0) + 1; exam.unsaved = true; examSave(false);
+}
+document.addEventListener('visibilitychange', () => examAway(document.visibilityState === 'hidden'));
+try { const t = window.Telegram.WebApp; t.onEvent('deactivated', () => examAway(true)); t.onEvent('activated', () => examAway(false)); } catch (e) { /* a browser */ }
+{ const openRaw = window.openPage; window.openPage = (r, ...rest) => { if (r !== 'onlineTest' && examRunning()) { notify('Your test is open. Hand it in first.'); return openRaw('onlineTest', exam.id); } return openRaw(r, ...rest); }; }
+/* A screenshot cannot be stopped inside Telegram, so the roll number lies faintly over the questions and answers. */
+const examMark = roll => roll ? `<div aria-hidden="true" style="position:fixed;inset:0;pointer-events:none;overflow:hidden;opacity:.09;font-size:20px;line-height:4;word-spacing:28px;transform:rotate(-24deg) scale(1.5);z-index:50">${(txt(roll) + ' ').repeat(160)}</div>` : '';
 function examTick() {
   if (exam.state !== 'OPEN') { clearInterval(examTimer); examTimer = null; return; }
   const left = examLeft(), el = document.getElementById('cg-exam-clock'); if (el) el.textContent = examClock(left);
@@ -2535,7 +2551,7 @@ Object.assign(wired, {
     if (!exam.questions || exam.id !== arg) return title('ONLINE TEST', 'Online test') + note('Open the test from the Exam centre.') + buttons(btn('Open Exam centre', "openPage('exams')"));
     if (exam.state !== 'OPEN') return title('ONLINE TEST', txt(exam.title)) + card('<h2>Handed in</h2><p class="sub" role="status">Your answers are saved. Marks and answers appear in the Exam centre after your teacher closes the test.</p>') + buttons(btn('Open Exam centre', "cgRefresh();openPage('exams')"));
     const stop = exam.busy || !examLeft(), open = exam.questions.filter(x => !exam.picks[x.no]).length;
-    return title('ONLINE TEST', txt(exam.title), 'No hints during the test') + card(`<div style="display:flex;justify-content:space-between;gap:12px"><b>Time left <span id="cg-exam-clock" role="timer">${examClock(examLeft())}</span></b><span class="sub">${exam.questions.length - open} of ${exam.questions.length} answered</span></div>`) +
+    return examMark(exam.mark) + title('ONLINE TEST', txt(exam.title), 'No hints during the test') + note('Stay on this screen. Each time you leave the app is recorded for your teacher.') + card(`<div style="display:flex;justify-content:space-between;gap:12px"><b>Time left <span id="cg-exam-clock" role="timer">${examClock(examLeft())}</span></b><span class="sub">${exam.questions.length - open} of ${exam.questions.length} answered</span></div>`) +
       exam.questions.map(x => card(`<p class="tiny">Question ${txt(x.no)} · ${txt(x.marks)} mark${x.marks === 1 ? '' : 's'}</p><h2>${txt(x.question)}</h2><div style="margin-top:14px">${['A', 'B', 'C', 'D'].map((k, i) => examOption(k, x.options[i], exam.picks[x.no] === k, exam.picks[x.no] === k ? 'selected' : '', stop ? '' : `cgExamPick(${Number(x.no)},'${k}')`)).join('')}</div>`)).join('') +
       (exam.error ? `<p class="note" role="alert">${esc(exam.error)}</p>` : `<p class="sub" role="status">${exam.unsaved ? 'Saving soon…' : 'All answers are saved.'}</p>`) + (exam.confirm && !stop ? card(`<p role="alert">${open ? `${open} question${open > 1 ? 's are' : ' is'} not answered. ` : ''}You cannot change anything after you hand in.</p>`) + buttons(btn('Hand in now', 'cgExamHand(1)'), btn('Go on with the test', 'cgExamHand(0)', 'secondary'))
         : buttons(btn(exam.busy ? 'Handing in…' : 'Hand in', 'cgExamHand()', 'primary', stop)));
