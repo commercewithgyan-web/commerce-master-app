@@ -1102,6 +1102,10 @@ function withData(head, wants, draw) {
 
 /* Copy checking is offered only while the server says its switch is on; a failed or slow check shows nothing. */
 const copyOn = () => { if (cfg.viewAs) return false; const e = load('copyOn', 'getQuotaInfo'); return !!(e && e.value && e.value.on); };
+/* A written question can be sent for checking as a photo, while the switch is on. */
+let photoFor = null;
+const photoButton = (p, q) => { if (p.kind !== 'WRITTEN' || !copyOn()) return []; photoFor = { packageId: p.packageId, qid: q.qid, question: q.question }; return [btn('Send photo for checking', 'cgCheckPhoto()')]; };
+window.cgCheckPhoto = () => window.cgOpenCopy(photoFor);
 const copyEntry = () => copyOn() ? list(row('file', 'Copy checking', 'Send a photo of your written answer', 'cgOpenCopy()')) : '';
 const BOOT = ['boot', 'getStudentMiniAppBootstrap', { lean: true }];
 /* New: published in the last three days and not opened. The server keeps what was opened; an older server sends no mark, then only this visit counts. */
@@ -1946,7 +1950,7 @@ Object.assign(wired, {
     (byTime(p.answerBy) ? note(`Answer by ${byTime(p.answerBy)}. Late answers are accepted and marked late.`) : '') +
     list(...p.questions.map((q, j) => nav('file', txt(q.question), `Question ${j + 1}`, 'dppQuestion', `${arg}|${j}`)))),
   dppQuestion: one('QUESTION PAPER', 'Question', ARCHIVE, dppPick, ({ p, q }) => title('QUESTION PAPER', txt(p.date), txt(q.qid)) +
-    card(`<h2>${txt(q.question)}</h2>${(q.options || []).map((o, k) => kv('ABCD'[k], txt(o))).join('')}`) + buttons(btn('View paired solution', `openPage('solution','${esc(arg)}')`))),
+    card(`<h2>${txt(q.question)}</h2>${(q.options || []).map((o, k) => kv('ABCD'[k], txt(o))).join('')}`) + buttons(...photoButton(p, q), btn('View paired solution', `openPage('solution','${esc(arg)}')`))),
   solution: one('PRIVATE SOLUTION', 'Solution', ARCHIVE, dppPick, ({ p, q }) => withData(title('PRIVATE SOLUTION', txt(q.qid), 'Released by the server only'),
     [[`solution:${p.packageId}:${p.version}:${q.qid}:${p.date}`, 'getPrivateDppSolution', solutionAsk(p, q)]],
     s => note('Assisted mode · No competitive coins') + card(`<p>${txt(s.answerText, 'No written answer text.')}</p>${kv('Marks', txt(s.marksBreakdown))}${s.commonMistakes ? kv('Common mistakes', txt(s.commonMistakes)) : ''}`) + selfCheck(p, q, s) + (s.hasDocument ? buttons(btn('Open solution document', 'cgOpenSolution()')) : ''))),
@@ -2047,7 +2051,7 @@ Object.assign(wired, {
     const m = markFor(e, p);
     return title('HOMEWORK', `Written set · ${txt(p.date)}`, txt(p.packageId)) + card((p.handedIn === undefined ? '' : kv('Your copy', p.handedIn ? 'Handed in' : 'Not handed in')) + kv('Marks', m ? score(m) : 'Not marked yet') + (m ? kv('Marked on', when(m.date)) : '')) +
       list(...p.questions.map((q, j) => nav('file', txt(q.question), `Question ${j + 1}`, 'dppQuestion', `${arg}|${j}`))) +
-      note('Online submission is not recorded here. Hand your work to your teacher.') + buttons(btn('Ask about this assignment', "openPage('doubtCompose')", 'secondary'));
+      note(copyOn() ? 'Open a question to send a photo of your answer for checking.' : 'Online submission is not recorded here. Hand your work to your teacher.') + buttons(btn('Ask about this assignment', "openPage('doubtCompose')", 'secondary'));
   }),
   fees: screen(title('FINANCE', 'Fees & receipts', 'Read-only · no payment action'), [FEES], f => {
     if (held(f)) return underReview();
@@ -2726,7 +2730,7 @@ if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner
   /* 1. Home of copy checking */
   function studentCopyHomeScreen(data) {
     data = data || {};
-    var head = hTitle('COPY CHECKING', 'Handwritten Copy Check', 'Send photos of your notebook answer. Your answer is checked by a computer AI or by Gyan Sir, and your report comes here.');
+    var head = hTitle('COPY CHECKING', 'Handwritten Copy Check', 'Solve a written practice question in your notebook, then send its photo. Your answer is checked by a computer AI or by Gyan Sir, and your report comes here.');
 
     if (data.loading) {
       return head + hCard('<p class="sub">Loading your Daily Practice Slots and copies...</p>');
@@ -2745,13 +2749,13 @@ if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner
       '<p class="sub">' + (rem > 0
         ? 'Aap abhi apni copy check ke liye bhej sakte ho.'
         : 'Aaj ke slots poore ho gaye. Aapki copy kal subah check ho jayegi.') + '</p>' +
-      hButtons(hActionBtn('Send a copy', { 'cg-action': 'stu-open-send' }, 'primary')) +
+      hButtons(hActionBtn('Choose a practice question', { 'cg-action': 'stu-pick-question' }, 'primary')) +
       '</div>';
 
     var copies = Array.isArray(data.items) ? data.items : (Array.isArray(data.copies) ? data.copies : []);
     var listHtml = hSec('Your copies');
     if (!copies.length) {
-      listHtml += hEmpty('No copies sent yet', 'Tap "Send a copy" above to submit your first handwritten answer.');
+      listHtml += hEmpty('No copies sent yet', 'Open a written practice question and send a photo of your answer.');
     } else {
       var rows = copies.map(function (c) {
         var st = String(c.status || 'QUEUED');
@@ -2774,26 +2778,11 @@ if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner
     data = data || {};
     state = state || {};
     var backBtn = hButtons(hActionBtn('Back', { 'cg-action': 'stu-open-home' }, 'secondary'));
-    var head = hTitle('SEND A COPY', 'Upload Handwritten Pages', 'Up to 8 pages (photos or a document). Clear photos help Gyan Sir check faster.');
-
-    if (data.loading) {
-      return backBtn + head + hCard('<p class="sub">Loading available exams...</p>');
-    }
-
-    var exams = Array.isArray(data.items) ? data.items : (Array.isArray(data.exams) ? data.exams : []);
-    var selectedExamId = String(state.examId || (exams[0] && (exams[0].examId || exams[0].id)) || '');
-
-    var examOptions = exams.length
-      ? exams.map(function (ex) {
-          var eid = String(ex.examId || ex.id || '');
-          var lbl = [ex.title || eid, ex.subject || '', ex.maxMarks ? ex.maxMarks + ' marks' : ''].filter(Boolean).join(' · ');
-          return '<option value="' + safeEsc(eid) + '" ' + (eid === selectedExamId ? 'selected' : '') + '>' + safeEsc(lbl) + '</option>';
-        }).join('')
-      : '<option value="">No active exam available</option>';
+    var question = state.question || {};
+    var head = hTitle('SEND YOUR ANSWER', 'Upload Handwritten Pages', 'Up to 8 pages (photos or a document). Clear photos help Gyan Sir check faster.');
 
     var examCard = hCard(
-      '<label class="label" for="cg-copy-exam">Choose exam</label>' +
-      '<select id="cg-copy-exam" data-cg-change="stu-select-exam">' + examOptions + '</select>' +
+      '<div class="eyebrow">YOUR QUESTION</div><h3>' + safeEsc(question.question || '') + '</h3>' +
       '<div class="notice soft" style="margin-top:10px;margin-bottom:0">Please do not write your phone number or address on the page.</div>'
     );
 
@@ -2860,7 +2849,7 @@ if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner
       : '';
 
     var sendBtn = hButtons(
-      hActionBtn(state.sending ? 'Sending your copy...' : 'Send for checking', { 'cg-action': 'stu-submit-copy' }, 'primary', !!state.sending || !pages.length || !selectedExamId)
+      hActionBtn(state.sending ? 'Sending your copy...' : 'Send for checking', { 'cg-action': 'stu-submit-copy' }, 'primary', !!state.sending || !pages.length || !question.qid)
     );
 
     return backBtn + head + errBanner + okBanner + examCard + timerCard + uploadCard + pageCards + sendBtn;
@@ -2881,6 +2870,8 @@ if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner
     }
 
     var badge = '<div class="hero">' +
+      (report.firstName ? '<h2>Dekho ' + safeEsc(report.firstName) + '</h2>' : '') +
+      (report.question ? '<p class="sub">' + safeEsc(report.question) + '</p>' : '') +
       '<div class="eyebrow">TOTAL MARKS</div>' +
       '<div class="big">' + safeEsc(report.totalMarks != null ? report.totalMarks : 0) + ' / ' + safeEsc(report.maxMarks != null ? report.maxMarks : 0) + '</div>' +
       '<p class="sub">' + (report.manual ? 'Checked by Gyan Sir.' : report.autoReleased ? 'Checked by AI. Kuch galat lage to re-check maango.' : 'Checked with help from AI and approved by Gyan Sir.') + ' Aise hi board exam mein likhna hai!</p>' +
@@ -3110,33 +3101,18 @@ if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner
       );
     }
 
-    function openSend() {
+    /* The photo always belongs to one written practice question, which carries its own marking scheme. */
+    function openSend(question) {
+      if (!question || !question.qid) return openHome();
+      var old = state.sendState.question;
+      if (!old || old.qid !== question.qid || old.packageId !== question.packageId) state.sendState.pages = [];
       state.view = 'send';
+      state.sendState.question = question;
       state.sendState.error = '';
       state.sendState.success = '';
-      state.examsData = { loading: true };
+      state.examsData = {};
       draw();
-      return callFn('listMyExams', {}).then(
-        function (res) {
-          if (!res || !res.ok) {
-            state.examsData = { items: [] };
-            state.sendState.error = (res && res.error) || 'Could not load exams.';
-          } else {
-            var items = (res.data && res.data.items) || [];
-            state.examsData = { items: items };
-            if (!state.sendState.examId && items[0]) {
-              state.sendState.examId = String(items[0].examId || items[0].id || '');
-            }
-          }
-          draw();
-          return state.examsData;
-        },
-        function (err) {
-          state.examsData = { items: [] };
-          state.sendState.error = (err && err.message) || 'Could not load exams.';
-          draw();
-        }
-      );
+      return Promise.resolve(question);
     }
 
     function processPagesForSend() {
@@ -3159,10 +3135,8 @@ if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner
     }
 
     function submitCopyAction() {
-      if (state.sendState.sending || !state.sendState.pages.length || !state.sendState.examId) return Promise.resolve(null);
-      var exam = (state.examsData.items || []).filter(function (e) {
-        return String(e.examId || e.id) === String(state.sendState.examId);
-      })[0] || {};
+      var question = state.sendState.question;
+      if (state.sendState.sending || !state.sendState.pages.length || !question) return Promise.resolve(null);
 
       state.sendState.sending = true;
       state.sendState.error = '';
@@ -3171,8 +3145,8 @@ if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner
       return processPagesForSend().then(function (b64Pages) {
         return new Promise(function (resolve) {
           var started = submitCtrl.submit({
-            examId: state.sendState.examId,
-            subject: exam.subject || '',
+            qid: question.qid,
+            packageId: question.packageId,
             pages: b64Pages,
             testWarnings: Math.min(99, Math.max(0, Number(state.sendState.testWarnings) || 0))
           }, function (err, res) {
@@ -3246,7 +3220,7 @@ if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner
 
     function handleAction(action, ds, el) {
       if (action === 'stu-open-home' || action === 'stu-retry-home') return openHome();
-      if (action === 'stu-open-send') return openSend();
+      if (action === 'stu-pick-question') { if (win.openPage) win.openPage('homework'); return; }
       if (action === 'stu-trigger-cam' && doc) { picking = true; var cam = doc.getElementById('cg-copy-cam'); if (cam) cam.click(); return; }
       if (action === 'stu-trigger-gal' && doc) { picking = true; var gal = doc.getElementById('cg-copy-gal'); if (gal) gal.click(); return; }
       if (action === 'stu-toggle-timer') { if (state.sendState.timerRunning) stopTimer(); else startTimer(); draw(); return; }
@@ -3291,7 +3265,6 @@ if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner
     }
 
     function handleChange(action, ds, el) {
-      if (action === 'stu-select-exam') { state.sendState.examId = el.value; return; }
       if (action === 'stu-timer-min') {
         state.sendState.timerMinutes = Number(el.value) || 0;
         state.sendState.timerSecondsLeft = state.sendState.timerMinutes * 60;
@@ -3360,7 +3333,7 @@ if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner
 
 /* Copy checking: joins the screens above to this app. The box is moved, not redrawn, so a chosen photo or typed remark survives a redraw. */
 (() => {
-  if (!window.cgCopyCall) return;
+  if (typeof window === 'undefined' || !window.cgCopyCall) return;
   const style = document.createElement('style');
   style.textContent = '.cg-copy-controls { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--surface); }.cg-copy-controls select, .cg-copy-controls button { width: auto; min-height: 44px; padding: 6px 10px; }.cg-copy-timer-row { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }.cg-copy-pick-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }.cg-copy-preview-wrap { margin: 8px 0; text-align: center; overflow: hidden; border-radius: 12px; border: 1px solid var(--line); }.cg-copy-thumb { max-width: 100%; max-height: 260px; display: block; margin: auto; object-fit: contain; }.cg-copy-pdf-box { padding: 24px 12px; font-weight: 700; color: var(--muted); }.cg-copy-page-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }.cg-copy-review-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }@media (min-width: 700px) { .cg-copy-review-grid { grid-template-columns: 1fr 1fr; } }';
   document.head.appendChild(style);
@@ -3378,7 +3351,7 @@ if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner
   app.mount(box);
   const slot = () => '<div id="cgCopySlot"></div>';
   pages.copyCheck = slot;
-  window.cgOpenCopy = () => { openPage('copyCheck'); app.openHome(); };
+  window.cgOpenCopy = question => { openPage('copyCheck'); if (question) app.openSend(question); else app.openHome(); };
   const drawn = render;
   render = function (top) { drawn(top); const at = document.getElementById('cgCopySlot'); if (at) { at.appendChild(box); oneBack(); } };
   if (/[?&]open=redpen(&|$)/.test((window.location || {}).search || '')) window.cgOpenCopy(); // from a Red Pen message
