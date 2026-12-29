@@ -1923,7 +1923,7 @@ Object.assign(wired, {
   attempts: screen(title('PRACTICE HISTORY', 'Your attempts', ''), [read('attempts', 'getMyAttempts')], r => (r.days || []).length
     ? list(...r.days.map(d => fact('practice', txt(d.date), `${txt(d.correct)} of ${txt(d.total)} correct · ${d.source === 'offline' ? 'Offline test (marks entered by your teacher)' : 'Online'}${Number(d.late) > 0 ? ` · ${txt(d.late)} after the deadline` : ''}`, chip(`${txt(d.correct)}/${txt(d.total)}`, Number(d.correct) === Number(d.total) ? 'good' : 'warn')))) : none('No attempts yet', 'Answered questions appear here.')),
   revision: screen(title('TARGETED REVISION', 'Focus on weak topics', 'From your recorded revision queue'), [read('revision', 'getMyRevision')], r => (r.items || []).length
-    ? list(...r.items.map(x => fact('target', txt(x.question), `${txt(x.chapter)} · ${txt(x.topic)} · Next review ${when(x.nextReview)}`, chip(txt(x.status), 'warn')))) : none('Nothing due', 'No revision item is recorded.')),
+    ? focusBtn('Answer these now', 'DUE') + list(...r.items.map(x => fact('target', txt(x.question), `${txt(x.chapter)} · ${txt(x.topic)} · Next review ${when(x.nextReview)}`, chip(txt(x.status), 'warn')))) : none('Nothing due', 'No revision item is recorded.')),
   exams: screen(title('ASSESSMENTS', 'Exam centre', 'Recorded test results'), [EXAMS], r => (!r.scheduled ? note('Upcoming tests are not recorded here.') : r.scheduled.length ? sec('Planned tests') +
     list(...r.scheduled.map((x, i) => row('calendar', `${txt(x.testType)} · ${txt(x.subject)}`, `${when(x.date)} · ${txt(x.startTime)}–${txt(x.endTime)}`, `openPage('examDetail','s${i}')`, chip(...testState(x))))) + sec('Results') : note('No test is planned for your batch.')) + ((r.records || []).length
     ? list(...r.records.map((x, i) => row('check', `${txt(x.testType)} · ${txt(x.subject)}`, when(x.date) + (x.corrected ? ' · Corrected' : ''), `openPage('examDetail','${i}')`, chip(score(x))))) : none('No results recorded', 'Marks appear after your teacher records them.')) +
@@ -2418,7 +2418,7 @@ const MISTAKE = { CONCEPT: ['The idea was not clear', 'Read the note of that top
 window.cgFocus = async (kind, id) => {
   if (focus.busy) return; const key = kind + '|' + (id || ''); const from = page; Object.assign(focus, { key, busy: true, error: '' }); render(false);
   let items = null;
-  try { items = issued((await call('getMyFocusSet', { kind, id: id || '' })).questions); if (!items.length) focus.error = kind === 'OLD' ? 'No old topic is due today.' : 'No question is left for this today. Try again tomorrow.'; }
+  try { items = issued((await call('getMyFocusSet', { kind, id: id || '' })).questions); if (!items.length) focus.error = kind === 'OLD' ? 'No old topic is due today.' : kind === 'DUE' ? 'These questions are no longer in the question bank, or were answered today. Ask your teacher.' : 'No question is left for this today. Try again tomorrow.'; }
   catch (e) { focus.error = 'The set did not open. ' + CGNet.asError(e).message; }
   focus.busy = false; if (page !== from) return;
   if (items && items.length) openQuiz(items); else render(false);
