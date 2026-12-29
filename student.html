@@ -2903,6 +2903,8 @@ if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner
         hKv('Daily life example', safeEsc(q.dailyLifeExample || '—')) +
         hKv('Aise nahi, aise likhte', safeEsc(q.aiseNahiAiseLikhte || '—')) +
         hKv('Missing points', safeEsc(q.missingPoints || 'None')) +
+        (q.repeatedMistake ? hKv('Yeh galti phir hui', safeEsc(q.repeatedMistake)) : '') +
+        (q.challenge ? hKv('Agla challenge', safeEsc(q.challenge)) : '') +
         recheckArea
       );
     }).join('');
