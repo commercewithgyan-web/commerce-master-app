@@ -1595,7 +1595,8 @@ const wired = {
       card(`<h2>${txt(q.question)}</h2><div style="margin-top:14px">${q.options.map((o, k) =>
         `<button class="option ${quiz.picks[quiz.i] === k ? 'selected' : ''}" aria-pressed="${quiz.picks[quiz.i] === k}" ${graded || quiz.sending ? 'disabled' : ''} onclick="cgPick(${k})"><span class="chip">${'ABCD'[k]}</span>${txt(o)}</button>`).join('')}</div>` +
         (graded ? '<p class="sub" role="status">Saved. This answer is locked.</p>' : '')) +
-      `<div style="position:sticky;bottom:0;z-index:1;background:var(--bg);padding:2px 0 8px">` +
+      // pinned only once an answer is picked: before that the bar would hide the lower options
+      `<div ${!graded && quiz.picks[quiz.i] !== null ? 'style="position:sticky;bottom:0;z-index:1;background:var(--bg);padding:2px 0 8px"' : ''}>` +
         (!graded && quiz.picks[quiz.i] !== null ? `<div class="grid2" role="group" aria-label="How sure are you? Optional.">${[[true, 'I am sure'], [false, 'Not sure']].map(([v, w]) => `<button style="margin:3px 0;min-height:44px;padding:9px 13px" class="option ${quiz.sure[quiz.i] === v ? 'selected' : ''}" aria-pressed="${quiz.sure[quiz.i] === v}" ${quiz.sending ? 'disabled' : ''} onclick="cgSure(${v})">${w}</button>`).join('')}</div>` : '') +
       `<div class="grid2">${btn('Previous', 'cgStep(-1)', 'secondary', quiz.i === 0 || quiz.sending)}${quiz.i < quiz.items.length - 1 ? btn('Next', 'cgStep(1)', 'primary', quiz.sending)
         : btn(quiz.sending ? 'Submitting…' : 'Submit answers', 'cgSubmit()', 'primary', quiz.sending)}</div></div>` +
