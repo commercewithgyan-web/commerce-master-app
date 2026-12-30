@@ -1344,7 +1344,7 @@ views.O01 = () => withData(heading('Admissions', 'Inquiry → demo → enrollmen
       card((crm.legacy || []).slice(0, 50).map(x => kv(`${str(x.Student_Name)}${x.Class ? ' · Class ' + str(x.Class) : ''}`, [x.Phone_Masked, x.Status, x.Notes].filter(Boolean).map(str).join(' · ') || '—')).join('')) : ''), sec('New admissions') + list(row('chat', 'Telegram activation', 'Claim codes', "openPage('O08')"), row('check', 'First 14 days', 'New students who are stuck', "openPage('O91')"), row('users', 'Admission insight', 'Which source brings admissions', "openPage('O90')")) +
     sec('Students') + list(row('users', 'Batches and enrollment', 'Capacity, transfer, lifecycle', "openPage('O09')"), row('file', 'Enrollment and lifecycle', 'Promotion, completion, withdrawal review', "openPage('O10')"), row('book', 'Subjects of a student', 'Change them from a date', "openPage('O87')"), row('clock', 'Joined mid-session', 'Work for topics taught before joining', "openPage('O72')"), row('alert', 'Suspend or restore', 'Close the app for one student', "openPage('O78')")) +
     sec('Year and staff') + list(row('chat', 'Class 12 renewal', 'Who continues after Class 11', "openPage('O92')"), row('calendar', 'Year close', 'Once a year, with a preview first', "openPage('O84')"), row('users', 'Assistant access', 'Limit an assistant to batches and dates', "openPage('O101')")) +
-    sec('Access lifecycle') + list(row('calendar', 'App trial', 'Review request only', "openPage('O30')")));
+    sec('Access lifecycle') + list(row('calendar', 'App trial', 'Review request only', "openPage('O30')"), row('settings', 'Plans and features', 'Plans A to D, and what each one can use', "openPage('O120')"), row('users', 'One student’s features', 'Choose a plan, or switch a feature', "openPage('O121')")));
 });
 
 /* Stage 01 C8: edit reuses the approved New-inquiry form. Only approved editable fields; the
@@ -1698,6 +1698,32 @@ window.cgWithdraw = () => {
   if (isNaN(due) || isNaN(adv)) return refuse('Enter both amounts as rupees (0 is allowed).');
   propose({ type: 'WITHDRAWAL_REVIEW', rollNo: ui.roll, enrollmentId: val('wdEnrollment'), assessedDueINR: due, advanceINR: adv, disposition: val('wdMode'), evidenceRef: val('wdRef'), reason: val('wdReason') }, 'Send settlement for review?');
 };
+
+/* ---- UI-STEP10: plans A to D and feature switches. Everything is on until the owner changes it. ---- */
+Object.assign(SCREENS, { O120: ['Admissions', 'Plans and features', 'What each plan can use', 'getAccessPlans; saveAccessPlan', 'Access_Plans'],
+  O121: ['Admissions', 'One student’s features', 'Plan and switches for one student', 'getAccessPlans; saveStudentAccess', 'Access_Plans'] });
+const PLANS = () => ['getAccessPlans', {}];
+views.O120 = () => withData(heading('Plans and features', 'Choose a plan, then what it can use'), [PLANS()], d => {
+  ui.access = d;
+  const key = q('planKey', 'A'), plan = d.plans.find(p => p.plan === key) || d.plans[0], count = k => d.students.filter(s => s.plan === k).length;
+  return card(pick('planKey', 'Plan', d.plans.map(p => [p.plan, `${p.name} · ${count(p.plan)} student${count(p.plan) === 1 ? '' : 's'}`]), 'A', 'render(false)') +
+    input('planName_' + key, 'Plan name', 'text', 'maxlength="30"', plan.name)) +
+    sec('Features in this plan') + card(d.features.map(f => pick(`pf_${key}_${f.id}`, f.name, [['on', 'On'], ['off', 'Off']], plan.off.includes(f.id) ? 'off' : 'on')).join('')) +
+    actions(btn('Save this plan', 'cgSavePlanAccess()')) + note('A student with no plan has every feature. A change reaches the app at the next opening.');
+});
+window.cgSavePlanAccess = () => { const d = ui.access, key = q('planKey', 'A'); if (!d) return;
+  const off = d.features.filter(f => val(`pf_${key}_${f.id}`) === 'off').map(f => f.id), name = val('planName_' + key);
+  write({ title: `Save ${name || 'Plan ' + key}?`, body: off.length ? `${off.length} feature${off.length === 1 ? ' is' : 's are'} off for every student on this plan.` : 'Every feature is on.', action: 'saveAccessPlan', payload: { plan: key, name, off }, done: () => 'Plan saved.' }); };
+views.O121 = () => onStudent('One student’s features', 'A plan, and switches that are only for this student', [PLANS], (s, crm, d) => {
+  ui.access = d;
+  const roll = str(s.Roll_No), own = d.students.find(x => x.rollNo === roll) || { plan: '', on: [], off: [] };
+  return card(pick('sp_' + roll, 'Plan', [['', 'No plan · everything on'], ...d.plans.map(p => [p.plan, p.name])], own.plan)) +
+    sec('Only for this student') + card(d.features.map(f => pick(`sf_${roll}_${f.id}`, f.name, [['', 'As the plan says'], ['on', 'Always on'], ['off', 'Always off']], own.on.includes(f.id) ? 'on' : own.off.includes(f.id) ? 'off' : '')).join('')) +
+    actions(btn('Save for this student', 'cgSaveStudentAccess()'));
+});
+window.cgSaveStudentAccess = () => { const d = ui.access, roll = ui.roll; if (!d || !roll) return;
+  const of = v => d.features.filter(f => val(`sf_${roll}_${f.id}`) === v).map(f => f.id), plan = val('sp_' + roll);
+  write({ title: 'Save for this student?', body: roll, action: 'saveStudentAccess', payload: { rollNo: roll, plan, on: of('on'), off: of('off') }, done: () => 'Saved.' }); };
 
 views.O30 = () => withData(heading('App trial', 'Limited access with a last day, separate from the demo class'), [CRM, ['listTrialAccess', {}], versions('academic.batches')], (crm, t, bv) => {
   const had = new Set((t.trials || []).map(x => str(x.enquiryId))), open = leadsOf(crm).filter(l => !CLOSED.includes(str(l.Conversion_Status)) && !str(l.Merged_Into) && !had.has(str(l.Enquiry_ID)));

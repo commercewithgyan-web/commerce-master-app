@@ -2801,6 +2801,14 @@ window.cgClaimReset = () => Object.assign(claim, { draft: '', error: '', roll: '
 // "Account linked" is only the reply to the claim just made. Opening the screen again starts from the form, so a
 // link the server has since removed (role switch, unbind) is never shown from memory.
 { const openRaw = window.openPage; window.openPage = (r, ...rest) => { if (r === 'claimPreview') window.cgClaimReset(); return openRaw(r, ...rest); }; }
+/* UI-STEP10: a screen of a feature that is not in the student's plan says so. The server refuses its requests whatever this does. */
+const PLAN_PAGES = { papers: ['dppArchive', 'dpp', 'dppQuestion', 'solution'], notes: ['resourceList', 'resource'], missed: ['recovery', 'recoveryDetail'], doubts: ['doubtHub', 'doubtHistory', 'doubtDetail'],
+  revision: ['revision'], notebook: ['notebook', 'notebookItem'], ranks: ['leaderboard'], coins: ['wallet', 'walletHistory', 'referral'], attendance: ['attendance', 'attendanceDetail'], fees: ['fees', 'feeHistory', 'receipt', 'officialReceipt'], daily: ['quiz'] };
+{ const openRaw = window.openPage; window.openPage = (r, ...rest) => {
+  const off = (((cache.get('boot') || {}).value) || {}).planOff || [];
+  if (off.some(id => (PLAN_PAGES[id] || []).includes(r))) return notify('This is not part of your plan. Ask Gyan Sir.');
+  return openRaw(r, ...rest);
+}; }
 window.cgClaim = async () => {
   if (claim.sending) return;
   const claimCode = claim.draft.trim();
