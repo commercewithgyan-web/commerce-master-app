@@ -1585,7 +1585,7 @@ const todayLabel = () => new Date().toLocaleDateString('en-GB', { weekday: 'long
 function nextClassHero() {
   const times = later('timetable', 'getMyTimetable'), n = times.v && (times.v.days ? nextDated(times.v.days) : nextSlot(times.v.slots));
   return `<div class="hero"><div class="split"><span class="eyebrow">NEXT CLASS</span>${n ? chip(n.off ? `${txt(n.x.day)} · ${txt(n.x.time)}` : txt(n.x.time)) : ''}</div>` +
-    `<h2>${n ? txt(n.x.subject) : times.wait || 'No class planned'}</h2><p class="sub">${n ? `${txt(n.x.topic)} · ${txt(n.x.mode)}` : 'From the published timetable'}</p>` +
+    `<h2>${n ? txt(n.x.subject) : times.wait || 'No class planned'}</h2><p class="sub">${n ? [n.x.topic, n.x.mode].filter(Boolean).map(v => txt(v)).join(' · ') : 'From the published timetable'}</p>` +
     buttons(btn(n ? 'Class plan' : 'View timetable', `openPage('${n ? 'classplan' : 'timetable'}')`)) + '</div>';
 }
 /* DEC-03Q: practice still open with its answer-by time. Asked for only when the timetable says a deadline is in force. */
@@ -1695,7 +1695,7 @@ const wired = {
     const saved = items.filter(x => graded(x.saved)).length;
     const label = same ? (quiz.done ? 'View result' : 'Resume quiz')
       : saved === items.length ? 'View result' : saved ? 'Resume quiz' : 'Start practice';
-    return `<div class="hero"><div class="eyebrow">TODAY’S MCQ</div><h2>Daily concept practice</h2><p class="sub">${many(items.length, 'question')} ready</p>${buttons(btn(label, 'cgStartQuiz()'))}</div>`;
+    return `<div class="hero"><div class="eyebrow">TODAY’S MCQ</div><h2>Daily concept practice</h2><p class="sub">${many(items.length, 'question')} ${saved === items.length || (same && quiz.done) ? 'done today' : 'ready'}</p>${buttons(btn(label, 'cgStartQuiz()'))}</div>`;
   }) + copyEntry() + sec('Your work') + gridMenu(['file', 'Daily DPP', 'cgDailyDpp()'], ['folder', 'All papers', "openPage('dppArchive')"], ['calendar', 'Exam centre', "openPage('exams')"],
     ['practice', 'Homework', "openPage('homework')"], ['target', 'Revision', "openPage('revision')"], ['refresh', 'My records', "openPage('practiceHistory')"]) +
     sec('Subject labs') + list(nav('learn', 'Accounts Lab', 'Build the entry yourself', 'lab'), tinted(nav('learn', 'Economics Lab', 'Work out the numbers yourself', 'lab', 'Economics'), 'warn'), tinted(nav('learn', 'Business Studies Lab', 'Read the case and prove the concept', 'lab', 'Business Studies'), 'green')) +
@@ -1979,8 +1979,8 @@ const dppPick = r => { const [i, j, more] = String(arg).split('|'); const p = at
 /* A record with nothing to open: the approved row without the button and chevron. */
 const fact = (ic, h, sub, extra = '') => `<div class="rowitem"><span class="tile">${I(ic)}</span><span class="grow"><h3>${h}</h3><span class="sub">${sub}</span></span>${extra}</div>`;
 const changeText = x => x.off ? x.off.replace(/\d{4}-\d\d-\d\d/, d => when(d)) : x.note;
-const datedList = s => list(...s.map(x => fact('calendar', [when(x.date), txt(x.time), txt(x.subject), changeText(x) && esc(changeText(x))].filter(Boolean).join(' · '), `${txt(x.topic)} · ${txt(x.mode)}`)));
-const slotList = s => list(...s.map(x => fact('calendar', `${txt(x.day)} · ${txt(x.time)} · ${txt(x.subject)}`, `${txt(x.topic)} · ${txt(x.mode)}`)));
+const datedList = s => list(...s.map(x => fact('calendar', [when(x.date), txt(x.time), txt(x.subject), changeText(x) && esc(changeText(x))].filter(Boolean).join(' · '), [x.topic, x.mode].filter(Boolean).map(v => txt(v)).join(' · '))));
+const slotList = s => list(...s.map(x => fact('calendar', `${txt(x.day)} · ${txt(x.time)} · ${txt(x.subject)}`, [x.topic, x.mode].filter(Boolean).map(v => txt(v)).join(' · '))));
 let found = '';
 let foundKind = 'All';
 window.cgSearchKind = k => { foundKind = k; window.cgSearch(); };
@@ -2840,6 +2840,9 @@ if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner
 
   function sanitizeStudentText(s) {
     var txt = String(s == null ? '' : s);
+    if (/AI_NOT_IN_PLAN/.test(txt)) return 'Copy checking is not part of your plan yet. Please ask your teacher.';
+    if (/CONSENT_REQUIRED|CONSENT_CHECK_FAILED/.test(txt)) return 'Permission for AI checking is not recorded yet. See Profile, then Help and settings, then Privacy.';
+    if (/FEATURE_NOT_ACTIVE/.test(txt)) return 'Copy checking is not open yet.';
     if (BANNED_RE.test(txt)) {
       return 'Something went wrong. Please try again in a little while.';
     }
@@ -3325,7 +3328,7 @@ if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner
           }, function (err, res) {
             state.sendState.sending = false;
             if (err || !res || !res.ok) {
-              state.sendState.error = (res && res.error) || (err && err.message) || 'Could not send copy. Please try again.';
+              state.sendState.error = sanitizeStudentText((res && res.error) || (err && err.message) || 'Could not send copy. Please try again.');
               draw();
               resolve(res || { ok: false });
               return;
