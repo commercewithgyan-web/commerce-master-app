@@ -23,6 +23,22 @@ label.checkboxline{min-height:44px;cursor:pointer}
 .cg-queue-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 8px}
 .cg-queue-tools{margin-top:14px}.cg-queue-tools summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:700}
 .cg-queue-counts>*{border:1px solid var(--line);background:var(--surface);border-radius:99px;padding:5px 11px;font-size:13px;font-weight:700}
+/* CLASS-DAY (owner, 30 Dec 2026): theme is chosen in More, not in the header. */
+header .topbtn[onclick="cycleTheme()"],#roletext{display:none}
+.hero.cg-class{background:linear-gradient(135deg,#4c1d95,#1d4ed8);color:#fff;border:0}
+.hero.cg-class h2,.hero.cg-class .sub,.hero.cg-class .eyebrow{color:#fff}
+.hero.cg-class .primary{background:#fff;color:#312e81;border-color:#fff}
+.hero.cg-class .secondary{background:transparent;color:#fff;border-color:rgba(255,255,255,.6)}
+.hero.cg-running{background:linear-gradient(135deg,#065f46,#1d4ed8)}
+.cg-live{display:flex;align-items:center;gap:8px;margin-bottom:8px}.cg-live span:last-child{margin-left:auto}
+.cg-dot{width:12px;height:12px;border-radius:50%;background:#facc15;animation:cgblink 1s steps(2,start) infinite}
+@keyframes cgblink{to{visibility:hidden}}
+@media(prefers-reduced-motion:reduce){.cg-dot{animation:none}}
+.cg-track{height:6px;border-radius:99px;background:rgba(255,255,255,.25);overflow:hidden;margin-bottom:10px}.cg-track i{display:block;height:100%;background:#facc15}
+.cg-ticks{border:0;padding:0;margin:8px 0}.cg-ticks legend{font-weight:700;margin-bottom:4px}
+.cg-ticks label{display:flex;align-items:center;gap:10px;min-height:48px}.cg-ticks input{width:22px;height:22px;flex:none}
+.cg-topic{display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--line)}.cg-topic b{margin-left:auto;white-space:nowrap}
+.cg-topic.done{opacity:.45}.cg-topic.due{border-left:4px solid #d97706;padding-left:8px;font-weight:700}
 /* UI-STEP1 (owner, 30 Dec 2026): OPS is teal so it is not mistaken for the Teacher app, which stays violet. */
 html,html[data-theme=light]{--accent:#0d6b66;--primary:#0b5752;--on:#fff;--soft:#e3f2f0}
 html[data-theme=dark]{--accent:#7ddbd2;--primary:#8fe5dc;--on:#062a27;--soft:#173d3b}
@@ -331,6 +347,15 @@ setTheme('system');render();$('dialog').addEventListener('cancel',()=>pendingAct
     m.className = 'tiny';
     m.textContent = 'Be the best from the rest.';
     brand.insertAdjacentElement('afterend', m);
+    /* CLASS-DAY (owner, 30 Dec 2026): the line under the motto changes each day, to help concentration. */
+    var lines = ['One topic, full attention.', 'Phone away, book open.', 'Understand first, then write.', 'Small steps every day win.',
+      'Revise today what you learnt yesterday.', 'Show the working, not only the answer.', 'Ask the doubt the day it comes.'];
+    var f = document.createElement('div');
+    f.id = 'brandFocus';
+    f.className = 'tiny';
+    f.textContent = 'Today: ' + lines[Math.floor((Date.now() + 19800000) / 86400000) % lines.length];
+    f.style.fontWeight = '700';
+    m.insertAdjacentElement('afterend', f);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', add); else add();
 })();
@@ -1735,7 +1760,7 @@ views.O30 = () => withData(heading('App trial', 'Limited access with a last day,
     form(choose('trialLead', 'Inquiry', open.map(l => [str(l.Enquiry_ID), leadTitle(l)]), '', 'render(false)') + (lead ? choose('trialBatch', 'Batch to show', batches.map(b => [b.id, b.id])) + (batches.length ? '' : notice('No active batch for this class yet.')) : '') +
       input('trialLast', t.normalDays ? `Last day (blank = ${t.normalDays} days)` : 'Last day', 'date', `min="${t.today}"`) + input('trialReason', 'Reason') + actions(btn('Give trial', 'cgTrial()'))) +
     note('The app closes by itself after the last day. A trial has no fee account and no coins. At admission the student keeps the same Telegram account.') +
-    sec('Trials given') + (ui.trials.length ? ui.trials.map((x, i) => card(kv(`${x.name || 'Student'} · ${x.rollNo}`, { ACTIVE: 'Open', EXPIRED: 'Ended', ENDED: 'Stopped' }[x.state] || words(x.state)) + kv('Class and batch', `${x.classLevel} · ${x.batchId}`) + kv('Last day', niceDate(x.lastDay)) +
+    sec('Trials given') + (ui.trials.length ? ui.trials.map((x, i) => card(kv(`${x.name || 'Student'} · ${x.rollNo}`, { ACTIVE: 'Open', EXPIRED: 'Ended', ENDED: 'Stopped' }[x.state] || words(x.state)) + kv('Class and batch', `${x.classLevel} · ${x.batchId}`) + kv('Last day', niceDate(x.lastDay)) + (x.phone ? kv('Mobile', x.phone) : '') +
       input('trialTo_' + i, 'New last day', 'date', `min="${t.today}"`) + actions(btn('Change last day', `cgTrialDay(${i})`, 'secondary'), x.state === 'ACTIVE' ? btn('Stop now', `cgTrialStop(${i})`, 'secondary') : ''))).join('') : empty('No trial was given yet.'));
 });
 window.cgSelfTrial = on => write({ title: on ? 'Let new students start free days alone?' : 'Stop new free days?', body: on ? 'Anyone who opens the Student app can start once. Turn it off at any time.' : 'Trials already running keep their last day.', action: 'setSelfTrial', payload: { on }, done: () => on ? 'Free days are on.' : 'Free days are off.' });
@@ -2023,20 +2048,22 @@ views.O17 = () => withData(heading('Curriculum review', 'The syllabus used by St
     kv('Structure', 'Class → subject → chapter → topic') + kv('Teaching boards', 'CBSE and BSEB share one syllabus; student board stays separate')) +
     actions(goBtn('Open all topics', 'O38', 'primary'), goBtn('Change the syllabus', 'O62'));
 });
-const RES_TYPES = ['PDF', 'Video', 'Google Drive', 'Classplus', 'Unlisted YouTube', 'Link'];
-let resources = [], teaching = [];
+const RES_TYPES = ['PDF', 'Video', 'Google Drive', 'Classplus', 'Unlisted YouTube', 'Link', 'Short video', 'Flash cards'];
+let resources = [], teaching = [], resTopics = [];
+window.cgResPick = () => { const x = resTopics[Number(val('resPick'))]; if (val('resPick') === '' || !x) return; draft.resTopic = x.name; draft.resSubject = x.subject; render(false); };
 const TEACH_MODES = [['OFFLINE', 'Offline class'], ['ANDROID_APP', 'Android app'], ['YOUTUBE', 'YouTube']];
 const modeName = m => (TEACH_MODES.find(x => x[0] === m) || [m, m])[1];
 /* "4 Jan 2099, 6:00 PM" from a time already written in India time. */
 const istTime = v => { const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(String(v || ''));
   return m ? `${+m[3]} ${'JanFebMarAprMayJunJulAugSepOctNovDec'.substr(m[2] * 3 - 3, 3)} ${m[1]}, ${m[4] % 12 || 12}:${m[5]} ${m[4] < 12 ? 'AM' : 'PM'}` : ''; };
-views.O18 = () => withData(heading('Resource catalogue', 'Draft, then publish'), [['getResourceCatalogue', { classLevel: q('resClass', '12'), includeDrafts: true }], ['getTeachingModes', { classLevel: q('resClass', '12') }]], (c, t) => {
+views.O18 = () => withData(heading('Resource catalogue', 'Draft, then publish'), [['getResourceCatalogue', { classLevel: q('resClass', '12'), includeDrafts: true }], ['getTeachingModes', { classLevel: q('resClass', '12') }], ['getSyllabusTree', { classLevel: q('resClass', '12') }]], (c, t, syl) => {
+  resTopics = (syl.items || []).filter(x => x.Canonical_Topic_ID).map(x => ({ subject: String(x.Subject || ''), name: `${x.ChapterName || ''} › ${x.Subtopic || x.Topic || ''}` }));
   teaching = t.items || [];
   resources = c.plannerResources || [];
   return pick('resClass', 'Class', ['11', '12'], '12', 'render(false)') + `<div class="deskgrid"><div>${resources.length ? resources.map((r, i) => card(kv(r.resourceId, r.opensAt ? 'Opens ' + istTime(r.opensAt) : r.state || 'Published') + `<p class="sub">${esc([r.subject, r.topic, r.resourceType, r.board && r.board + ' only', r.durationMin && r.durationMin + ' min', r.studyFirst && 'After ' + r.studyFirst, r.accessUntil && 'Until ' + r.accessUntil, r.curriculumVersion && 'Syllabus version ' + r.curriculumVersion].filter(Boolean).join(' · '))}</p>` +
     link(r.url, 'Open resource') + (r.state === 'DRAFT' ? input('resOpen_' + i, 'Show to students from (India time), or leave blank for now', 'datetime-local') + actions(btn('Publish resource', `cgPublish(${i})`, 'secondary')) :
       input('resNew_' + i, 'Unavailable? New https link, or leave blank to remove', 'url') + actions(btn('Replace or remove', `cgReplaceResource(${i})`, 'secondary'))))).join('') : empty('No resources for this class.')}</div><div>` +
-    card(input('resTopic', 'Canonical topic ID or topic') + input('resSubject', 'Subject') + pick('resType', 'Resource type', RES_TYPES) + choose('resBoard', 'Board', [['', 'Both boards'], ['CBSE', 'CBSE only'], ['BSEB', 'BSEB only']]) + input('resMin', 'Time needed in minutes (optional)', 'number', 'min="1" max="600" step="1"') + input('resFirst', 'Study this first (optional)', 'text', 'maxlength="120"') + input('resUntil', 'Last day for students (optional)', 'date') + input('resUrl', 'https link (file, not a Drive folder)', 'url') + actions(btn('Register draft', 'cgResource()'))) + '</div></div>' +
+    card(pick('resPick', 'Pick the topic (fills the two boxes below)', [['', 'Choose…'], ...resTopics.map((x, i) => [String(i), `${x.subject} · ${x.name}`])], '', 'cgResPick()') + input('resTopic', 'Canonical topic ID or topic') + input('resSubject', 'Subject') + pick('resType', 'Resource type', RES_TYPES) + choose('resBoard', 'Board', [['', 'Both boards'], ['CBSE', 'CBSE only'], ['BSEB', 'BSEB only']]) + input('resMin', 'Time needed in minutes (optional)', 'number', 'min="1" max="600" step="1"') + input('resFirst', 'Study this first (optional)', 'text', 'maxlength="120"') + input('resUntil', 'Last day for students (optional)', 'date') + input('resUrl', 'https link (file, not a Drive folder)', 'url') + actions(btn('Register draft', 'cgResource()'))) + '</div></div>' +
     sec('Teaching mode') + note('A proposal comes from published Classplus or YouTube resources. Nothing is set until you approve it, and an approved mode is reused.') +
     teaching.map((x, i) => card(kv([x.subject, x.topic].filter(Boolean).join(' · '), x.mode ? modeName(x.mode) : 'Proposed: ' + modeName(x.proposed)) +
       (x.mode ? '' : actions(btn('Approve mode', `cgTeachingMode(${i})`, 'secondary'))))).join('') +
@@ -3856,7 +3883,7 @@ views.O82 = () => {
 window.cgOnlineClose = () => write({ title: 'Mark this test and show the results?', body: 'Marks are saved, and each student then sees their own marks and the answers.', action: 'closeOnlineTest', keep: true, payload: { testId: ui.onlineTest },
   done: r => `${r.marked} marked.` + (r.left ? ` ${r.left} left. Press the button again.` : '') + ((r.failed || []).length ? ' Not saved: ' + r.failed.map(f => `${f.rollNo} (${f.error})`).join('; ') + '.' : '') });
 
-views.O53 = () => heading('More', 'Support and system settings') + list(row('chat', 'Support', 'Issues, corrections and review requests', "openPage('O20')"),
+views.O53 = () => heading('More', 'Support and system settings') + card('<h3>Appearance</h3>' + filters(['light', 'dark', 'system'], theme, 'setThemeAndRender')) + list(row('chat', 'Support', 'Issues, corrections and review requests', "openPage('O20')"),
   row('settings', 'System settings', 'Owner and admin configuration', "openPage('O23')"),
   ...teacherRow());
 /* The entry page asks the server for the role again, then opens the current Teacher page. Teacher has no desktop sign-in. */
@@ -3872,7 +3899,7 @@ Object.assign(SCREENS, {
 const SEND_STATE = { PENDING: 'Will be tried again', RETRY: 'Will be tried again', NEEDS_REVIEW: 'Not sure if it arrived', GIVEN_UP: 'Stopped trying' };
 const TIMER_WORK = { closeStaleSessions: 'Closes a class the teacher forgot to end', sendMissedClassReminders: 'Reminds students about a missed class', retryFailedSendsTick: 'Tries failed messages again', fillDailyQuestions: 'Prepares daily questions', morningThree: 'Your 7 AM message', eveningDigest: 'Evening message to students',
   sendDailyNotifications: 'Morning message', sendSubjectiveAnswerPDF: 'Written answers PDF', sendFeeReminders: 'Fee reminders', prewarmDailyPackage: 'Makes the daily practice sets', sendSubjectiveQuestionPDF: 'Written questions PDF',
-  notifyAdminForReview: 'Asks you to review questions', updateLeaderboard: 'Updates ranks', dailyBackup: 'Daily backup', sendWeeklySummaries: 'Weekly message', autoReconcileNotebookRegistry: 'Checks the notebook list', warmYearPlansTick: 'Keeps the year plan ready' };
+  notifyAdminForReview: 'Asks you to review questions', updateLeaderboard: 'Updates ranks', dailyBackup: 'Daily backup', sendWeeklySummaries: 'Weekly message', autoReconcileNotebookRegistry: 'Checks the notebook list', warmYearPlansTick: 'Keeps the year plan ready', classOverTick: 'Tells you when class time is over' };
 let failed = [];
 views.O83 = () => withData(heading('Failed messages and timers', 'Messages that did not reach a student, and the automatic jobs'), [['listFailedSends', {}], ['listInstalledTriggers', {}]], (f, t) => {
   failed = f.items || [];
