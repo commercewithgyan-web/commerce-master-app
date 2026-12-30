@@ -2837,7 +2837,7 @@ views.O48 = () => withData(heading('Fee receipt', 'Built by the server from the 
       kv('Status', r.receipt.status) + kv('Balance after this receipt', money(r.receipt.balanceAtReceiptINR)) + kv('Outstanding today', money(r.receipt.currentOutstandingINR)) +
       kv('Seal', String(r.sha256Seal || '').slice(0, 16) + '…')) +
       `<div class="card"><iframe id="rcFrame" title="Receipt preview" sandbox="allow-modals allow-same-origin" style="width:100%;height:70vh;border:0;background:#fff" srcdoc="${esc(r.html)}"></iframe></div>` +
-      actions(btn('Print', 'cgReceiptPrint()', 'secondary'), CGNet.inTelegram() ? btn('Send PDF to my Telegram', 'cgReceiptPdfToMe()', 'secondary') : btn('Download PDF', 'cgReceiptPdf()', 'secondary'), f.receiptTelegram ? btn('Send to student on Telegram', 'cgReceiptSend()') : gated('Send on Telegram (off)')) +
+      actions(CGNet.inTelegram() ? '' : btn('Print', 'cgReceiptPrint()', 'secondary'), CGNet.inTelegram() ? btn('Send PDF to my Telegram', 'cgReceiptPdfToMe()', 'secondary') : btn('Download PDF', 'cgReceiptPdf()', 'secondary'), f.receiptTelegram ? btn('Send to student on Telegram', 'cgReceiptSend()') : gated('Send on Telegram (off)')) +
       note('Printing or sending again never records a payment.') : empty('Enter a receipt number. Recent receipts are on each student\'s statement.'));
 });
 window.cgReceipt = () => {
