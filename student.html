@@ -3804,6 +3804,7 @@ if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner
   const listed = new Set(all.map(x => same(x.item[0])).concat(REPEATS));
   const shown = item => !item[3] || item[3]();
   const live = {}, opened = {};
+  let typedName = '', finding = false; // what was typed and the cursor survive a redraw of the screen
   const here = () => student ? (page === tab ? page : '') : current;
   const box = () => document.getElementById(student ? 'main' : 'content');
   const sub = item => live[same(item[0])] || item[2] || '';
@@ -3861,11 +3862,17 @@ if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner
       const find = html('<div class="cg-find"><div class="field"><label for="cgFindButton">Find a button</label><input id="cgFindButton" type="search" autocomplete="off" placeholder="Such as: receipt, homework, syllabus" oninput="cgFindButton(this.value)"></div><div id="cgFound"></div></div>');
       const head = root.querySelector('.header');
       if (head) head.after(find); else root.prepend(find);
+      if (typedName) {
+        const field = document.getElementById('cgFindButton');
+        field.value = typedName; window.cgFindButton(typedName);
+        if (finding) field.focus();
+      }
     }
   }
 
   window.cgFolder = name => { opened[here()] = name; render(false); };
   window.cgFindButton = typed => {
+    typedName = typed;
     const words = typed.toLowerCase().split(/\s+/).filter(Boolean), out = document.getElementById('cgFound');
     if (!out) return;
     if (!words.length) { out.innerHTML = ''; return; }
@@ -3874,9 +3881,9 @@ if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner
   };
 
   const drawn = render;
-  render = function (top) { const r = drawn(top); arrange(); return r; };
+  render = function (top) { finding = !!document.activeElement && document.activeElement.id === 'cgFindButton'; const r = drawn(top); arrange(); return r; };
   const went = go;
-  go = function (id) { delete opened[id]; return went(id); }; // a tap on a tab starts at its folders
+  go = function (id) { delete opened[id]; typedName = ''; finding = false; return went(id); }; // a tap on a tab starts at its folders
   arrange();
 })();
 </script><script>document.getElementById('cg-hold').remove()</script></body></html>
