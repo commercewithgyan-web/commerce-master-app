@@ -283,7 +283,7 @@ const randomKey = () => Array.from(window.crypto.getRandomValues(new Uint8Array(
 const RETRIES = 2, TIMEOUT_RETRIES = 1, RETRY_MS = cfg.retryMs || 1500;
 const READ_MS = cfg.readMs || 25000, WRITE_MS = cfg.writeMs || 40000;
 /* An admission took 31 to 47 seconds and a bill run 25 on genuine Apps Script (25 Dec 2026): these get two minutes. */
-const SLOW_WRITES = ['askDoubt', 'submitCopy', 'approveCopy', 'runCopyCheck', 'convertToAdmission', 'makeDueFeeBills', 'prepareAdmissionSettings', 'executeYearClose'];
+const SLOW_WRITES = ['askDoubt', 'submitCopy', 'approveCopy', 'runCopyCheck', 'convertToAdmission', 'makeDueFeeBills', 'prepareAdmissionSettings', 'executeYearClose', 'cancelClass', 'restoreClass'];
 let onAuthFail = () => {};
 /* Apps Script answers a burst over its per-account limit with an HTML page (HTTP 200) before doPost
  * runs (Phase D, 6 Dec 2026: 23 of 100 simultaneous calls). */
@@ -1083,17 +1083,64 @@ views.T01 = () => {
             : `<span class="eyebrow">Timetable today</span><h2>Today’s classes are over</h2><p class="sub">${today.length} on the timetable</p>`
           : '<span class="eyebrow">Timetable today</span><h2>No class on the timetable</h2><p class="sub">Choose a class to start a session.</p>';
       ui.todaySlot = live.live ? null : now;
+      ui.classSlot = now; ui.runningClass = live.live && !old ? shown : null;
+      const owner = (load('getCapabilities', {}).value || {}).isAdmin;
       guardClose();
-      return unsentBar() + `<div class="hero">${hero}${actions(ui.todaySlot ? btn('Open class session', 'cgOpenToday()', 'primary') : goBtn(old ? 'End that class' : live.live ? 'Resume session' : 'Open class session', 'T02', 'primary'), goBtn('Switch class', 'T23'))}</div>` +
+      return unsentBar() + `<div class="hero">${hero}${actions(ui.todaySlot ? btn('Open class session', 'cgOpenToday()', 'primary') : goBtn(old ? 'End that class' : live.live ? 'Resume session' : 'Open class session', 'T02', 'primary'), goBtn('Switch class', 'T23'))}` +
+        (ui.runningClass || (owner && today.length) ? actions((ui.runningClass ? btn('Finish class', 'cgFinishToday()', 'secondary') : '') + (owner && today.length ? goBtn('Cancel a class', 'T43') : '')) : '') + `</div>` +
         (hidden ? '' : grid(stat('Open doubts', open), stat('Requests in review', pending))) +
         (today.length ? sec('Classes today') + card(today.map(s => kv(s.Time_Window, slotTitle(s))).join('')) : '') +
-        sec('Class work') + list(...(hidden ? [] : [row('book', 'Before class', 'What the class got wrong, and your notes', "openPage('T38')")]), ...daily) +
+        sec('Class work') + list(...(hidden ? [] : [row('book', 'Before class', 'What the class got wrong, and your notes', "cgBeforeClass()")]), ...daily) +
         (hidden ? '' : sec('Follow up') + list(row('book', 'Academic doubts', `${open} waiting for a reply`, "openPage('T11')"),
           row('file', 'Recovery tasks', `${toConfirm} waiting for evidence`, "openPage('T12')"),
           row('alert', 'Who needs attention', 'Students who keep missing classes', "openPage('T20')"),
           row('check', 'Attendance correction', 'Ask to change a saved mark', "openPage('T21')"))) +
         (hidden ? menu(['check', 'Attendance correction', 'T21']) : '');
     });
+};
+
+/* UI-STEP2: before and after class open the class on the card, so it is not chosen again. */
+const useClass = (cls, subject, batch) => {
+  const next = { cls, subject: String(subject || ''), batch: String(batch || '') };
+  if (Object.keys(next).some(k => sess[k] !== next[k])) { Object.assign(sess, next); ui.preview = null; ui.qa = {}; ui.markSlot = null; }
+};
+window.cgBeforeClass = () => { const s = ui.classSlot; if (s) useClass(classOf(s.Class_Level), s.Subject, s.Batch_ID); openPage('T38'); };
+window.cgFinishToday = () => { const s = ui.runningClass; useClass(classOf(s.class), s.subject, s.batchId || sess.batch); openPage('T39'); };
+
+/* ---- UI-STEP2: the owner cancels one of today's classes ---- */
+const CANCEL_WHY = [['UNWELL', 'Teacher is unwell'], ['URGENT', 'Urgent work'], ['HOLIDAY', 'Holiday']];
+const classTime = s => (String(s.Time_Window || '').match(/\d{1,2}:\d\d/) || [''])[0].padStart(5, '0').replace(/^00000$/, '');
+const isCancelled = (s, changes) => changes.some(c => c.change === 'Cancelled' && c.date === todayIST() &&
+  (s.Batch_ID ? c.batchId === s.Batch_ID : classOf(c.classLevel) === classOf(s.Class_Level)) &&
+  (!c.subject || c.subject.toLowerCase() === String(s.Subject || '').trim().toLowerCase()) && (!c.slotTime || c.slotTime === classTime(s)));
+const classAsk = s => ({ classLevel: classOf(s.Class_Level), subject: String(s.Subject || '').trim(), batchId: String(s.Batch_ID || '').trim(), classTime: classTime(s) });
+const className = s => [s.Time_Window, 'Class ' + classOf(s.Class_Level), s.Subject, s.Batch_ID].filter(Boolean).join(' · ');
+const told = r => r.already ? 'This was already done. No message was sent again.'
+  : `Telegram message sent to ${r.sent} student${r.sent === 1 ? '' : 's'}.` + (r.notLinked ? ` ${r.notLinked} ${r.notLinked === 1 ? 'has' : 'have'} no Telegram linked.` : '') + (r.failed ? ` ${r.failed} failed; see OPS, Failed messages.` : '');
+Object.assign(SCREENS, { T43: ['Today', 'Cancel class', 'Cancel a class of today and tell its students', 'cancelClass; restoreClass', 'Staff_Requests'] });
+views.T43 = () => withData(heading('Cancel a class', 'Today only'), [TABLE], tt => {
+  const all = (tt.days || []).filter(s => s.Date === todayIST()), changes = tt.changes || [];
+  const gone = all.filter(s => isCancelled(s, changes)), open = all.filter(s => !s.Off && !gone.includes(s));
+  ui.cancelOpen = open; ui.cancelGone = gone;
+  const msg = ui.classMsg ? card(`<p style="white-space:pre-line">${esc(ui.classMsg)}</p>`) + actions(btn('Send on WhatsApp', 'cgWhatsApp()', 'primary')) : '';
+  return msg + (open.length ? sec('Cancel') + card(pick('ccClass', 'Class', open.map((s, i) => [String(i), [classTime(s), 'Class ' + classOf(s.Class_Level), s.Subject].filter(Boolean).join(' · ')]), '0') + pick('ccReason', 'Reason', CANCEL_WHY, 'UNWELL')) +
+      actions(btn('Cancel class and tell students', 'cgCancelClass()')) + note('Only this batch is told on Telegram, at once.')
+      : gone.length ? '' : blank('No class to cancel', 'There is no class left on today’s timetable.')) +
+    (gone.length ? sec('Cancelled today') + gone.map((s, i) => card(kv('Class', className(s))) + actions(btn('WhatsApp message', `cgCancelText(${i})`, 'secondary') + btn('Undo cancel', `cgRestoreClass(${i})`, 'secondary'))).join('') : '');
+});
+window.cgWhatsApp = () => { const url = 'https://wa.me/?text=' + encodeURIComponent(ui.classMsg), t = window.Telegram && window.Telegram.WebApp;
+  t && t.initData && t.openLink ? t.openLink(url) : window.open(url, '_blank', 'noopener'); };
+window.cgCancelClass = () => {
+  const s = (ui.cancelOpen || [])[Number(val('ccClass'))], reason = val('ccReason');
+  if (!s || !reason) return err('Choose the class and the reason.');
+  write({ title: 'Cancel this class?', body: `${className(s)}. Reason: ${CANCEL_WHY.find(x => x[0] === reason)[1]}. Its students get a Telegram message now.`,
+    action: 'cancelClass', payload: { ...classAsk(s), reason }, done: r => { ui.classMsg = r.message; return 'Class cancelled. ' + told(r); } });
+};
+window.cgCancelText = async i => { const s = ui.cancelGone[i];
+  try { const r = await call('cancelClass', { ...classAsk(s), reason: 'URGENT', preview: true }); ui.classMsg = r.message; render(); } catch (e) { err(e.message); } };
+window.cgRestoreClass = i => { const s = ui.cancelGone[i];
+  write({ title: 'Undo this cancellation?', body: `${className(s)}. The class is held, and its students get a Telegram message saying so.`,
+    action: 'restoreClass', payload: classAsk(s), done: r => { ui.classMsg = r.message; return r.already ? 'Nothing to undo here. A change approved in the office is changed in the office.' : 'Class restored. ' + told(r); } });
 };
 
 /* Today's button opens the class written on its card, so it is not chosen a second time. */
