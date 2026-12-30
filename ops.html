@@ -1111,7 +1111,8 @@ function install(roleText, shell) {
   /* Only the Teacher design has a toast helper to reset. */
   if (typeof clearTeacherToast === 'function') clearTeacherToast();
   const dateStyle = document.createElement('style');
-  dateStyle.textContent = '.field:has(input:is([type=date],[type=time],[type=datetime-local],[type=month]):invalid) label::after{content:" · not chosen";font-weight:400;opacity:.7}';
+  dateStyle.textContent = '.field:has(input:is([type=date],[type=time],[type=datetime-local],[type=month]):invalid) label::after{content:" · not chosen";font-weight:400;opacity:.7}' +
+    '.field input:is([type=date],[type=time],[type=datetime-local],[type=month]):invalid:not(:focus)::-webkit-datetime-edit{opacity:.3}';
   document.head.appendChild(dateStyle);
   /* The staff theme choice is kept on this device (the design did not keep it). */
   const setThemeWas = setTheme;
@@ -1173,10 +1174,10 @@ function send(spec) {
 }
 /* ---- form checks: nothing is sent when one fails ---- */
 function need(pairs) {
-  for (const [id, label] of pairs) if (!val(id)) { err(label + ' is required.'); document.getElementById(id)?.focus(); return false; }
+  for (const [id, label] of pairs) if (!val(id)) { err(label + ' is required.'); toast(label + ' is required.'); document.getElementById(id)?.focus(); return false; }
   return true;
 }
-const refuse = m => { err(m); return false; };
+const refuse = m => { err(m); toast(m); return false; };
 const rupees = id => /^\d+(\.\d{1,2})?$/.test(val(id)) ? Number(val(id)) : NaN;
 
 /* ---- shared pieces ---- */
@@ -1364,10 +1365,10 @@ views.O02 = () => ui.editLead ? editView() : withData(heading('New inquiry', 'Es
   const pairs = list_ => (list_ || []).map(x => [str(x), x === 'UNDECIDED' ? 'Undecided' : str(x)]);
   const dup = ui.dup ? card(`<h2>Possible duplicates</h2>` + ui.dup.candidates.map(c => kv(`${c.type} · ${c.id}`, `${c.name} · ${sameWhy(c)}`)).join('') +
     input('dupReason', 'Why this is a different person') + actions(btn('Create separate inquiry', 'cgCreate(true)'), btn('Discard duplicate check', "cgClear('dup')", 'secondary')), 'hero') : '';
-  return dup + form(input('leadName', 'Student name') + input('parentName', 'Parent / guardian') + input('contactNumber', 'Contact number', 'tel') +
-    input('parentMobile', 'Parent mobile (optional)', 'tel') + choose('leadClass', 'Class', pairs(o.classes)) + choose('leadBoard', 'Board', pairs(o.boards)) +
-    choose('leadSession', 'Session', pairs(o.sessions)) + choose('leadCourse', 'Course', pairs(o.courses)) +
-    choose('contactPref', 'Contact preference', pairs(o.contactPreferences)) + input('schoolCollege', 'School / college') + input('locality', 'Locality') +
+  return dup + form(input('leadName', 'Student name (required)') + input('parentName', 'Parent / guardian (required)') + input('contactNumber', 'Contact number (required)', 'tel') +
+    input('parentMobile', 'Parent mobile (optional)', 'tel') + choose('leadClass', 'Class (required)', pairs(o.classes)) + choose('leadBoard', 'Board (required)', pairs(o.boards)) +
+    choose('leadSession', 'Session (required)', pairs(o.sessions)) + choose('leadCourse', 'Course (required)', pairs(o.courses)) +
+    choose('contactPref', 'Contact preference (required)', pairs(o.contactPreferences)) + input('schoolCollege', 'School / college') + input('locality', 'Locality') +
     input('preferredBatch', 'Preferred batch') + input('leadSource', 'Lead source') + input('referralRollNo', 'Referring student roll (optional)') +
     input('followUpAt', 'Next follow-up (IST)', 'datetime-local') + pick('demoRequested', 'Demo requested', [['no', 'No'], ['yes', 'Yes']]) +
     text('leadNotes', 'Notes') + (ui.dup ? '' : actions(btn('Check & save', 'cgCreate(false)'))));
@@ -1400,7 +1401,7 @@ views.O03 = () => onLead(l => l ? [str(l.Student_Name) || 'Inquiry detail', `${s
 
 views.O04 = () => onLead('Follow-up', 'Appends to history. Earlier entries are never replaced.', ['getAdmissionOptions', 'getInquiryTimeline'], (l, adm, tl) =>
   form(kv('Stage now', words(adm.status)) + pick('followStatus', 'New stage', [['', 'Keep stage'], ...(adm.nextStatuses || []).map(s => [s.status, words(s.status) + (s.reasonRequired ? ' (reason needed)' : '') + (s.followUpRequired ? ' (date needed)' : '')])]) +
-    input('followDate', 'Next follow-up (IST)', 'datetime-local') + choose('followChannel', 'Channel', ['CALL', 'WHATSAPP', 'VISIT', 'OTHER']) +
+    input('followDate', 'Next follow-up (IST)', 'datetime-local') + choose('followChannel', 'Channel (required with a note)', ['CALL', 'WHATSAPP', 'VISIT', 'OTHER']) +
     input('followReason', 'Reason (when required)') + text('followNote', 'Communication summary') +
     actions(btn('Review & save', `cgFollow()`), btn('Cancel', 'back()', 'secondary'))) +
   sec('Recent history') + card((tl.events || []).slice(-5).reverse().map(e => kv(dayIST(e.at), [words(e.type), e.to && words(e.to), e.summary].filter(Boolean).join(' · '))).join('') || '<p class="sub">No events yet.</p>'));
@@ -3045,8 +3046,8 @@ views.O65 = () => onFee('Student fee account', 'Plan, bills, charges and discoun
       [feeDay(i.dueDate), i.changed ? `first ${signed(i.firstINR)}` : '', i.unpaidINR > 0 ? `unpaid ${money(i.unpaidINR)}` : '', i.billReduced ? 'CHECK: its bill was reduced later' : ''].filter(Boolean).join(' · '), `cgFeeItem(${n})`))) + note('Choose an item to correct or cancel it.') : empty('Nothing billed yet.')) +
     (open_ ? form(`<h2>Correct: ${esc(title(open_))}</h2>` + kv('Now', money(Math.abs(open_.amountINR))) + input('ciAmount', 'Correct amount (₹). 0 cancels it.', 'text', 'inputmode="decimal"') + input('ciReason', 'Reason') + (coins(open_) ? note('This discount came from coins, so it can only be cancelled with 0. The coins go back to the student.') : '') +
       actions(btn('Save correction', 'cgFeeCorrect()'), btn('Close', "cgClear('feeItem')", 'secondary'))) : ''),
-  sec(running ? 'Change the plan' : 'Choose the plan') + form(choose('spPlan', 'Plan', plans.map(x => [x.code, `${x.name}${x.amountPaise === null ? '' : ' · ' + money(x.amountPaise / 100)}`])) + input('spFrom', 'First day', 'date') +
-      input('spManual', 'Amount for this student (₹). Blank = price list.', 'text', 'inputmode="decimal"') + input('spReason', 'Reason') + actions(btn('Save plan', 'cgFeePlan()')) +
+  sec(running ? 'Change the plan' : 'Choose the plan') + form(choose('spPlan', 'Plan (required)', plans.map(x => [x.code, `${x.name}${x.amountPaise === null ? '' : ' · ' + money(x.amountPaise / 100)}`])) + input('spFrom', 'First day (required)', 'date') +
+      input('spManual', 'Amount for this student (₹). Blank = price list.', 'text', 'inputmode="decimal"') + input('spReason', 'Reason (required, at least 5 letters)') + actions(btn('Save plan', 'cgFeePlan()')) +
       note('A monthly plan that starts mid-month is charged by days for that month. 3, 6 and 12 months run from the first day at the full price.')) +
     sec('Add a charge or discount') + form(choose('chType', 'Type', [...once_.map(x => [x.code, `${x.name} · ${money(x.amountPaise === null ? null : x.amountPaise / 100)}`]), ['OTHER', 'Other charge'], ['DISCOUNT', 'Discount'], ['SCHOLARSHIP', 'Scholarship'], ['WAIVER', 'Waiver']], '', 'render(false)') +
       (q('chType') === 'OTHER' ? input('chLabel', 'Name of the charge', 'text', 'maxlength="60"') : '') + input('chAmount', 'Amount (₹). Blank = price list.', 'text', 'inputmode="decimal"') + input('chReason', 'Reason') + actions(btn('Add to account', 'cgFeeCharge()', 'secondary'))) +
@@ -3066,7 +3067,7 @@ window.cgFeePlan = () => {
   if (!need([['spPlan', 'A plan'], ['spFrom', 'The first day']]) || !reasonOk('spReason')) return;
   const manual = optionalRupees('spManual'); if (manual === null) return;
   send({ title: 'Save this plan?', body: `${ui.feeRoll} · ${document.getElementById('spPlan').selectedOptions[0].textContent} from ${feeDay(val('spFrom'))}${manual === '' ? '' : ` · ${money(manual)} for this student`}. It continues until you change or stop it.${manual === '' && /sample price/i.test(document.getElementById('spPlan').selectedOptions[0].textContent) ? ' WARNING: this is a sample price, not one you set. Change it in Fee prices and rules first, or type the amount for this student.' : ''}`, action: 'setStudentFeePlan',
-    payload: Object.assign({ rollNo: ui.feeRoll, priceCode: val('spPlan'), fromDate: val('spFrom'), reason: val('spReason') }, manual === '' ? {} : { manualAmountINR: manual }), done: () => 'Plan saved.' });
+    payload: Object.assign({ rollNo: ui.feeRoll, priceCode: val('spPlan'), fromDate: val('spFrom'), reason: val('spReason') }, manual === '' ? {} : { manualAmountINR: manual }), done: () => 'Plan saved. No bill yet: go to Finance, then Make fee bills.' });
 };
 window.cgPlanMove = () => {
   if (!need([['mvPlan', 'The new plan'], ['mvFrom', 'The first day']]) || !reasonOk('mvReason')) return;

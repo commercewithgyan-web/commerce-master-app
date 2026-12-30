@@ -2122,6 +2122,7 @@ Object.assign(wired, {
       (pv.minor ? note('Under 18: allowing needs your guardian, recorded by the office. You can still withdraw yourself.') : '') +
       (cs.done && cs.purpose === p ? card(`<h2 role="status">Saved</h2>${kv('Reference', esc(cs.done))}`) : '') +
       (cs.error && cs.purpose === p ? `<p class="note" role="alert">Not saved: ${esc(cs.error)}</p>` : '') +
+      (noticeUnread(pv, p) && pv.captureOpen ? note(`Allow also records that you have read privacy notice ${esc(pv.noticeVersion)}: the AI reads only what you send, to explain it to you, and your teacher can see it.`) : '') +
       buttons(btn(cs.sending ? 'Saving…' : 'Allow', `cgConsent('${esc(p)}','GRANTED')`, 'primary', cs.sending || !pv.captureOpen),
         btn('Withdraw / do not allow', `cgConsent('${esc(p)}','WITHDRAWN')`, 'secondary', cs.sending || !pv.captureOpen));
   }),
@@ -2168,7 +2169,7 @@ Object.assign(wired, {
     () => title('ACADEMIC QUESTION', 'Question') + empty('Question unavailable', 'Return to your question history.', "openPage('doubtHistory')", 'My questions')),
   /* Homework is the written DPP set; marks are the assessment recorded against that set. No second engine. */
   homework: screen(title('ASSIGNMENTS', 'Homework', 'Written sets issued to you'), [ARCHIVE, EXAMS], (a, e) => {
-    const rows = (a.packages || []).map((p, i) => [p, i]).filter(([p]) => p.kind === 'WRITTEN');
+    const rows = (a.packages || []).map((p, i) => [p, i]).filter(([p]) => p.kind === 'WRITTEN' && (!p.beforeJoining || p.handedIn === true || markFor(e, p)));
     return rows.length ? list(...rows.map(([p, i]) => row('file', `Written set · ${when(p.date)}`, `${many(p.questions.length, 'question')}`, `openPage('homeworkDetail','${i}')`,
       markFor(e, p) ? chip(score(markFor(e, p)), 'good') : p.handedIn === true ? chip('Handed in', 'good') : p.handedIn === false ? chip('Not handed in', 'warn') : chip('Not marked', 'warn')))) : none('No homework issued', 'Written sets appear here when issued.');
   }),
@@ -2250,10 +2251,17 @@ window.cgAiAgree = async () => {
   } catch (e) { consent.error = e.message; }
   cache.delete('myPrivacy'); consent.sending = false; render(false);
 };
+const noticeUnread = (pv, purpose) => { const a = ((pv && pv.consents) || {}).NOTICE_ACK;
+  return !!pv && !pv.minor && !!pv.noticeVersion && (purpose === 'AI_DOUBT' || purpose === 'AI_EVALUATION') && !(a && a.decision === 'ACKNOWLEDGED' && a.noticeVersion === pv.noticeVersion); };
 window.cgConsent = async (purpose, decision) => {
   if (consent.sending) return;
   Object.assign(consent, { purpose, sending: true, done: '', error: '' }); render(false);
   try {
+    // AI stays blocked until the notice is recorded as read, and this page is one of two places an adult allows it.
+    if (decision === 'GRANTED' && noticeUnread((load(...PRIVACY) || {}).value, purpose)) {
+      const ack = await call('setMyConsent', { purpose: 'NOTICE_ACK', decision: 'ACKNOWLEDGED', explicit: true });
+      if (!ack.recordId) throw new Error('The server did not confirm a record.');
+    }
     const r = await call('setMyConsent', { purpose, decision, explicit: true });
     if (!r.recordId) throw new Error('The server did not confirm a record.');
     consent.done = String(r.recordId); cache.delete('myPrivacy');
