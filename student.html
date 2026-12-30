@@ -1453,6 +1453,8 @@ window.cgCard = what => {
 /* DEC-03H: released material whose topic name is exactly this one ("Chapter › Subtopic" matches on the subtopic or the whole name).
  * The same name in two subjects cannot be told apart here, so nothing is picked. */
 const sameName = v => String(v || '').trim().replace(/\s+/g, ' ').toLowerCase();
+/* A chapter or topic name with or without its number: "14. Accounting Ratios" is "Accounting Ratios". */
+const bare = v => sameName(v).replace(/^\d+\.\s*/, '');
 /* Material of a topic (level 2) or subtopic (level 3) opened from the syllabus. `place` is [subject, chapter, topic, subtopic], `rows` the whole tree.
  * "Chapter › Name" must name this chapter or topic. A bare name used elsewhere in the subject belongs to nobody, so it is not shown. */
 function topicNotes(level, place, rows, r) {
@@ -1467,10 +1469,10 @@ function topicNotes(level, place, rows, r) {
 }
 /* The chapter a released item belongs to, by the same name rule as topicNotes; '' when none or more than one fits. */
 function chapterOf(x, tree) {
-  const of = sameName(x.subject), parts = String((x.kind === 'Class notes' ? x.sub[1] : x.head) || '').split('›').map(sameName), last = parts.pop();
+  const of = sameName(x.subject), parts = String((x.kind === 'Class notes' ? x.sub[1] : x.head) || '').split('›').map(bare), last = parts.pop();
   if (!of || !last) return '';
   const fits = new Set(tree.filter(r => {
-    const subj = sameName(r.Subject), names = [r.ChapterName, r.Topic, r.Subtopic].map(sameName);
+    const subj = sameName(r.Subject), names = [r.ChapterName, r.Topic, r.Subtopic].map(bare);
     return subj && (of.includes(subj) || subj.includes(of)) && names.includes(last) && parts.every(p => names.includes(p));
   }).map(r => String(r.ChapterName || '').trim()));
   return fits.size === 1 ? [...fits][0] : '';
@@ -1478,7 +1480,6 @@ function chapterOf(x, tree) {
 /* Each subject keeps its own material (owner, 30 Dec 2026): a chapter shows what belongs to it, and the subject page shows
  * what belongs to no one chapter, so nothing is lost. */
 const FLASH = ['flash', 'getFlashCards'];
-const bare = v => sameName(v).replace(/^\d+\.\s*/, '');
 const deckRow = (d, i) => row('file', txt(d.chapter || d.subject), `${txt(d.subject)} · ${many(d.cards.length, 'card')}`, `cgDeck(${i})`);
 const fileDeckRow = ([x, i]) => x.ref ? row('file', txt(x.head), `${txt(x.subject)} · made as pages`, `cgFileDeck(${i})`)
   : nav('file', txt(x.head), x.sub.map(v => txt(v)).join(' · '), 'resource', i);
