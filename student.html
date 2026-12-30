@@ -1198,6 +1198,7 @@ function withData(head, wants, draw) {
   if (bad) {
     const e = bad.err || CGNet.asError(new Error(bad.error));
     const boot = bad === cache.get('boot') && !e.gated;
+    if (boot && e.body && (e.body.requiresClaimCode || e.body.isTrialExpired)) return joinScreen(e.body);
     const heading = ['REFUSED', 'UNKNOWN'].includes(e.kind) ? 'Could not load this screen' : e.title;
     return (head || title('', e.title)) + empty(heading, esc(e.message) + (e.ref ? `<br><span class="tiny">Reference ${esc(e.ref)}</span>` : ''), e.retry ? 'cgRetry()' : '') +
       (boot && ['REFUSED', 'NOT_LINKED', 'NOT_REGISTERED', 'FORBIDDEN'].includes(e.kind) ? buttons(btn('Link student account', "openPage('claimPreview')", 'secondary')) : '');
@@ -1216,6 +1217,34 @@ const photoButton = (p, q) => { if (p.kind !== 'WRITTEN' || !copyOn()) return []
 window.cgCheckPhoto = () => window.cgOpenCopy(photoFor);
 const copyEntry = () => copyOn() ? list(row('file', 'Copy checking', 'Choose a question and send photos', 'cgOpenCopy()')) : '';
 const BOOT = ['boot', 'getStudentMiniAppBootstrap', { lean: true }];
+/* UI-STEP9: the first screen for an account that is not linked yet, or whose free days are over. */
+const joining = { sending: false, error: '' };
+function codeBox() {
+  return `<label class="label" for="cg-claim">Your code from the coaching</label><input id="cg-claim" autocomplete="off" autocapitalize="characters" maxlength="40" value="${esc(claim.draft)}" oninput="cgClaimDraft(this.value)">` +
+    (claim.error ? `<p class="note" role="alert">Not linked: ${esc(claim.error)}</p>` : '') + buttons(btn(claim.sending ? 'Checking…' : 'Open my account', 'cgClaim()', 'primary', claim.sending));
+}
+function joinScreen(body) {
+  const over = !!body.isTrialExpired, wa = String(body.contactWhatsApp || '');
+  window.cgAskCode = () => { const t = (window.Telegram || {}).WebApp; t && t.initData && t.openLink ? t.openLink(wa) : window.open(wa, '_blank', 'noopener'); };
+  return title('COMMERCE GYAN', over ? 'Your free days are over' : 'Welcome', over ? 'Enter your code to continue your studies' : 'Join your class') +
+    (body.selfTrial && !over ? card('<h2>Try it free for 7 days</h2><p class="sub">Choose your class to start now.</p>' +
+      buttons(btn('I am in Class 11', "cgStartTrial('11')", 'primary', joining.sending), btn('I am in Class 12', "cgStartTrial('12')", 'primary', joining.sending)) +
+      (joining.error ? `<p class="note" role="alert">${esc(joining.error)}</p>` : '')) : '') +
+    card('<h2>I have a code</h2>' + codeBox()) +
+    (/^https:\/\/wa\.me\/\d+/.test(wa) ? card('<h2>No code yet?</h2><p class="sub">Ask Gyan Sir for your code.</p>' + buttons(btn('Ask on WhatsApp', 'cgAskCode()', 'secondary'))) : '');
+}
+window.cgStartTrial = async classLevel => {
+  if (joining.sending) return;
+  Object.assign(joining, { sending: true, error: '' }); render(false);
+  try { const r = await call('startSelfTrial', { classLevel }); if (!r.ok) throw new Error(r.error || 'The free days did not start.'); cache.clear(); go('home'); }
+  catch (e) { joining.error = String(e.message).replace(/^[A-Z_]+:\s*/, ''); }
+  joining.sending = false; render(false);
+};
+/* The days left of a trial, on Home. */
+function trialCard() {
+  const b = (cache.get('boot') || {}).value;
+  return b && b.isTrial && b.trialDaysLeft ? card(`<div class="split"><h2>Free trial</h2>${chip(many(b.trialDaysLeft, 'day') + ' left', 'warn')}</div><p class="sub">Keep your account after the trial with a code from the coaching.</p>` + buttons(btn('I have a code', "openPage('claimPreview')", 'secondary'))) : '';
+}
 /* New: published in the last three days and not opened. The server keeps what was opened; an older server sends no mark, then only this visit counts. */
 const openedNotices = new Set();
 const NOTICE_OPENS = { timetable: 'timetable', dppArchive: 'daily practice', homework: 'homework', exams: 'exam centre', resourceList: 'study material', recovery: 'missed classes', revision: 'revision' };
@@ -1722,7 +1751,7 @@ const wired = {
   home: () => tabScreen('HOME', 'Your classes', s => {
     const rec = (cache.get('recovery') || {}).value, open = Array.isArray(rec) ? rec.length : 0;
     const now = doNow(), words = String(s.Student_Name || 'Student').trim().split(/\s+/), first = words.slice(0, /^(md|mohd|mohammad|mohammed|km|kumari|kumar|sk|shri)\.?$/i.test(words[0]) ? 2 : 1).join(' ');
-    return homeGreeting(s, first) + (now || nextClassHero()) + homeToppers() + firstSteps() +
+    return homeGreeting(s, first) + trialCard() + (now || nextClassHero()) + homeToppers() + firstSteps() +
       sec('Today’s work', "openPage('todayTasks')", 'My plan') + gridMenu(['practice', 'Daily MCQ', 'cgDailyMcq()'], ['file', 'Daily DPP', 'cgDailyDpp()']) + practiceDue() +
       (now ? `<div class="next">${nextClassHero()}</div>` : '') +
       list(nav('refresh', 'Missed classes', open ? `${many(open, 'topic')} on your catch-up list` : 'See your catch-up plan', 'recovery'), nav('chat', 'Ask a doubt', 'Questions and replies', 'doubtHub')) +
