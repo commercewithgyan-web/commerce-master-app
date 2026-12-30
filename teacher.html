@@ -798,6 +798,16 @@ function pick(id, label, pairs, def = '', after = '') {
       `<option value="${esc(v)}" ${String(v) === cur ? 'selected' : ''}>${esc(l)}</option>`).join('') + '</select></div>';
 }
 const choose = (id, label, pairs, def = '', after = '') => pick(id, label, [['', 'Choose…'], ...pairs], def, after);
+/* UI-STEP3: one tap instead of a dropdown. The value sits in a hidden input, so val(id) reads it like any field. */
+function chips(id, label, pairs, def = '') {
+  const cur = String(q(id, def));
+  return `<div class="field"><label>${esc(label)}</label><input type="hidden" id="${id}" value="${esc(cur)}"><div class="filters" role="group" aria-label="${esc(label)}">` +
+    pairs.map(p => Array.isArray(p) ? p : [p, p]).map(([v, l]) => `<button type="button" class="${cur === String(v) ? 'active' : ''}" aria-pressed="${cur === String(v)}" data-v="${esc(v)}" onclick="cgChip('${id}',this)">${esc(l)}</button>`).join('') + '</div></div>';
+}
+window.cgChip = (id, el) => {
+  document.getElementById(id).value = draft[id] = el.dataset.v;
+  [...el.parentNode.children].forEach(b => { b.classList.toggle('active', b === el); b.setAttribute('aria-pressed', String(b === el)); });
+};
 /* One student's results: class tests saved as a total, then question-by-question work. Newest first. */
 const resultRows = res => [
   ...(res.marks || []).map(m => ({ date: m.date, name: [m.testId || 'Class test', m.subject].filter(Boolean).join(' · '), text: m.absent ? 'Absent' : `${m.marks} of ${m.maxMarks} marks` })),
@@ -957,7 +967,7 @@ function openAsked() {
   openPage(want); return true;
 }
 
-return { call, openAsked, load, withData, withCounts, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, resultRows, install, DAYS, weekSlots, slotsToday, slotNow, taskState, taskChange, planWeeks, planWeekCards,
+return { call, openAsked, load, withData, withCounts, write, ask, q, val, input, text, pick, choose, chips, link, blank, todayIST, dayIST, resultRows, install, DAYS, weekSlots, slotsToday, slotNow, taskState, taskChange, planWeeks, planWeekCards,
   setMainTabs: f => { mainTabs = f; }, clearCache: () => cache.clear(), setFlash: m => { flash = m; } };
 })();
 </script><script>
@@ -966,7 +976,7 @@ return { call, openAsked, load, withData, withCounts, write, ask, q, val, input,
  * handlers; rows are addressed by list index. */
 (() => {
 'use strict';
-const { load, withData, withCounts, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, resultRows, weekSlots, slotsToday, slotNow, taskState, taskChange, planWeeks, planWeekCards } = CG;
+const { load, withData, withCounts, write, ask, q, val, input, text, pick, choose, chips, link, blank, todayIST, dayIST, resultRows, weekSlots, slotsToday, slotNow, taskState, taskChange, planWeeks, planWeekCards } = CG;
 CGPrefs.init({ role: 'teacher', call: CG.call, rerender: () => render(false) });
 CGPrefs.load();
 const sess = { cls: '', subject: '', batch: '', student: '' };
@@ -1095,7 +1105,8 @@ views.T01 = () => {
           row('file', 'Recovery tasks', `${toConfirm} waiting for evidence`, "openPage('T12')"),
           row('alert', 'Who needs attention', 'Students who keep missing classes', "openPage('T20')"),
           row('check', 'Attendance correction', 'Ask to change a saved mark', "openPage('T21')"))) +
-        (hidden ? menu(['check', 'Attendance correction', 'T21']) : '');
+        (hidden ? menu(['check', 'Attendance correction', 'T21']) : '') +
+        (owner ? sec('New student') + list(row('file', 'Quick inquiry', 'Name, mobile and class', "openPage('T44')")) : '');
     });
 };
 
@@ -1141,6 +1152,38 @@ window.cgCancelText = async i => { const s = ui.cancelGone[i];
 window.cgRestoreClass = i => { const s = ui.cancelGone[i];
   write({ title: 'Undo this cancellation?', body: `${className(s)}. The class is held, and its students get a Telegram message saying so.`,
     action: 'restoreClass', payload: classAsk(s), done: r => { ui.classMsg = r.message; return r.already ? 'Nothing to undo here. A change approved in the office is changed in the office.' : 'Class restored. ' + told(r); } });
+};
+
+/* ---- UI-STEP3: Quick inquiry. Name, phone and class; the office completes the rest with Edit details. ---- */
+const leadIds = new Map();
+Object.assign(SCREENS, { T44: ['Students', 'Quick inquiry', 'Save a new inquiry without opening OPS', 'getIntakeOptions; createInquiry', 'INQUIRY_CRM'] });
+views.T44 = () => withData(heading('Quick inquiry', 'Three details now. The rest can be added in OPS.'), [['getIntakeOptions', {}]], o => {
+  const sessions = (o.sessions || []).map(String), classes = (o.classes || []).map(String);
+  ui.intake = o;
+  const dup = ui.dup ? card('<h2>Possible duplicates</h2>' + ui.dup.map(c => kv(`${c.type} · ${c.id}`, c.name)).join('') +
+    input('qDupReason', 'Why this is a different person') + actions(btn('Save as a new inquiry', 'cgQuickInquiry(true)') + btn('Do not save', 'cgQuickDrop()', 'secondary')), 'hero') : '';
+  return dup + card(input('qName', 'Student name') + input('qPhone', 'Mobile number', 'tel', 'inputmode="numeric" autocomplete="off"') +
+    chips('qClass', 'Class', classes) + (sessions.length > 1 ? chips('qSession', 'Session', sessions, sessions[0]) : '') + text('qNote', 'Note (optional)')) +
+    (ui.dup ? '' : actions(btn('Save inquiry', 'cgQuickInquiry(false)'))) + (ui.savedInquiry ? note(`Last saved: ${ui.savedInquiry}`) : '');
+});
+window.cgQuickDrop = () => { ui.dup = null; draft = {}; render(); };
+window.cgQuickInquiry = separate => {
+  const o = ui.intake || {}, name = val('qName'), phone = val('qPhone').replace(/\D/g, '').slice(-10), cls = val('qClass'), sessions = (o.sessions || []).map(String);
+  if (!name) return err('Write the student’s name.');
+  if (phone.length !== 10) return err('Write a 10-digit mobile number.');
+  if (!cls) return err('Choose the class.');
+  const prefs = o.contactPreferences || [];
+  const payload = { studentName: name, contactNumber: phone, classLevel: cls, board: 'UNDECIDED', courseInterest: 'UNDECIDED',
+    session: val('qSession') || sessions[0] || '', contactPreference: prefs.includes('CALL') ? 'CALL' : prefs[0] || '', notes: val('qNote'), demoRequested: false };
+  if (separate) {
+    if (!val('qDupReason')) return err('Write why this is a different person.');
+    payload.duplicateDecision = { action: 'CREATE_SEPARATE', reason: val('qDupReason'), reviewedIds: ui.dup.map(c => c.id) };
+  }
+  const key = JSON.stringify(payload); // a second try after a lost reply is saved once
+  if (!leadIds.has(key)) leadIds.set(key, 'tq-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10));
+  write({ title: 'Save this inquiry?', body: `${name} · Class ${cls} · ${phone}. No message is sent.`, action: 'createInquiry', payload: { requestId: leadIds.get(key), ...payload },
+    refused: b => { if (!(b.candidates && b.candidates.length)) return false; ui.dup = b.candidates; return true; },
+    done: r => { leadIds.delete(key); ui.dup = null; ui.savedInquiry = `${name} (${r.enquiryId})`; return `Inquiry ${r.enquiryId} saved.`; } });
 };
 
 /* Today's button opens the class written on its card, so it is not chosen a second time. */
@@ -1906,7 +1949,7 @@ views.T15 = () => heading('More', 'Secondary daily tasks') +
   sec('Classes and tests') + list(row('file', 'Class change', 'No-class, postponed and replacement requests', "openPage('T16')"),
     row('check', 'Offline test marks', 'Marks from a paper test, and each student\'s results', "openPage('T25')"),
     row('file', 'Notice preparation', 'In-app class notice', "openPage('T17')")) +
-  sec('App') + list(row('book', 'Feature availability', 'What is switched on', "openPage('T18')"),
+  sec('App') + list(...((load('getCapabilities', {}).value || {}).isAdmin ? [row('file', 'Quick inquiry', 'Name, mobile and class', "openPage('T44')")] : []), row('book', 'Feature availability', 'What is switched on', "openPage('T18')"),
     ...((load('getCapabilities', {}).value || {}).isAdmin && CGNet.inTelegram() ? [row('settings', 'Open OPS', 'Admissions, fees, timetable and settings', 'cgOpenOps()')] : [])) +
   card('<h3>Appearance</h3>' + filters(['light', 'dark', 'system'], theme, 'setThemeAndRender')) + sec('Your settings') + CGPrefs.settingsCard() +
   note('Fee, coin, annual planner, integration and backup controls are intentionally absent.') + CGPrefs.tip('T15');

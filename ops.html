@@ -989,6 +989,16 @@ function pick(id, label, pairs, def = '', after = '') {
       `<option value="${esc(v)}" ${String(v) === cur ? 'selected' : ''}>${esc(l)}</option>`).join('') + '</select></div>';
 }
 const choose = (id, label, pairs, def = '', after = '') => pick(id, label, [['', 'Choose…'], ...pairs], def, after);
+/* UI-STEP3: one tap instead of a dropdown. The value sits in a hidden input, so val(id) reads it like any field. */
+function chips(id, label, pairs, def = '') {
+  const cur = String(q(id, def));
+  return `<div class="field"><label>${esc(label)}</label><input type="hidden" id="${id}" value="${esc(cur)}"><div class="filters" role="group" aria-label="${esc(label)}">` +
+    pairs.map(p => Array.isArray(p) ? p : [p, p]).map(([v, l]) => `<button type="button" class="${cur === String(v) ? 'active' : ''}" aria-pressed="${cur === String(v)}" data-v="${esc(v)}" onclick="cgChip('${id}',this)">${esc(l)}</button>`).join('') + '</div></div>';
+}
+window.cgChip = (id, el) => {
+  document.getElementById(id).value = draft[id] = el.dataset.v;
+  [...el.parentNode.children].forEach(b => { b.classList.toggle('active', b === el); b.setAttribute('aria-pressed', String(b === el)); });
+};
 /* One student's results: class tests saved as a total, then question-by-question work. Newest first. */
 const resultRows = res => [
   ...(res.marks || []).map(m => ({ date: m.date, name: [m.testId || 'Class test', m.subject].filter(Boolean).join(' · '), text: m.absent ? 'Absent' : `${m.marks} of ${m.maxMarks} marks` })),
@@ -1148,7 +1158,7 @@ function openAsked() {
   openPage(want); return true;
 }
 
-return { call, openAsked, load, withData, withCounts, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, resultRows, install, DAYS, weekSlots, slotsToday, slotNow, taskState, taskChange, planWeeks, planWeekCards,
+return { call, openAsked, load, withData, withCounts, write, ask, q, val, input, text, pick, choose, chips, link, blank, todayIST, dayIST, resultRows, install, DAYS, weekSlots, slotsToday, slotNow, taskState, taskChange, planWeeks, planWeekCards,
   setMainTabs: f => { mainTabs = f; }, clearCache: () => cache.clear(), setFlash: m => { flash = m; } };
 })();
 </script><script>
@@ -1158,7 +1168,7 @@ return { call, openAsked, load, withData, withCounts, write, ask, q, val, input,
  * grant) is a review proposal or a disabled control. Nothing here sends a message. */
 (() => {
 'use strict';
-const { load, withData, withCounts, write, ask, q, val, input, text, pick, choose, link, blank, todayIST, dayIST, resultRows, DAYS, weekSlots, taskState, taskChange, planWeeks, planWeekCards } = CG;
+const { load, withData, withCounts, write, ask, q, val, input, text, pick, choose, chips, link, blank, todayIST, dayIST, resultRows, DAYS, weekSlots, taskState, taskChange, planWeeks, planWeekCards } = CG;
 CGPrefs.init({ role: 'admin', call: CG.call, rerender: () => render(false) });
 CGPrefs.load();
 const ui = { lead: '', roll: '', feeRoll: '', issue: '', cfgKey: '', adm: {}, dup: null, preview: null, quote: {}, resume: {},
@@ -1375,14 +1385,21 @@ views.O02 = () => ui.editLead ? editView() : withData(heading('New inquiry', 'Es
   const pairs = list_ => (list_ || []).map(x => [str(x), x === 'UNDECIDED' ? 'Undecided' : str(x)]);
   const dup = ui.dup ? card(`<h2>Possible duplicates</h2>` + ui.dup.candidates.map(c => kv(`${c.type} · ${c.id}`, `${c.name} · ${sameWhy(c)}`)).join('') +
     input('dupReason', 'Why this is a different person') + actions(btn('Create separate inquiry', 'cgCreate(true)'), btn('Discard duplicate check', "cgClear('dup')", 'secondary')), 'hero') : '';
-  return dup + form(input('leadName', 'Student name (required)') + input('parentName', 'Parent / guardian (required)') + input('contactNumber', 'Contact number (required)', 'tel') +
-    input('parentMobile', 'Parent mobile (optional)', 'tel') + choose('leadClass', 'Class (required)', pairs(o.classes)) + choose('leadBoard', 'Board (required)', pairs(o.boards)) +
-    choose('leadSession', 'Session (required)', pairs(o.sessions)) + choose('leadCourse', 'Course (required)', pairs(o.courses)) +
-    choose('contactPref', 'Contact preference (required)', pairs(o.contactPreferences)) + input('schoolCollege', 'School / college') + input('locality', 'Locality') +
-    input('preferredBatch', 'Preferred batch') + input('leadSource', 'Lead source') + input('referralRollNo', 'Referring student roll (optional)') +
-    input('followUpAt', 'Next follow-up (IST)', 'datetime-local') + pick('demoRequested', 'Demo requested', [['no', 'No'], ['yes', 'Yes']]) +
-    text('leadNotes', 'Notes') + (ui.dup ? '' : actions(btn('Check & save', 'cgCreate(false)'))));
+  const one = list_ => (list_ || []).length === 1 ? str(list_[0]) : '';
+  const pref = (o.contactPreferences || []).includes('CALL') ? 'CALL' : one(o.contactPreferences);
+  return dup + '<div class="formarea">' +
+    sec('Student') + card(input('leadName', 'Student name (required)') + chips('leadClass', 'Class (required)', pairs(o.classes), one(o.classes)) +
+      chips('leadBoard', 'Board (required)', pairs(o.boards), one(o.boards)) + chips('leadCourse', 'Course (required)', pairs(o.courses), one(o.courses)) +
+      chips('leadSession', 'Session (required)', pairs(o.sessions), one(o.sessions))) +
+    sec('Contact') + card(input('contactNumber', 'Contact number (required)', 'tel', 'inputmode="numeric" autocomplete="off"') + input('parentName', 'Parent / guardian (required)') +
+      input('parentMobile', 'Parent mobile (optional)', 'tel', 'inputmode="numeric"') + chips('contactPref', 'Contact by (required)', pairs(o.contactPreferences), pref)) +
+    sec('Next step') + card(input('followUpAt', 'Next follow-up (IST)', 'datetime-local') + chips('demoRequested', 'Demo requested', [['no', 'No'], ['yes', 'Yes']], 'no')) +
+    `<details ontoggle="cgMoreOpen(this.open)"${ui.moreOpen ? ' open' : ''}><summary class="secondary" style="cursor:pointer;margin:12px 0;display:flex">＋ More details (optional)</summary>` +
+    card(input('schoolCollege', 'School / college') + input('locality', 'Locality') + input('preferredBatch', 'Preferred batch') + input('leadSource', 'Lead source') +
+      input('referralRollNo', 'Referring student roll') + text('leadNotes', 'Notes')) + '</details>' +
+    (ui.dup ? '' : actions(btn('Check & save', 'cgCreate(false)'))) + '</div>';
 });
+window.cgMoreOpen = open => { ui.moreOpen = open; };
 /* The duplicate card is drawn above the form, so the page goes to the top to show it. */
 const showDuplicates = b => { if (!(b.candidates && b.candidates.length)) return false; ui.dup = { candidates: b.candidates }; setTimeout(() => { $('content').scrollTop = 0; }, 0); return true; };
 const utc = id => val(id) ? new Date(val(id) + ':00+05:30').toISOString() : '';
