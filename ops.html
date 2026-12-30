@@ -18,6 +18,11 @@ label.checkboxline{min-height:44px;cursor:pointer}
 /* A button is as wide as its words need. */
 .actions .primary,.actions .secondary,.actions .danger{flex:1 1 auto}
 .spfilters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 8px}
+/* UI-STEP8: the copy waiting list. */
+.cg-queue-counts{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.cg-queue-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 8px}
+.cg-queue-tools{margin-top:14px}.cg-queue-tools summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:700}
+.cg-queue-counts>*{border:1px solid var(--line);background:var(--surface);border-radius:99px;padding:5px 11px;font-size:13px;font-weight:700}
 /* UI-STEP1 (owner, 30 Dec 2026): OPS is teal so it is not mistaken for the Teacher app, which stays violet. */
 html,html[data-theme=light]{--accent:#0d6b66;--primary:#0b5752;--on:#fff;--soft:#e3f2f0}
 html[data-theme=dark]{--accent:#7ddbd2;--primary:#8fe5dc;--on:#062a27;--soft:#173d3b}
