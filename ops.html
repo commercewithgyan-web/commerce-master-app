@@ -17,6 +17,7 @@ label.checkboxline{min-height:44px;cursor:pointer}
 @media(max-width:899px){.grid>.card:last-child:nth-child(odd){grid-column:1/-1}}
 /* A button is as wide as its words need. */
 .actions .primary,.actions .secondary,.actions .danger{flex:1 1 auto}
+.spfilters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 8px}
 /* UI-STEP1 (owner, 30 Dec 2026): OPS is teal so it is not mistaken for the Teacher app, which stays violet. */
 html,html[data-theme=light]{--accent:#0d6b66;--primary:#0b5752;--on:#fff;--soft:#e3f2f0}
 html[data-theme=dark]{--accent:#7ddbd2;--primary:#8fe5dc;--on:#062a27;--soft:#173d3b}
@@ -1158,7 +1159,7 @@ function openAsked() {
   openPage(want); return true;
 }
 
-return { call, openAsked, load, withData, withCounts, write, ask, q, val, input, text, pick, choose, chips, link, blank, todayIST, dayIST, resultRows, install, DAYS, weekSlots, slotsToday, slotNow, taskState, taskChange, planWeeks, planWeekCards,
+return { planDay, MODE_WORDS, call, openAsked, load, withData, withCounts, write, ask, q, val, input, text, pick, choose, chips, link, blank, todayIST, dayIST, resultRows, install, DAYS, weekSlots, slotsToday, slotNow, taskState, taskChange, planWeeks, planWeekCards,
   setMainTabs: f => { mainTabs = f; }, clearCache: () => cache.clear(), setFlash: m => { flash = m; } };
 })();
 </script><script>
