@@ -4174,4 +4174,156 @@ else {
   if (!CG.openAsked()) render();
 }
 })();
+</script><script>
+/* UI-STEP11 (owner, 30 December 2026): things of one kind sit together in a folder, and the staff apps can find a button by its name.
+   A layer over the drawn screen: a button listed here is taken out of the long list and shown inside its folder.
+   A button that is not listed stays where it was, so nothing can be lost. */
+(() => {
+  if (typeof window === 'undefined' || typeof render !== 'function' || typeof row !== 'function') return;
+  const student = typeof MODE === 'undefined';
+  const app = student ? 'student' : MODE;
+  const open_ = id => `openPage('${id}')`;
+  const inTelegram = () => typeof CGNet !== 'undefined' && CGNet.inTelegram();
+  const admin = () => typeof CG !== 'undefined' && !!((CG.load('getCapabilities', {}).value || {}).isAdmin);
+  /* [button's action, name, one line, shown only when] */
+  const O = (id, name, sub, when) => [open_(id), name, sub || '', when];
+  const PLANS = {
+    student: {
+      learn: [['calendar', 'Year plan and learning plan', [O('yearPlan', 'Full year plan', 'Every topic, with its expected day'), ["openPage('learningPlan','')", 'Your learning plan', 'Missed classes and catch-up work']]],
+        ['file', 'Notes and videos', [["openPage('resourceList','Chapter notes')", 'Notes by chapter'], ["openPage('resourceList','Class notes')", 'Class notes'], ["openPage('resourceList','Videos')", 'Videos']]]],
+      practice: [['practice', 'Daily', [['cgDailyDpp()', 'Daily DPP'], O('dppArchive', 'All papers', 'Earlier MCQs and written papers'), O('practiceHistory', 'My records')]],
+        ['calendar', 'Tests and homework', [O('exams', 'Exam centre'), O('homework', 'Homework')]],
+        ['learn', 'Subject labs', [["openPage('lab','')", 'Accounts Lab', 'Build the entry yourself'], ["openPage('lab','Economics')", 'Economics Lab', 'Work out the numbers yourself'], ["openPage('lab','Business Studies')", 'Business Studies Lab', 'Read the case and prove the concept']]],
+        ['target', 'Revision', [O('revision', 'Revision'), O('repair', 'Repair weak topics', 'Old topics and where to start'), O('detective', 'Commerce Detective', 'An optional case every weekend')]]],
+      progress: [['target', 'Marks', [O('mastery', 'Subject and chapter scores'), O('readiness', 'Exam readiness')]],
+        ['calendar', 'Attendance and missed classes', [O('attendance', 'Attendance'), ["openPage('recovery','')", 'Missed class recovery', 'Absences and recovery status']]],
+        ['coin', 'Rank and coins', [O('leaderboard', 'Leaderboard'), O('wallet', 'CG Coins & referral', 'Your coin record')]]]
+    },
+    teacher: {
+      T01: [['users', 'New student', [O('T44', 'Quick inquiry', 'Name, mobile and class', admin), ['cgBrochure()', 'Send brochure', 'Share the brochure link on WhatsApp', admin]]]],
+      T04: [['calendar', 'Planning', [O('T45', 'Session plan', 'Every topic of the session, with its expected day'), O('T42', 'Topic plan', 'What comes when, and how it is taught'), O('T29', 'Next class plan', 'Your own notes for the next topic')]],
+        ['book', 'Before class', [O('T38', 'Before class', 'What the class got wrong, and your notes')]],
+        ['check', 'After class', [O('T05', 'Lesson coverage', 'Record what was actually taught'), O('T06', 'Class notes', 'Notes link for the class'), O('T07', 'Recording and replay', 'Replay link for the class'), O('T16', 'Class change', 'No class, postponed or replacement')]]],
+      T09: [['file', 'Tests and marks', [O('T26', 'Planned tests', 'See them and enter marks'), O('T10', 'Marks & feedback', 'One student, with feedback'), O('T25', 'Offline test marks', 'Marks from a paper test'), O('T22', 'Marks correction', 'Change a saved score by review')]],
+        ['check', 'Homework and practice', [O('T28', 'Homework', 'Who handed in the written work'), O('T08', 'Daily practice review', 'Question-level QA'), O('T40', 'Student self-checks', 'Three papers to compare')]],
+        ['file', 'Copy checking', [['cgOpenCopy()', 'Copy checking', 'Written answers from students']]]],
+      T13: [['check', 'Attendance', [O('T03', 'Attendance', 'Mark and confirm the class register'), O('T21', 'Attendance correction', 'Ask to change a saved mark')]],
+        ['alert', 'Follow-up', [O('T12', 'Recovery tasks', 'Missed classes waiting for evidence'), O('T20', 'Who needs attention', 'Students who keep missing classes'), O('T41', 'Student care', 'Who may need a short talk')]],
+        ['chat', 'Doubts', [O('T11', 'Academic doubts', 'Questions waiting for a reply')]]],
+      T15: [['file', 'Notices', [O('T17', 'Notice preparation', 'In-app class notice')]],
+        ['settings', 'Office and settings', [['cgOpenOps()', 'Open OPS', 'Admissions, fees, timetable and settings', () => admin() && inTelegram()], O('T18', 'Feature availability', 'What is switched on')]]]
+    },
+    ops: {
+      O52: [],
+      O01: [['users', 'Inquiries', [O('O02', 'New inquiry'), ['cgBrochure()', 'Send brochure on WhatsApp'], O('O90', 'Admission insight', 'Which source brings admissions')]],
+        ['check', 'Joining', [O('O08', 'Telegram activation', 'Claim codes'), O('O91', 'First 14 days', 'New students who are stuck'), O('O30', 'App trial', 'Review request only'), O('O09', 'Batches and enrollment', 'Capacity, transfer, lifecycle'), O('O72', 'Joined mid-session', 'Work for topics taught before joining'), O('O87', 'Subjects of a student', 'Change them from a date')]],
+        ['file', 'Student account', [O('O10', 'Enrollment and lifecycle', 'Promotion, completion, withdrawal review'), O('O78', 'Suspend or restore', 'Close the app for one student'), O('O92', 'Class 12 renewal', 'Who continues after Class 11'), O('O84', 'Year close', 'Once a year, with a preview first')]],
+        ['settings', 'Plans and access', [O('O120', 'Plans and features', 'Plans A to D, and what each one can use'), O('O121', 'One student’s features', 'Choose a plan, or switch a feature'), O('O101', 'Assistant access', 'Limit an assistant to batches and dates')]]],
+      O11: [['wallet', 'Take payment', [O('O47', 'Record fee payment'), O('O55', 'Record a payment promise', 'Holds late fees until the date')]],
+        ['file', 'Receipts', [O('O48', 'Fee receipt', 'Preview, print, resend'), O('O12', 'Receipts and allocations', 'Read only'), O('O49', 'Fee collection report', 'By day and mode')]],
+        ['alert', 'Dues', [O('O103', 'Unpaid fees', 'Who is late, and closing the app by hand'), O('O67', 'Late fees', 'Suggested; you approve'), O('O56', 'Grace overrides', 'A dated Grace for one student'), O('O98', 'Cash and seats', 'The next 60 days')]],
+        ['settings', 'Set fees', [O('O64', 'Fee prices and rules', 'Change any price, the late fee and the start date'), O('O66', 'Make fee bills', 'Look first, then make'), O('O65', 'Student fee account', 'Plan, charges, discounts and corrections'), O('O68', 'Coins, receipts, contact details and limits', 'What a receipt says, phone numbers and limits'), O('O35', 'Fee policy drafts', 'Versioned, not activated'), O('O14', 'Coins and referral', 'Rewards, claims and checks')]],
+        ['check', 'Corrections', [O('O54', 'Add charge or concession'), O('O51', 'Reverse or refund a receipt'), O('O13', 'Financial correction', 'Review proposal'), O('O50', 'Fee recovery and discrepancies', 'Retry pending updates'), O('O42', 'Reconciliation and disputes', 'Cases that block finance actions'), O('O31', 'Payment allocation review', 'No posting')]]],
+      O15: [['calendar', 'Classes', [O('O16', 'Calendar and batch schedules'), O('O77', 'Academic calendar', 'Holidays, exams and events'), O('O60', 'Forgotten class', 'Record a class from an earlier day'), O('O19', 'Classplus tasks', 'Manual confirmation')]],
+        ['book', 'Syllabus', [O('O89', 'Teaching outlook', 'Will the syllabus finish on time'), O('O106', 'Teaching mode plan', 'Offline class, Android app or YouTube'), O('O62', 'Syllabus list', 'Add, remove or rename topics'), O('O88', 'Compare with the board', 'Find chapters that differ'), O('O17', 'Curriculum review and coverage', 'Topics taught in each subject'), O('O59', 'Curriculum versions', 'Earlier versions and rollback'), O('O18', 'Resource catalogue', 'Draft and publish')]],
+        ['file', 'Questions', [O('O73', 'Question bank', 'Search, approve, add, import and export'), O('O86', 'Practice plan', 'Subject and number for each weekday'), O('O94', 'Practice Lab', 'Entries students build line by line'), O('O96', 'Chapter links', 'Which chapter to repair first'), O('O97', 'Mistake reasons', 'Why each wrong option is wrong'), O('O104', 'Thinking levels', 'Know, apply or analyse'), O('O99', 'Saturday cases', 'Commerce Detective'), O('O100', 'Hindi explanations', 'For the most missed questions')]],
+        ['check', 'Tests', [O('O70', 'Test schedule', 'Plan a class test or cancel one'), O('O80', 'Paper patterns', 'Sections and marks'), O('O81', 'Test papers', 'Made from approved questions'), O('O57', 'Student test results', 'Online and offline together'), O('O85', 'Exam support', 'Extra time or large text for one student')]],
+        ['users', 'Student reports', [O('O93', 'Records check', 'Do the records agree'), O('O76', 'Attendance report', 'By class and by student'), O('O79', 'Student report', 'One PDF for one student'), O('O71', 'Monthly reports', 'Draft, edit and approve'), O('O58', 'Inactive students', 'Who has stopped using the app')]]],
+      O53: [['file', 'Requests and records', [O('O21', 'Requests waiting for review'), O('O22', 'Identity and record correction', 'Verified changes only'), O('O63', 'Duplicate students', 'Two records of the same student'), O('O61', 'Parent contact', 'Reports to copy and follow-ups')]],
+        ['chat', 'Help desk', [O('O20', 'Support issues and teacher doubts', 'Everything waiting for an answer'), O('O95', 'See a student\'s app', 'Only for looking')]],
+        ['users', 'Privacy and consent', [O('O43', 'Privacy requests and retention', 'Data rights and legal holds'), O('O44', 'Guardian verification and consent', 'Staff-recorded decisions'), O('O69', 'AI for each student', 'On or off, student by student')]],
+        ['settings', 'App controls', [O('O26', 'Roles and feature gates', 'Server enforced'), O('O41', 'Feature control centre', 'Phases and emergency disable'), O('O45', 'Controlled pilot', 'Roster and enforcement'), O('O24', 'Versioned policies', 'Status, conflicts, approval'), O('O37', 'Academic and operational settings', 'Per-setting editor')]],
+        ['alert', 'Safety', [O('O27', 'Monitoring and audit', 'Health and audit log'), O('O83', 'Failed messages and timers', 'Send again, or stop'), O('O28', 'Backup and restore', 'Create a copy'), O('O46', 'Desktop sign-in', 'Use OPS on a computer')]],
+        ['chat', 'Messages', [O('O25', 'Message templates', 'Drafts and activation'), O('O190', 'Doubt answer style', 'How students are answered')]],
+        ['users', 'My settings and Teacher', [O('O23', 'Language, text size and app settings'), ['cgOpenTeacher()', 'Open Teacher', 'What you save there is real', inTelegram]]]]
+    }
+  };
+  const plan = PLANS[app];
+  if (!plan) return;
+  /* Screens whose own buttons live in folders elsewhere, and shortcuts that only repeat a tab. */
+  const ALSO_STRIP = app === 'ops' ? ['O20', 'O23'] : student ? ['profile'] : [];
+  const REPEATS = app === 'teacher' ? ["go('T04')", "go('T09')", 'cgBeforeClass()'] : student ? ["openPage('doubtHub')"] : []; // doubts stay on Home
+  /* Dashboard is today's work: it keeps its own buttons. */
+  const KEEP = app === 'ops' ? { O52: true } : {};
+  const all = [].concat(...Object.values(plan).map(folders => [].concat(...folders.map(f => f[2].map(item => ({ folder: f[1], icon: f[0], item }))))));
+  /* A page with no argument is written both as openPage('x') and openPage('x',''). */
+  const same = action => String(action).replace(",'')", ')');
+  const listed = new Set(all.map(x => same(x.item[0])).concat(REPEATS));
+  const shown = item => !item[3] || item[3]();
+  const live = {}, opened = {};
+  const here = () => student ? (page === tab ? page : '') : current;
+  const box = () => document.getElementById(student ? 'main' : 'content');
+  const sub = item => live[same(item[0])] || item[2] || '';
+  /* The staff apps' rows make text safe themselves; the student app's rows do not. */
+  const safe = text => student ? esc(text) : text;
+  const itemRow = (icon, item) => row(icon, item[1], safe(sub(item)), item[0].replace(/"/g, '&quot;'));
+  const html = h => { const t = document.createElement('template'); t.innerHTML = h; return t.content; };
+
+  function strip(root) {
+    let marker = null;
+    root.querySelectorAll('button[onclick]').forEach(b => {
+      const action = same(b.getAttribute('onclick'));
+      if (!listed.has(action)) return;
+      const line = b.querySelector('.sub');
+      if (line && line.textContent.trim()) live[action] = line.textContent.trim();
+      let at = b.parentElement;
+      b.remove();
+      /* A box left with nothing goes too, with the heading above it. */
+      while (at && at !== root && !at.querySelector('button,input,select,textarea') && !at.textContent.trim()) {
+        const up = at.parentElement, before = at.previousElementSibling;
+        if (before && before.matches('.section')) before.remove();
+        if (!marker) { marker = document.createComment('folders'); up.insertBefore(marker, at); }
+        else if (at.contains(marker)) up.insertBefore(marker, at); // the place for the folders moves out with it
+        at.remove();
+        at = up;
+      }
+    });
+    return marker;
+  }
+
+  function folderBlock(id) {
+    const folders = (plan[id] || []).map(f => ({ icon: f[0], name: f[1], items: f[2].filter(shown) })).filter(f => f.items.length);
+    if (!folders.length) return '';
+    const now = folders.find(f => f.name === opened[id]);
+    if (now) return `<div class="cg-folder"><button class="secondary cg-allfolders" onclick="cgFolder('')">‹ All folders</button>` + sec(now.name) + list(...now.items.map(i => itemRow(now.icon, i))) + '</div>';
+    /* A folder of one opens that one straight away. */
+    return `<div class="cg-folder">` + list(...folders.map(f => f.items.length === 1 ? itemRow(f.icon, f.items[0]) : row(f.icon, f.name, safe(f.items.map(i => i[1]).join(' · ')), `cgFolder('${f.name.replace(/'/g, '\\\'')}')`))) + '</div>';
+  }
+
+  function arrange() {
+    const id = here(), root = box();
+    if (!root || !id || !(plan[id] || ALSO_STRIP.includes(id)) || root.querySelector('.cg-folder,.cg-find')) return;
+    if (student && typeof blocked === 'function' && blocked()) return; // a locked account sees only its locked screen
+    if (!KEEP[id]) {
+      let marker = strip(root);
+      const block = folderBlock(id);
+      if (block) {
+        let anchor = marker;
+        const grid = marker && marker.parentElement.closest('.deskgrid');
+        if (grid) anchor = grid;
+        if (anchor) anchor.parentNode.insertBefore(html(block), anchor); else root.appendChild(html(block));
+      }
+    }
+    if (!student && plan[id]) {
+      const find = html('<div class="cg-find"><div class="field"><label for="cgFindButton">Find a button</label><input id="cgFindButton" type="search" autocomplete="off" placeholder="Such as: receipt, homework, syllabus" oninput="cgFindButton(this.value)"></div><div id="cgFound"></div></div>');
+      const head = root.querySelector('.header');
+      if (head) head.after(find); else root.prepend(find);
+    }
+  }
+
+  window.cgFolder = name => { opened[here()] = name; render(false); };
+  window.cgFindButton = typed => {
+    const words = typed.toLowerCase().split(/\s+/).filter(Boolean), out = document.getElementById('cgFound');
+    if (!out) return;
+    if (!words.length) { out.innerHTML = ''; return; }
+    const hits = all.filter(x => shown(x.item) && words.every(w => `${x.item[1]} ${x.item[2] || ''} ${x.folder}`.toLowerCase().includes(w))).slice(0, 12);
+    out.innerHTML = hits.length ? list(...hits.map(x => row(x.icon, x.item[1], x.folder, x.item[0].replace(/"/g, '&quot;')))) : '<p class="note">No button has that name.</p>';
+  };
+
+  const drawn = render;
+  render = function (top) { const r = drawn(top); arrange(); return r; };
+  const went = go;
+  go = function (id) { delete opened[id]; return went(id); }; // a tap on a tab starts at its folders
+  arrange();
+})();
 </script><script>document.getElementById('cg-hold').remove()</script></body></html>
