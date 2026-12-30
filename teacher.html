@@ -968,6 +968,9 @@ function openAsked() {
   openPage(want); return true;
 }
 
+/* UI-STEP6: the public brochure as a WhatsApp message. The sender chooses the person in WhatsApp; no student detail is in the link. */
+window.cgBrochure = () => { const url = 'https://wa.me/?text=' + encodeURIComponent('Namaste! Commerce Gyan (Class 11 & 12 commerce coaching, Begusarai) ka brochure yahan se download karein:\nhttps://commercewithgyan-web.github.io/commerce-master-app/brochure.pdf'), t = window.Telegram && window.Telegram.WebApp;
+  t && t.initData && t.openLink ? t.openLink(url) : window.open(url, '_blank', 'noopener'); };
 return { planDay, MODE_WORDS, call, openAsked, load, withData, withCounts, write, ask, q, val, input, text, pick, choose, chips, link, blank, todayIST, dayIST, resultRows, install, DAYS, weekSlots, slotsToday, slotNow, taskState, taskChange, planWeeks, planWeekCards,
   setMainTabs: f => { mainTabs = f; }, clearCache: () => cache.clear(), setFlash: m => { flash = m; } };
 })();
@@ -1107,7 +1110,7 @@ views.T01 = () => {
           row('alert', 'Who needs attention', 'Students who keep missing classes', "openPage('T20')"),
           row('check', 'Attendance correction', 'Ask to change a saved mark', "openPage('T21')"))) +
         (hidden ? menu(['check', 'Attendance correction', 'T21']) : '') +
-        (owner ? sec('New student') + list(row('file', 'Quick inquiry', 'Name, mobile and class', "openPage('T44')")) : '');
+        (owner ? sec('New student') + list(row('file', 'Quick inquiry', 'Name, mobile and class', "openPage('T44')"), row('file', 'Send brochure', 'Share the brochure link on WhatsApp', 'cgBrochure()')) : '');
     });
 };
 

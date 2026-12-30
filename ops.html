@@ -1159,6 +1159,9 @@ function openAsked() {
   openPage(want); return true;
 }
 
+/* UI-STEP6: the public brochure as a WhatsApp message. The sender chooses the person in WhatsApp; no student detail is in the link. */
+window.cgBrochure = () => { const url = 'https://wa.me/?text=' + encodeURIComponent('Namaste! Commerce Gyan (Class 11 & 12 commerce coaching, Begusarai) ka brochure yahan se download karein:\nhttps://commercewithgyan-web.github.io/commerce-master-app/brochure.pdf'), t = window.Telegram && window.Telegram.WebApp;
+  t && t.initData && t.openLink ? t.openLink(url) : window.open(url, '_blank', 'noopener'); };
 return { planDay, MODE_WORDS, call, openAsked, load, withData, withCounts, write, ask, q, val, input, text, pick, choose, chips, link, blank, todayIST, dayIST, resultRows, install, DAYS, weekSlots, slotsToday, slotNow, taskState, taskChange, planWeeks, planWeekCards,
   setMainTabs: f => { mainTabs = f; }, clearCache: () => cache.clear(), setFlash: m => { flash = m; } };
 })();
@@ -1328,7 +1331,7 @@ views.O01 = () => withData(heading('Admissions', 'Inquiry → demo → enrollmen
   const items = ui.leads = all.filter(F[chosen]);
   const chip = l => pill(l.Conversion_Status ? words(l.Conversion_Status) : 'No stage', F.Ready(l) || F.Admitted(l) ? 'good' : '');
   return `<div class="summary">${grid(stat('Open inquiries', all.filter(open).length), stat('Ready', all.filter(F.Ready).length), stat('Admitted', all.filter(F.Admitted).length))}</div>` +
-    cols(sec('Inquiry pipeline') + `<div class="toolbar"><input aria-label="Search inquiries" placeholder="Search name, class or inquiry ID" value="${esc(ui.find)}" oninput="cgFind(this.value)">${goBtn('+ New inquiry', 'O02', 'primary')}</div>` +
+    cols(sec('Inquiry pipeline') + `<div class="toolbar"><input aria-label="Search inquiries" placeholder="Search name, class or inquiry ID" value="${esc(ui.find)}" oninput="cgFind(this.value)">${goBtn('+ New inquiry', 'O02', 'primary')}${btn('Send brochure on WhatsApp', 'cgBrochure()')}</div>` +
     filters(Object.keys(F), chosen, 'cgLeadFilter') +
     (items.length ? `<div class="found">${list(...items.slice(0, 200).map((l, i) => row('users', leadTitle(l), leadSub(l), `cgOpenLead(${i})`, chip(l))))}</div>` +
       (items.length > 200 ? note(`Showing 200 of ${items.length}.`) : '') : empty('No inquiries in this stage.')) +
