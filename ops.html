@@ -3872,7 +3872,7 @@ Object.assign(SCREENS, {
 const SEND_STATE = { PENDING: 'Will be tried again', RETRY: 'Will be tried again', NEEDS_REVIEW: 'Not sure if it arrived', GIVEN_UP: 'Stopped trying' };
 const TIMER_WORK = { closeStaleSessions: 'Closes a class the teacher forgot to end', sendMissedClassReminders: 'Reminds students about a missed class', retryFailedSendsTick: 'Tries failed messages again', fillDailyQuestions: 'Prepares daily questions', morningThree: 'Your 7 AM message', eveningDigest: 'Evening message to students',
   sendDailyNotifications: 'Morning message', sendSubjectiveAnswerPDF: 'Written answers PDF', sendFeeReminders: 'Fee reminders', prewarmDailyPackage: 'Makes the daily practice sets', sendSubjectiveQuestionPDF: 'Written questions PDF',
-  notifyAdminForReview: 'Asks you to review questions', updateLeaderboard: 'Updates ranks', dailyBackup: 'Daily backup', sendWeeklySummaries: 'Weekly message', autoReconcileNotebookRegistry: 'Checks the notebook list' };
+  notifyAdminForReview: 'Asks you to review questions', updateLeaderboard: 'Updates ranks', dailyBackup: 'Daily backup', sendWeeklySummaries: 'Weekly message', autoReconcileNotebookRegistry: 'Checks the notebook list', warmYearPlansTick: 'Keeps the year plan ready' };
 let failed = [];
 views.O83 = () => withData(heading('Failed messages and timers', 'Messages that did not reach a student, and the automatic jobs'), [['listFailedSends', {}], ['listInstalledTriggers', {}]], (f, t) => {
   failed = f.items || [];

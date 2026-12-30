@@ -1,9 +1,9 @@
 {
   "student": "10c9809deda2765a",
   "teacher": "1600efd3ebe969bb",
-  "ops": "7c2589571756eb9b",
+  "ops": "20c87b4bbd9451ee",
   "index": "581aaeff59432f2a",
-  "source_commit": "77fa951",
-  "backend": "production, version @246",
+  "source_commit": "a867abc",
+  "backend": "production, version @247",
   "env": "PRODUCTION"
 }
