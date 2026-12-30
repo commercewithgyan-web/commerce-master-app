@@ -168,6 +168,31 @@ setTheme('system');render();$('dialog').addEventListener('cancel',()=>pendingAct
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', add); else add();
 })();
+/* Dates read as "10 Dec 2026" on every screen (owner, 30 Dec 2026). Only shown text changes: values, fields and links stay as stored. */
+(function () {
+  var MONTHS = 'JanFebMarAprMayJunJulAugSepOctNovDec';
+  var ISO = /(^|[^\w\-\/=.])(20\d\d)-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])(?:[ T]([01]\d|2[0-3]):([0-5]\d)(?::\d\d(?:\.\d+)?)?(Z|\+05:30)?)?(?![\w\-\/])/g;
+  function plain(all, before, y, m, d, hh, mm, zone) {
+    if (zone === 'Z') { var t = new Date(Date.UTC(+y, m - 1, +d, +hh, +mm) + 19800000); y = t.getUTCFullYear(); m = t.getUTCMonth() + 1; d = t.getUTCDate(); hh = ('0' + t.getUTCHours()).slice(-2); mm = ('0' + t.getUTCMinutes()).slice(-2); }
+    return before + (+d) + ' ' + MONTHS.substr(m * 3 - 3, 3) + ' ' + y + (hh ? ', ' + hh + ':' + mm : '');
+  }
+  function fix(node) {
+    if (node.nodeType === 3) {
+      var p = node.parentNode;
+      if (!p || /^(SCRIPT|STYLE|TEXTAREA)$/.test(p.nodeName) || (p.nodeName === 'OPTION' && !p.hasAttribute('value')) || p.isContentEditable) return;
+      var next = node.nodeValue.replace(ISO, plain);
+      if (next !== node.nodeValue) node.nodeValue = next;
+    } else if (node.nodeType === 1) for (var c = node.firstChild; c; c = c.nextSibling) fix(c);
+  }
+  function start() {
+    if (!window.MutationObserver) return;
+    fix(document.body);
+    new MutationObserver(function (changes) {
+      changes.forEach(function (c) { if (c.type === 'characterData') fix(c.target); else Array.prototype.forEach.call(c.addedNodes, fix); });
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
 </script><script>
 /* CG ERP V4: one network and error layer for the Student, Teacher and OPS builds (CG-05/06/17/19).
  * - One call(): read and write timeouts, safe resend of reads and busy replies, typed errors.
@@ -3038,7 +3063,7 @@ if (!CG.openAsked()) render();
   const PLANS = {
     student: {
       learn: [['calendar', 'Year plan and learning plan', [O('yearPlan', 'Full year plan', 'Every topic, with its expected day'), ["openPage('learningPlan','')", 'Your learning plan', 'Missed classes and catch-up work']]],
-        ['file', 'Notes and videos', [["openPage('resourceList','Chapter notes')", 'Notes by chapter'], ["openPage('resourceList','Class notes')", 'Class notes'], ["openPage('resourceList','Videos')", 'Videos']]]],
+        ['file', 'Notes and videos', [["openPage('resourceList','Chapter notes')", 'Notes by chapter'], ["openPage('resourceList','Class notes')", 'Class notes'], ["openPage('resourceList','Videos')", 'Videos'], ["openPage('flashCards','')", 'Flash cards', 'Revise one card at a time']]]],
       practice: [['practice', 'Daily', [['cgDailyDpp()', 'Daily DPP'], O('dppArchive', 'All papers', 'Earlier MCQs and written papers'), O('practiceHistory', 'My records')]],
         ['calendar', 'Tests and homework', [O('exams', 'Exam centre'), O('homework', 'Homework')]],
         ['learn', 'Subject labs', [["openPage('lab','')", 'Accounts Lab', 'Build the entry yourself'], ["openPage('lab','Economics')", 'Economics Lab', 'Work out the numbers yourself'], ["openPage('lab','Business Studies')", 'Business Studies Lab', 'Read the case and prove the concept']]],
