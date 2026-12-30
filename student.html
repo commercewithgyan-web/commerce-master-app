@@ -3393,7 +3393,7 @@ if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner
 
     function handleAction(action, ds, el) {
       if (action === 'stu-open-home' || action === 'stu-retry-home') return openHome();
-      if (action === 'stu-pick-question') { if (win.openPage) win.openPage('homework'); return; }
+      if (action === 'stu-pick-question') { if (win.openPage) win.openPage('dppArchive'); return; }
       if (action === 'stu-trigger-cam' && doc) { picking = true; var cam = doc.getElementById('cg-copy-cam'); if (cam) cam.click(); return; }
       if (action === 'stu-trigger-gal' && doc) { picking = true; var gal = doc.getElementById('cg-copy-gal'); if (gal) gal.click(); return; }
       if (action === 'stu-toggle-timer') { if (state.sendState.timerRunning) stopTimer(); else startTimer(); draw(); return; }
