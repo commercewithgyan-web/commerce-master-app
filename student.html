@@ -630,6 +630,8 @@ function create(safeReads) {
       }
     } catch (e) {
       if (e.auth) { if (data) keep(null); onAuthFail(e); }
+      /* The entry page must ask again who this is, once the server says this page is not theirs. */
+      if (['FORBIDDEN', 'NOT_REGISTERED', 'IDENTITY_CONFLICT'].includes(e.kind)) saved.forgetPage();
       throw e;
     }
   }
@@ -1234,9 +1236,10 @@ function load(key, action, payload) {
 /* The student's own last screens stay on their phone, so the app opens at once (owner decision, 25 Dec 2026).
  * Not kept: phone numbers, fees, practice questions, and anything while staff look at a student's app. */
 const ON_PHONE = ['timetable', 'attendance', 'exams', 'progress', 'coverage', 'syllabus', 'week', 'missed', 'recovery', 'readiness',
-  'dashboard', 'resources', 'flash', 'notices', 'doubts', 'enrollments', 'tickets', 'attempts', 'archive'];
+  'dashboard', 'resources', 'flash', 'notices', 'doubts', 'enrollments', 'tickets', 'attempts', 'archive', 'day', 'rank', 'effort'];
 /* The practice list is kept without the questions themselves: only how many each set has. */
-const forPhone = (key, v) => key !== 'archive' ? v : Object.assign({}, v, { slim: true,
+/* Classmates' names are not kept, and neither are an exit check's questions. */
+const forPhone = (key, v) => key === 'effort' ? Object.assign({}, v, { top: [], more: 0 }) : key === 'day' ? Object.assign({}, v, { exits: [], now: v.now && v.now.kind === 'EXIT_CHECK' ? null : v.now }) : key !== 'archive' ? v : Object.assign({}, v, { slim: true,
   packages: (v.packages || []).map(p => ({ packageId: p.packageId, version: p.version, date: p.date, kind: p.kind, questions: (p.questions || []).map(() => null) })) });
 const NAME_ONLY = ['Student_Name', 'Roll_No', 'Class', 'Board', 'Batch_ID', 'Status'];
 function keepOnPhone(key, v) {

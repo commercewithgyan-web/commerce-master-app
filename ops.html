@@ -623,6 +623,8 @@ function create(safeReads) {
       }
     } catch (e) {
       if (e.auth) { if (data) keep(null); onAuthFail(e); }
+      /* The entry page must ask again who this is, once the server says this page is not theirs. */
+      if (['FORBIDDEN', 'NOT_REGISTERED', 'IDENTITY_CONFLICT'].includes(e.kind)) saved.forgetPage();
       throw e;
     }
   }

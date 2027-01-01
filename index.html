@@ -35,7 +35,7 @@ async function ask(action,payload,auth){
   const res=await timed(URL_,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action,payload,initData:auth})},15000);
   const text=await res.text(); try{return JSON.parse(text)}catch(e){throw {busy:true}}
 }
-/* A student's page is remembered per Telegram account, so later openings skip the question "who is this?".
+/* Who this is gets remembered per Telegram account, so later openings skip the question "who is this?".
    It only chooses a page: the server checks every request, and the page forgets this when the answer changes. */
 const uid=(()=>{try{return String(JSON.parse(new URLSearchParams(initData).get('user')).id)}catch(e){return ''}})();
 const PAGE_KEY=/^\d+$/.test(uid)?'cg-page-'+uid:'';
@@ -44,6 +44,12 @@ const query=new URLSearchParams(location.search);
 const open=[query.get('open'),...location.hash.slice(1).split('&')].find(x=>x==='missed'||x==='redpen');
 let known=''; try{ known=PAGE_KEY?window.localStorage.getItem(PAGE_KEY):'' }catch(e){}
 if(known==='student'&&!query.get('app')&&!query.get('as')) return location.replace('student.html?v='+ver('student')+(open?'&open='+open:''));
+// The owner teaches from the phone and runs the office on a computer. Each page has a button to the other one.
+const onPhone=/^(ios|android)/.test(String((tg&&tg.platform)||'')), app=query.get('app');
+if((known==='admin'||known==='subadmin')&&app!=='student'&&!query.get('as')){
+  const go=known==='subadmin'?'teacher':app==='ops'||app==='teacher'?app:onPhone?'teacher':'ops';
+  return location.replace(go+'.html?v='+ver(go));
+}
 let r;
 try{
   const auth=(kept&&kept.token)||initData;
@@ -69,15 +75,14 @@ if(/PILOT_NOT_ENROLLED/.test(err))return show('Not in the pilot group yet','The 
 if(/SERVER_BUSY|TOO_MANY_REQUESTS|Service .*failed/.test(err))return show('The server is busy','Many people are using the app right now. Please try again shortly.',{retry:true,ref:ref()});
 // Role is decided by the server from signed initData. This redirect is only a convenience: every page re-checks on every call.
 let page;
-// The owner teaches from the phone and runs the office on a computer. Each page has a button to the other one.
-if(r&&r.role==='ADMIN')page=/^(ios|android)/.test(String(tg.platform||''))?'teacher':'ops'; else if(r&&r.role==='SUB_ADMIN')page='teacher'; else if(r&&(r.role==='STUDENT'||r.requiresClaimCode))page='student';
+if(r&&r.role==='ADMIN')page=onPhone?'teacher':'ops'; else if(r&&r.role==='SUB_ADMIN')page='teacher'; else if(r&&(r.role==='STUDENT'||r.requiresClaimCode))page='student';
 else if(r&&r.role==='FORMER_STUDENT')return show('Your course has ended','This account no longer has access to the app. Contact the institute if this is a mistake.');
 else if(/STUDENT_NOT_FOUND|NOT_REGISTERED|UNREGISTERED/.test(err)||(r&&r.ok!==false&&!r.role))return show('This account is not registered','Your Telegram account is not linked to an enrolled student or staff member. Ask the institute for a link code.');
 else return show('Something went wrong','The server could not open the app for this account.',{retry:true,ref:ref()});
-const want=new URLSearchParams(location.search).get('app'); // optional, honoured only when the server already says the caller is staff
+const want=app; // optional, honoured only when the server already says the caller is staff
 if(want==='teacher'&&(r.role==='ADMIN'||r.role==='SUB_ADMIN'))page='teacher'; if(want==='ops'&&r.role==='ADMIN')page='ops';
 const as=new URLSearchParams(location.search).get('as')||'',look=want==='student'&&r.role==='ADMIN'&&/^[A-Za-z0-9-]{3,40}$/.test(as); if(look)page='student'; // the server checks this again on every request
-try{ if(PAGE_KEY){ if(r.role==='STUDENT') window.localStorage.setItem(PAGE_KEY,'student'); else window.localStorage.removeItem(PAGE_KEY) } }catch(e){}
+try{ if(PAGE_KEY){ const who={STUDENT:'student',ADMIN:'admin',SUB_ADMIN:'subadmin'}[r.role]; if(who) window.localStorage.setItem(PAGE_KEY,who); else window.localStorage.removeItem(PAGE_KEY) } }catch(e){}
 location.replace(page+'.html?v='+ver(page)+(look?'&as='+encodeURIComponent(as):'')+(page==='student'&&!look&&open?'&open='+open:''));
 })();
 </script></body></html>
