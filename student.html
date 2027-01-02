@@ -2250,7 +2250,7 @@ const wired = {
     const x = /^\d+$/.test(arg) && catalogue(r)[Number(arg)];
     if (!x) return missing();
     return title('RESOURCE', txt(x.head), x.sub.map(v => txt(v)).join(' · ')) +
-      card(kv('Type', txt(x.kind)) + (x.first ? kv('Study this first', txt(x.first)) : '') + (x.ref || !siteOf(x.url) ? '' : kv('Opens in', siteOf(x.url))) + (x.ref ? noteView(x) : `<p>${link(x.url, { 'Short video': 'Watch the video', 'Flash cards': 'Open flash cards' }[x.kind] || 'Open resource')}</p>`)) +
+      card(kv('Type', txt(x.kind)) + (x.first ? kv('Study this first', txt(x.first)) : '') + (x.ref || !siteOf(x.url) ? '' : kv('Opens in', siteOf(x.url))) + (x.kind === 'Bot video' ? buttons(btn('Send this video to my chat', 'cgSendVideo()')) : x.ref ? noteView(x) : `<p>${link(x.url, { 'Short video': 'Watch the video', 'Flash cards': 'Open flash cards' }[x.kind] || 'Open resource')}</p>`)) +
       (x.id ? buttons(btn('Check your understanding', `openPage('conceptCheck','${Number(arg)}')`, 'secondary')) : '') +
       buttons(reportBtn('Report a problem', `Resource: ${[x.head].concat(x.sub).join(', ')}`));
   }),
@@ -3151,6 +3151,19 @@ window.cgPlayFile = async () => {
     /* After the wait a phone may refuse sound: start silent and offer it. */
     video.play().catch(() => { video.muted = true; sound.hidden = false; video.play().catch(() => {}); });
   } catch (e) { note.textContent = 'Could not open: ' + e.message; }
+};
+/* The bot puts the video in the student's own chat; the app then closes so that chat is on screen. */
+let sendingVideo = false;
+window.cgSendVideo = async () => {
+  const r = (cache.get('resources') || {}).value, x = r && /^\d+$/.test(arg) && catalogue(r)[Number(arg)];
+  if (!x || sendingVideo) return;
+  sendingVideo = true; notify('Sending the video...');
+  try {
+    await call('sendClassVideo', { resourceId: x.id });
+    notify('The video is in your CGHELP chat.');
+    setTimeout(() => { const t = (window.Telegram || {}).WebApp; if (t && t.initData && t.close) t.close(); }, 900);
+  } catch (e) { notify('Could not send: ' + e.message); }
+  sendingVideo = false;
 };
 window.cgRecording = async i => {
   const x = ((cache.get('missed') || {}).value || [])[i];
