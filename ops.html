@@ -530,7 +530,7 @@ const randomKey = () => Array.from(window.crypto.getRandomValues(new Uint8Array(
 const RETRIES = 2, TIMEOUT_RETRIES = 1, RETRY_MS = cfg.retryMs || 1500;
 const READ_MS = cfg.readMs || 25000, WRITE_MS = cfg.writeMs || 40000;
 /* An admission took 31 to 47 seconds and a bill run 25 on genuine Apps Script (25 Dec 2026): these get two minutes. */
-const SLOW_WRITES = ['askDoubt', 'submitCopy', 'checkMyCopy', 'approveCopy', 'runCopyCheck', 'convertToAdmission', 'makeDueFeeBills', 'prepareAdmissionSettings', 'executeYearClose', 'cancelClass', 'restoreClass'];
+const SLOW_WRITES = ['askDoubt', 'submitCopy', 'checkMyCopy', 'getMyReportPdf', 'approveCopy', 'runCopyCheck', 'convertToAdmission', 'makeDueFeeBills', 'prepareAdmissionSettings', 'executeYearClose', 'cancelClass', 'restoreClass'];
 let onAuthFail = () => {};
 /* Apps Script answers a burst over its per-account limit with an HTML page (HTTP 200) before doPost
  * runs (Phase D, 6 Dec 2026: 23 of 100 simultaneous calls). */
@@ -3820,7 +3820,7 @@ views.O79 = () => onStudent('Student report', 'From saved records only', [r => [
   const f = r.report || {}, a = f.attendance || {}, p = f.practice || {};
   return card(kv('Class and batch', [f.classLevel, f.batchId].filter(Boolean).join(' · ')) + kv('Admitted on', f.admissionDate || 'Not recorded') + kv('Attendance', pctWord(a.pct)) + kv('Daily practice', p.answered ? `${p.right} right of ${p.answered}` : 'No answers')) +
     actions(btn(CGNet.inTelegram() ? 'Send PDF to my Telegram' : 'Download PDF', 'cgStudentPdf()')) + sec('Tests') + ((f.tests || []).length ? table(['Date', 'Subject', 'Test', 'Marks'], f.tests.map(t => [t.date, t.subject, [t.type, t.chapter].filter(Boolean).join(': '), t.absent ? 'Absent' : `${t.marks} / ${t.maxMarks}`])) : empty('No test marks are recorded.')) +
-    note('Phone numbers and fees are not in this report.');
+    note('The PDF also has copy checking, coins and fees. Phone numbers are not in it.');
 });
 window.cgStudentPdf = () => ownPdf('The report of ' + ui.roll, 'getStudentReport', { rollNo: ui.roll, pdf: true });
 
