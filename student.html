@@ -117,6 +117,8 @@ main #quizTools+.card,#quizTools{margin-bottom:10px}
 #cgPlayer{position:fixed;inset:0;z-index:50;background:#000;display:flex;flex-direction:column;justify-content:center;gap:14px;padding:12px}
 .player-frame{position:relative;width:100%;aspect-ratio:16/9;max-height:75vh}
 .player-frame iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+#cgPlayer video{width:100%;max-height:75vh}
+.player-note{color:#fff;text-align:center}
 .player-bar{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 /* CLASS-DAY (owner, 30 Dec 2026): the theme is chosen under Profile, not in the header. */
 #appearance{display:none}
@@ -672,7 +674,7 @@ function trade(data) {
 async function send(action, payload, auth, read, first, after) {
   const quiet = action === 'readMany'; // loading ahead is not something the user waits for
   for (let attempt = 0, timeouts = 0; ; attempt++) {
-    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), read ? READ_MS : SLOW_WRITES.includes(action) ? WRITE_MS * 3 : WRITE_MS);
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), payload && payload.clip ? 120000 : read ? READ_MS : SLOW_WRITES.includes(action) ? WRITE_MS * 3 : WRITE_MS);
     let body, unusable = false, refused = false, slow = false, page = '';
     try {
       // text/plain keeps the request "simple": Apps Script cannot answer a CORS preflight.
@@ -1624,7 +1626,7 @@ window.cgOpenSolution = () => {
   const r = (cache.get(ARCHIVE[0]) || {}).value, x = r && dppPick(r);
   if (x) openReader('Solution', () => fetchFile(`solution:${x.p.packageId}:${x.p.version}:${x.q.qid}:${x.p.date}`, 'getPrivateDppSolution', Object.assign(solutionAsk(x.p, x.q), { document: true })));
 };
-const noteView = x => buttons(btn(x.kind === 'Class notes' ? 'Open class note' : x.kind === 'Flash cards' ? 'Open flash cards' : 'Open file', 'cgOpenNote()'));
+const noteView = x => x.kind === 'Private video' ? buttons(btn('Play video', 'cgPlayFile()')) : buttons(btn(x.kind === 'Class notes' ? 'Open class note' : x.kind === 'Flash cards' ? 'Open flash cards' : 'Open file', 'cgOpenNote()'));
 
 /* Daily MCQ. The questions are the server's issued set and only the server grades them. */
 const DAILY = ['daily', 'getDailyQuestion'];
@@ -3128,6 +3130,28 @@ window.cgPlay = url => {
   return true;
 };
 document.addEventListener('click', e => { const a = e.target && e.target.closest && e.target.closest('a[href]'); if (a && window.cgPlay(a.href)) e.preventDefault(); }, true);
+/* A private video is handed over like a class note and played here from memory. */
+window.cgPlayFile = async () => {
+  const r = (cache.get('resources') || {}).value, x = r && /^\d+$/.test(arg) && catalogue(r)[Number(arg)];
+  if (!x || !x.ref) return;
+  window.cgStopVideo();
+  const box = document.createElement('div'); box.id = 'cgPlayer'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Class video');
+  box.innerHTML = '<p class="player-note" role="status">Loading the video...</p><div class="player-bar"><button type="button" class="primary" data-act="close">Close video</button><button type="button" class="secondary" data-act="sound" hidden>Tap for sound</button></div>';
+  const note = box.querySelector('.player-note'), sound = box.querySelector('[data-act="sound"]');
+  let video = null;
+  box.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.act === 'close') window.cgStopVideo(); else if (video) { video.muted = false; video.play(); b.hidden = true; } });
+  box.addEventListener('contextmenu', e => e.preventDefault());
+  document.body.appendChild(box);
+  try {
+    const file = await fetchFile(x.ref, 'getClassNoteFile', { noteRef: x.ref, clip: true });
+    if (!box.isConnected) return;
+    video = document.createElement('video');
+    video.controls = true; video.playsInline = true; video.setAttribute('controlslist', 'nodownload noremoteplayback'); video.disablePictureInPicture = true; video.src = file.url;
+    note.replaceWith(video);
+    /* After the wait a phone may refuse sound: start silent and offer it. */
+    video.play().catch(() => { video.muted = true; sound.hidden = false; video.play().catch(() => {}); });
+  } catch (e) { note.textContent = 'Could not open: ' + e.message; }
+};
 window.cgRecording = async i => {
   const x = ((cache.get('missed') || {}).value || [])[i];
   if (!x) return;

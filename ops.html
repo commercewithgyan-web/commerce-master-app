@@ -652,7 +652,7 @@ function trade(data) {
 async function send(action, payload, auth, read, first, after) {
   const quiet = action === 'readMany'; // loading ahead is not something the user waits for
   for (let attempt = 0, timeouts = 0; ; attempt++) {
-    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), read ? READ_MS : SLOW_WRITES.includes(action) ? WRITE_MS * 3 : WRITE_MS);
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), payload && payload.clip ? 120000 : read ? READ_MS : SLOW_WRITES.includes(action) ? WRITE_MS * 3 : WRITE_MS);
     let body, unusable = false, refused = false, slow = false, page = '';
     try {
       // text/plain keeps the request "simple": Apps Script cannot answer a CORS preflight.
