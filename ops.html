@@ -4221,6 +4221,7 @@ views.O103 = () => withData(heading('Unpaid fees', 'Who is late, and closing the
     (n ? r.late.map((x, i) => card(`<div class="split"><h3>${esc(x.name || x.rollNo)}</h3>${x.closed ? pill('App closed') : ''}</div>` + kv('Roll number', x.rollNo) + kv('Late amount', money(x.amountINR)) + kv('Days late', x.days) + kv('Parent phone', x.phone || 'Not saved') + (x.promisedUntil ? kv('Promised by', dayIST(x.promisedUntil)) : '') +
       actions(btn(x.closed ? 'Open the app again' : 'Close the app', `cgUnpaid(${i},'O78')`, 'secondary'), btn('Record a promise', `cgUnpaid(${i},'O55')`, 'secondary')))).join('') : empty('No fee is late.')) +
     (r.closed.length ? sec('Closed, and nothing is late') + list(...r.closed.map((x, i) => row('users', x.name || x.rollNo, x.rollNo, `cgUnpaid(${n + i},'O78')`))) : '') +
+    ((r.noRecord || []).length ? sec('Fee entries with no student record') + card(r.noRecord.map(x => kv(x.rollNo, money(x.amountINR))).join('')) + note('Left behind by removed records. Not chased and not counted above.') : '') +
     note(`Late means more than ${r.graceDays} days after the due date. Nothing closes by itself. A message comes to your Telegram in the evening when a student becomes late, then every ${r.remindEvery} days. A student with a payment promise is left out until that date.`); });
 window.cgUnpaid = (i, page) => { const x = ui.unpaid[i]; if (!x) return; if (page === 'O78') ui.roll = x.rollNo; else ui.feeRoll = x.rollNo; openPage(page); };
 
