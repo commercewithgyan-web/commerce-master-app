@@ -537,7 +537,7 @@ const randomKey = () => Array.from(window.crypto.getRandomValues(new Uint8Array(
 const RETRIES = 2, TIMEOUT_RETRIES = 1, RETRY_MS = cfg.retryMs || 1500;
 const READ_MS = cfg.readMs || 25000, WRITE_MS = cfg.writeMs || 40000;
 /* An admission took 31 to 47 seconds and a bill run 25 on genuine Apps Script (25 Dec 2026): these get two minutes. */
-const SLOW_WRITES = ['askDoubt', 'submitCopy', 'approveCopy', 'runCopyCheck', 'convertToAdmission', 'makeDueFeeBills', 'prepareAdmissionSettings', 'executeYearClose', 'cancelClass', 'restoreClass'];
+const SLOW_WRITES = ['askDoubt', 'submitCopy', 'checkMyCopy', 'approveCopy', 'runCopyCheck', 'convertToAdmission', 'makeDueFeeBills', 'prepareAdmissionSettings', 'executeYearClose', 'cancelClass', 'restoreClass'];
 let onAuthFail = () => {};
 /* Apps Script answers a burst over its per-account limit with an HTML page (HTTP 200) before doPost
  * runs (Phase D, 6 Dec 2026: 23 of 100 simultaneous calls). */
@@ -3427,7 +3427,7 @@ if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner
     var head = hTitle('COPY REPORT', safeEsc(report.subject || 'Report'), safeEsc(report.examId || ''));
 
     if (state.loading) {
-      return backBtn + head + hCard('<p class="sub">Opening your report...</p>');
+      return backBtn + head + hCard('<p class="sub">' + (state.checking ? 'Checking your copy now. This can take a minute or two.' : 'Opening your report...') + '</p>');
     }
     if (state.error) {
       return backBtn + head + hEmpty('Report not ready', safeEsc(sanitizeStudentText(state.error)), 'stu-open-home', 'Back to copies');
@@ -3737,11 +3737,24 @@ if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner
             state.sendState.pages = [];
             state.sendState.testWarnings = 0;
             state.sendState.success = res.message || 'Copy sent!';
-            openHome().then(function () { resolve(res); });
+            if (res.status === 'QUEUED') checkNow(res.submissionId).then(function () { resolve(res); });
+            else openHome().then(function () { resolve(res); });
           });
           if (!started) resolve(null);
         });
       });
+    }
+
+    // Checks the copy while the student waits; if the result is not ready, the list shows it as waiting.
+    function checkNow(submissionId) {
+      state.view = 'report';
+      state.reportData = { submissionId: submissionId };
+      state.reportState = { loading: true, checking: true, error: '', recheckOpenQ: '', recheckSent: {}, sending: false };
+      draw();
+      return Promise.resolve(callFn('checkMyCopy', { submissionId: submissionId })).then(function (r) {
+        if (r && r.ok && r.data && r.data.status === 'RELEASED') return openReport(submissionId);
+        return openHome();
+      }, function () { return openHome(); });
     }
 
     function openReport(submissionId) {
@@ -3824,10 +3837,7 @@ if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner
       }
       if (action === 'stu-submit-copy') return submitCopyAction();
       if (action === 'stu-check-status') {
-        return callFn('getCopyStatus', { submissionId: ds.id }).then(function (r) {
-          if (r && r.ok && r.data && r.data.status === 'RELEASED') return openReport(ds.id);
-          return openHome();
-        });
+        return checkNow(ds.id);
       }
       if (action === 'stu-open-report') return openReport(ds.id);
       if (action === 'stu-open-recheck') {
