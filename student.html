@@ -3188,7 +3188,9 @@ if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner
 
   var STATUS_WORDS = {
     QUEUED: { label: 'In queue', tone: 'warn', icon: 'clock' },
-    QUEUED_NEXT_DAY: { label: 'Tomorrow morning', tone: 'warn', icon: 'calendar' },
+    QUEUED_NEXT_DAY: { label: 'Tap tomorrow to check', tone: 'warn', icon: 'calendar' },
+    BLURRY_PHOTO: { label: 'Photo not clear', tone: 'red', icon: 'calendar' },
+    WRONG_PAGE: { label: 'Wrong page', tone: 'red', icon: 'calendar' },
     PROCESSING: { label: 'Checking now', tone: 'warn', icon: 'refresh' },
     DRAFT: { label: 'With Gyan Sir', tone: 'warn', icon: 'shield' },
     APPROVED: { label: 'With Gyan Sir', tone: 'warn', icon: 'shield' },
@@ -3419,6 +3421,24 @@ if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner
     return backBtn + head + errBanner + okBanner + examCard + timerCard + uploadCard + pageCards + sendBtn;
   }
 
+  /* The student's page with red-pen boxes. A box is [top, left, bottom, right] out of 1000. */
+  function studentMarkedPages(report, images) {
+    var marks = [];
+    (report.questions || []).forEach(function (q) { (q.onPage || []).forEach(function (m) { marks.push(m); }); });
+    return Object.keys(images || {}).sort(function (a, b) { return a - b; }).map(function (n) {
+      var here = marks.filter(function (m) { return Number(m.page) === Number(n); });
+      var boxes = here.map(function (m, i) {
+        var b = m.box, colour = m.ok ? '#12803a' : '#d11a1a';
+        return '<div style="position:absolute;box-sizing:border-box;border:2px solid ' + colour + ';border-radius:6px;top:' + (b[0] / 10) + '%;left:' + (b[1] / 10) + '%;height:' + ((b[2] - b[0]) / 10) + '%;width:' + ((b[3] - b[1]) / 10) + '%">' +
+          '<span style="position:absolute;top:-9px;left:-9px;min-width:18px;height:18px;line-height:18px;border-radius:9px;background:' + colour + ';color:#fff;font-size:11px;font-weight:700;text-align:center">' + (i + 1) + '</span></div>';
+      }).join('');
+      var notes = here.map(function (m, i) {
+        return '<p class="sub" style="color:' + (m.ok ? '#12803a' : '#d11a1a') + '">' + (i + 1) + '. ' + (m.ok ? '✓ ' : '✗ ') + safeEsc(m.note) + '</p>';
+      }).join('');
+      return hCard('<div class="eyebrow">YOUR PAGE ' + safeEsc(n) + '</div><div style="position:relative;margin:8px 0"><img src="' + safeEsc(images[n]) + '" alt="Your page ' + safeEsc(n) + '" style="display:block;width:100%">' + boxes + '</div>' + notes);
+    }).join('');
+  }
+
   /* 4. Report */
   function studentCopyReportScreen(report, state) {
     report = report || {};
@@ -3469,11 +3489,12 @@ if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner
         hKv('Missing points', safeEsc(q.missingPoints || 'None')) +
         (q.repeatedMistake ? hKv('Yeh galti phir hui', safeEsc(q.repeatedMistake)) : '') +
         (q.challenge ? hKv('Agla challenge', safeEsc(q.challenge)) : '') +
+        (q.modelAnswer ? '<div class="notice good" style="white-space:pre-wrap;margin-top:8px"><strong>Correct answer</strong><br>' + safeEsc(q.modelAnswer) + '</div>' : '') +
         recheckArea
       );
     }).join('');
 
-    return backBtn + head + badge + (qHtml || hEmpty('No questions found', 'Please check back later.'));
+    return backBtn + head + badge + studentMarkedPages(report, state.images) + (qHtml || hEmpty('No questions found', 'Please check back later.'));
   }
 
   /* Browser image processor: applies rotation, crop, contrast, and <= 1600px JPEG shrink */
@@ -3752,9 +3773,31 @@ if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner
       state.reportState = { loading: true, checking: true, error: '', recheckOpenQ: '', recheckSent: {}, sending: false };
       draw();
       return Promise.resolve(callFn('checkMyCopy', { submissionId: submissionId })).then(function (r) {
-        if (r && r.ok && r.data && r.data.status === 'RELEASED') return openReport(submissionId);
-        return openHome();
+        var status = r && r.ok && r.data && r.data.status;
+        if (status === 'RELEASED') return openReport(submissionId);
+        if (status !== 'BLURRY_PHOTO' && status !== 'WRONG_PAGE' && status !== 'ERROR') return openHome();
+        state.reportState = { loading: false, checking: false, recheckOpenQ: '', recheckSent: {}, sending: false,
+          error: status === 'ERROR' ? 'This copy could not be checked. Please send the page again from your written practice.' :
+            (status === 'BLURRY_PHOTO' ? 'The photo was not clear. Take it again in good light, with the whole page in the picture.' : 'This page does not look like the answer to this question. Send the right page.') +
+              ' The first two such photos in a day do not use a check.' };
+        draw();
+        return null;
       }, function () { return openHome(); });
+    }
+
+    // Only pages that carry a mark are fetched; a PDF page cannot be drawn here.
+    function loadMarkedPages(submissionId) {
+      var wanted = [];
+      (state.reportData.questions || []).forEach(function (q) { (q.onPage || []).forEach(function (m) { if (wanted.indexOf(m.page) === -1) wanted.push(m.page); }); });
+      var view = state.reportState;
+      wanted.forEach(function (n) {
+        callFn('getMyCopyPage', { submissionId: submissionId, page: n }).then(function (r) {
+          if (state.reportState !== view || !r || !r.ok || !r.data || !/^image\//.test(r.data.mime)) return;
+          view.images = view.images || {};
+          view.images[n] = 'data:' + r.data.mime + ';base64,' + r.data.base64;
+          if (state.view === 'report') draw();
+        }, function () {});
+      });
     }
 
     function openReport(submissionId) {
@@ -3771,6 +3814,7 @@ if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner
             state.reportData = res.data || {};
           }
           draw();
+          if (res && res.ok) loadMarkedPages(submissionId);
           return res;
         },
         function (err) {
