@@ -1310,9 +1310,9 @@ function withData(head, wants, draw) {
 /* Copy checking is offered only while the server says its switch is on; a failed or slow check shows nothing. */
 const copyOn = () => { if (cfg.viewAs) return false; const e = load('copyOn', 'getQuotaInfo'); return !!(e && e.value && e.value.on); };
 /* A written question can be sent for checking as a photo, while the switch is on. */
-let photoFor = null;
-const photoButton = (p, q) => { if (p.kind !== 'WRITTEN' || !copyOn()) return []; photoFor = { packageId: p.packageId, qid: q.qid, question: q.question }; return [btn('Send photo for checking', 'cgCheckPhoto()')]; };
-window.cgCheckPhoto = () => window.cgOpenCopy(photoFor);
+const photoFor = {};
+const photoButton = (p, q) => { if (p.kind !== 'WRITTEN' || !copyOn()) return []; photoFor[q.qid] = { packageId: p.packageId, qid: q.qid, question: q.question, date: p.date }; return [btn('Send photo for checking', `cgCheckPhoto('${q.qid}')`)]; };
+window.cgCheckPhoto = qid => window.cgOpenCopy(photoFor[qid]);
 const copyEntry = () => copyOn() ? list(row('file', 'Copy checking', 'Choose a question and send photos', 'cgOpenCopy()')) : '';
 const BOOT = ['boot', 'getStudentMiniAppBootstrap', { lean: true }];
 /* UI-STEP9: the first screen for an account that is not linked yet, or whose free days are over. */
@@ -3192,8 +3192,8 @@ if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner
     BLURRY_PHOTO: { label: 'Photo not clear', tone: 'red', icon: 'calendar' },
     WRONG_PAGE: { label: 'Wrong page', tone: 'red', icon: 'calendar' },
     PROCESSING: { label: 'Checking now', tone: 'warn', icon: 'refresh' },
-    DRAFT: { label: 'With Gyan Sir', tone: 'warn', icon: 'shield' },
-    APPROVED: { label: 'With Gyan Sir', tone: 'warn', icon: 'shield' },
+    DRAFT: { label: 'Under review', tone: 'warn', icon: 'shield' },
+    APPROVED: { label: 'Under review', tone: 'warn', icon: 'shield' },
     RELEASED: { label: 'Report ready', tone: 'good', icon: 'check' },
     ERROR: { label: 'Needs another try', tone: 'red', icon: 'help' }
   };
@@ -3276,26 +3276,32 @@ if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner
     return '<div class="section"><h2>' + h + '</h2></div>';
   }
 
+  /* A question id such as 12ACC-CH06-350, or a subject such as ACC12, as the subject's name. */
+  function subjectName(code) {
+    var m = String(code || '').match(/ACC|BST|ECO/);
+    return m ? { ACC: 'Accountancy', BST: 'Business Studies', ECO: 'Economics' }[m[0]] : String(code || 'Written answer');
+  }
+
   /* Every written question already sent to this class, newest day first, under its date. */
   function writtenPicker(list) {
     if (!list) return '';
     if (!list.length) return '<p class="sub">No written question has been sent to your class yet.</p>';
-    var days = [], byDay = {};
-    list.forEach(function (q, i) {
-      if (!byDay[q.date]) { byDay[q.date] = []; days.push(q.date); }
-      var words = String(q.question || '').replace(/\s+/g, ' ').trim();
-      byDay[q.date].push('<option value="' + i + '">' + safeEsc(words.length > 70 ? words.slice(0, 69) + '…' : words || 'Written question') + '</option>');
-    });
-    return '<div class="field"><label for="cg-copy-question">Choose your question by date</label>' +
-      '<select id="cg-copy-question" data-cg-change="stu-pick-date-question"><option value="">Select…</option>' +
-      days.map(function (d) { return '<optgroup label="' + safeEsc(niceDay(d)) + '">' + byDay[d].join('') + '</optgroup>'; }).join('') +
-      '</select></div>';
+    // One line for each question: its paper date and subject, numbered when a day has more than one.
+    var key = function (q) { return niceDay(q.date) + ' · ' + subjectName(q.qid); }, many = {}, seen = {};
+    list.forEach(function (q) { many[key(q)] = (many[key(q)] || 0) + 1; });
+    var options = list.map(function (q, i) {
+      var k = key(q);
+      seen[k] = (seen[k] || 0) + 1;
+      return '<option value="' + i + '">' + safeEsc(k + (many[k] > 1 ? ' · Question ' + seen[k] : '')) + '</option>';
+    }).join('');
+    return '<div class="field"><label for="cg-copy-question">Choose the date of your question paper</label>' +
+      '<select id="cg-copy-question" data-cg-change="stu-pick-date-question"><option value="">Select…</option>' + options + '</select></div>';
   }
 
   /* 1. Home of copy checking */
   function studentCopyHomeScreen(data) {
     data = data || {};
-    var head = hTitle('COPY CHECKING', 'Handwritten Copy Check', 'Solve a written practice question in your notebook, then send its photo. Your answer is checked by a computer AI or by Gyan Sir, and your report comes here.');
+    var head = hTitle('COPY CHECKING', 'Handwritten Copy Check', 'Solve a written practice question in your notebook, then send its photo. It is checked against Commerce Gyan’s own question bank and marking scheme, and your report comes here.');
 
     if (data.loading) {
       return head + hCard('<p class="sub">Loading your Daily Practice Slots and copies...</p>');
@@ -3313,7 +3319,7 @@ if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner
       '<h2>' + safeEsc(rem) + ' of ' + safeEsc(lim) + ' left today</h2>' +
       '<p class="sub">' + (rem > 0
         ? 'Choose a written question, then add photos of your answer.'
-        : 'Today’s slots are used. A copy sent now is checked tomorrow morning.') + '</p>' +
+        : 'Today’s slots are used. A copy sent now is kept. Tap it tomorrow to check it.') + '</p>' +
       writtenPicker(data.written) +
       hButtons(hActionBtn('See all papers', { 'cg-action': 'stu-pick-question' }, 'secondary')) +
       '</div>';
@@ -3326,12 +3332,14 @@ if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner
       var rows = copies.map(function (c) {
         var st = String(c.status || 'QUEUED');
         var info = STATUS_WORDS[st] || { label: 'In progress', tone: 'warn', icon: 'clock' };
-        var subText = [c.subject || '', c.exam || c.examId || '', niceDay(c.date)].filter(Boolean).join(' · ');
+        var code = String(c.examId || c.exam || '').replace(/^DPP-/, '');
+        var paper = (data.written || []).filter(function (q) { return q.qid === code; })[0];
+        var subText = [paper ? 'Paper of ' + niceDay(paper.date) : '', c.date ? 'Sent ' + niceDay(c.date) : ''].filter(Boolean).join(' · ');
         var sid = String(c.submissionId || c.id || '');
         var attrs = st === 'RELEASED'
           ? { 'cg-action': 'stu-open-report', id: sid }
           : { 'cg-action': 'stu-check-status', id: sid };
-        return hActionRow(info.icon, safeEsc(c.exam || c.subject || 'Copy'), safeEsc(subText), attrs, hChip(safeEsc(info.label), info.tone === 'red' ? 'bad' : info.tone), info.tone);
+        return hActionRow(info.icon, safeEsc(subjectName(c.subject || code)), safeEsc(subText), attrs, hChip(safeEsc(info.label), info.tone === 'red' ? 'bad' : info.tone), info.tone);
       });
       listHtml += hList(rows);
     }
@@ -3348,7 +3356,8 @@ if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner
     var head = hTitle('SEND YOUR ANSWER', 'Upload Handwritten Pages', 'Up to 8 pages (photos or a document). Clear photos of your handwriting are checked faster.');
 
     var examCard = hCard(
-      '<div class="eyebrow">YOUR QUESTION</div><h3>' + safeEsc(question.question || '') + '</h3>' +
+      '<h3>' + safeEsc(subjectName(question.qid) + (question.date ? ' · paper of ' + niceDay(question.date) : '')) + '</h3>' +
+      '<p class="sub">Keep your question paper with you and send your handwritten answer.</p>' +
       '<div class="notice soft" style="margin-top:10px;margin-bottom:0">Please do not write your phone number or address on the page.</div>'
     );
 
@@ -3444,10 +3453,10 @@ if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner
     report = report || {};
     state = state || {};
     var backBtn = hButtons(hActionBtn('Back', { 'cg-action': 'stu-open-home' }, 'secondary'));
-    var head = hTitle('COPY REPORT', safeEsc(report.subject || 'Report'), safeEsc(report.examId || ''));
+    var head = hTitle('COPY REPORT', safeEsc(report.subject ? subjectName(report.subject) : 'Report'), '');
 
     if (state.loading) {
-      return backBtn + head + hCard('<p class="sub">' + (state.checking ? 'Checking your copy now. This can take a minute or two.' : 'Opening your report...') + '</p>');
+      return backBtn + head + hCard('<p class="sub">' + (state.checking ? 'Checking your copy against the Commerce Gyan marking scheme. This can take a minute or two.' : 'Opening your report...') + '</p>');
     }
     if (state.error) {
       return backBtn + head + hEmpty('Report not ready', safeEsc(sanitizeStudentText(state.error)), 'stu-open-home', 'Back to copies');
@@ -3455,10 +3464,9 @@ if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner
 
     var badge = '<div class="hero">' +
       (report.firstName ? '<h2>Dekho ' + safeEsc(report.firstName) + '</h2>' : '') +
-      (report.question ? '<p class="sub">' + safeEsc(report.question) + '</p>' : '') +
       '<div class="eyebrow">TOTAL MARKS</div>' +
       '<div class="big">' + safeEsc(report.totalMarks != null ? report.totalMarks : 0) + ' / ' + safeEsc(report.maxMarks != null ? report.maxMarks : 0) + '</div>' +
-      '<p class="sub">' + (report.manual ? 'Checked by Gyan Sir.' : report.autoReleased ? 'Checked by AI. Kuch galat lage to re-check maango.' : 'Checked with help from AI and approved by Gyan Sir.') + ' Aise hi board exam mein likhna hai!</p>' +
+      '<p class="sub">' + (report.manual ? 'Checked by Gyan Sir.' : report.autoReleased ? 'Checked by AI against the Commerce Gyan marking scheme. Kuch galat lage to re-check maango.' : 'Checked with help from AI and approved by Gyan Sir.') + ' Aise hi board exam mein likhna hai!</p>' +
       '</div>';
 
     var questions = Array.isArray(report.questions) ? report.questions : [];
@@ -3482,14 +3490,11 @@ if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner
 
       return hCard(
         '<div class="split"><h3>Question ' + safeEsc(qNo) + '</h3>' + hChip(safeEsc(q.marks) + ' / ' + safeEsc(q.maxMarks) + ' marks', Number(q.marks) >= Number(q.maxMarks) ? 'good' : 'warn') + '</div>' +
-        hKv('What you wrote', safeEsc(q.whatYouWrote || '(Not written)')) +
-        hKv('What is wrong', safeEsc(q.whatIsWrong || 'Looks good!')) +
-        hKv('Daily life example', safeEsc(q.dailyLifeExample || '—')) +
-        hKv('Aise nahi, aise likhte', safeEsc(q.aiseNahiAiseLikhte || '—')) +
-        hKv('Missing points', safeEsc(q.missingPoints || 'None')) +
-        (q.repeatedMistake ? hKv('Yeh galti phir hui', safeEsc(q.repeatedMistake)) : '') +
-        (q.challenge ? hKv('Agla challenge', safeEsc(q.challenge)) : '') +
-        (q.modelAnswer ? '<div class="notice good" style="white-space:pre-wrap;margin-top:8px"><strong>Correct answer</strong><br>' + safeEsc(q.modelAnswer) + '</div>' : '') +
+        // Only what there is to say; an empty line is left out.
+        [['What you wrote', q.whatYouWrote], ['What is wrong', q.whatIsWrong || (Number(q.marks) >= Number(q.maxMarks) ? 'Looks good!' : '')], ['Daily life example', q.dailyLifeExample],
+          ['Aise nahi, aise likhte', q.aiseNahiAiseLikhte], ['Missing points', q.missingPoints], ['Yeh galti phir hui', q.repeatedMistake], ['Agla challenge', q.challenge]]
+          .map(function (row) { return row[1] ? hKv(row[0], safeEsc(row[1])) : ''; }).join('') +
+        (q.modelAnswer ? '<details style="margin:8px 0"><summary><strong>See the correct answer</strong></summary><div class="notice good" style="white-space:pre-wrap;margin-top:8px">' + safeEsc(q.modelAnswer) + '</div></details>' : '') +
         recheckArea
       );
     }).join('');
@@ -3897,7 +3902,7 @@ if (!cfg.viewAs) flushAnswers(); // answers waiting on this device are the owner
     function handleChange(action, ds, el) {
       if (action === 'stu-pick-date-question') {
         var list = (state.homeData && state.homeData.written) || [], chosen = el.value === '' ? null : list[Number(el.value)];
-        if (chosen) openSend({ packageId: chosen.packageId, qid: chosen.qid, question: chosen.question });
+        if (chosen) openSend({ packageId: chosen.packageId, qid: chosen.qid, question: chosen.question, date: chosen.date });
         return;
       }
       if (action === 'stu-timer-min') {
