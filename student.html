@@ -1886,9 +1886,11 @@ window.cgStartRetest = async () => {
 const feature = html => `<div class="feature"><div class="hero">${html}</div>${BOOK_ART}</div>`;
 function doNow() {
   const d = later('day', 'getMyDay'), n = d.v && d.v.now, w = n && NOW[n.kind];
+  // The same number as the greeting card above it.
+  const today = n && n.kind === 'DPP' ? todayCount() : null, left = today && today.total > today.done ? today.total - today.done : n && n.questions;
   if (!d.v && d.wait === 'Loading…') return feature('<span class="eyebrow">UP NEXT</span><p class="sub">Finding your next step…</p>');
   if (n && n.kind === 'NOTHING') return feature('<span class="eyebrow">UP NEXT</span><h2>Nothing is waiting</h2><p class="sub">Your recorded work is up to date.</p>' + buttons(btn('Keep old topics fresh', "openPage('repair')", 'primary')));
-  return w ? feature(`<span class="eyebrow">UP NEXT</span><h2>${w[0]}</h2>${n.title ? `<p class="sub">${txt(n.title)}</p>` : n.questions ? `<p class="sub">${txt(n.questions)} question${n.questions === 1 ? '' : 's'} left</p>` : ''}` + buttons(btn(n.kind === 'RETEST_DUE' ? 'Start retest' : 'Start', w[1], 'primary'))) : '';
+  return w ? feature(`<span class="eyebrow">UP NEXT</span><h2>${w[0]}</h2>${n.title ? `<p class="sub">${txt(n.title)}</p>` : left ? `<p class="sub">${txt(left)} question${left === 1 ? '' : 's'} left</p>` : ''}` + buttons(btn(n.kind === 'RETEST_DUE' ? 'Start retest' : 'Start', w[1], 'primary'))) : '';
 }
 const STEP_WORDS = { LINKED: 'Link your Telegram', ATTENDED: 'Attend your first class', PRACTISED: 'Do your first practice', ASKED: 'Ask your first doubt' };
 function firstSteps() {
@@ -1926,12 +1928,16 @@ window.cgDailyDpp = () => { go('practice'); openPage('dppArchive'); return openW
   if (own.length === 1) openPage('dpp', String(own[0][1])); else if (!own.length) notify('No written DPP for today. Your earlier papers are listed here.');
 }); };
 /* UI-STEP4 (owner, 30 Dec 2026): the greeting card. It shows only what the server has recorded; a number not yet known is a dash. */
+/* Today's set as the phone knows it: answers the server has saved, or picks still held on the phone, whichever is more. */
+function todayCount() {
+  const set = issued(later(DAILY[0], DAILY[1]).v), total = set.length;
+  const held = total && quiz && quiz.pack === set[0].packageId ? quiz.picks.filter((x, i) => x !== null || quiz.results[i]).length : 0;
+  return { total, done: Math.max(set.filter(x => graded(x.saved)).length, held) };
+}
 function homeGreeting(s, first) {
   const hour = Number(new Date().toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hourCycle: 'h23' }));
   const hello = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
-  const set = issued(later(DAILY[0], DAILY[1]).v), total = set.length;
-  const held = total && quiz && quiz.pack === set[0].packageId ? quiz.picks.filter((x, i) => x !== null || quiz.results[i]).length : 0;
-  const done = Math.max(set.filter(x => graded(x.saved)).length, held);
+  const { total, done } = todayCount();
   const rank = ((later('rank', 'getMyRank').v || {}).week) || null, effort = later('effort', 'getEffortBoard').v;
   const line = !total ? 'Your next step is just below.' : done >= total ? 'Today’s practice is done. Well played!'
     : done ? `${many(total - done, 'question')} to finish today. Keep going!` : `${many(total, 'question')} waiting for you today.`;
